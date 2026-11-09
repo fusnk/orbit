@@ -9,9 +9,12 @@
 :root {
   color-scheme: dark;
   --ink: #0f0b0e;
-  --ink-2: #181116;
+  --ink-2: #171015;
+  --ink-3: #1f161c;
   --line: #2b2028;
+  --line-soft: rgba(243, 234, 217, 0.08);
   --cream: #f3ead9;
+  --cream-2: color-mix(in oklab, var(--cream) 80%, transparent);
   --muted: #a3958f;
   --dot: #e5484d;
   --copper: #d58a4f;
@@ -19,77 +22,245 @@
   --body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
   --wrap: 1180px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 * { box-sizing: border-box; }
-html { background: var(--ink); scroll-padding-top: 80px; }
+html { background: var(--ink); scroll-padding-top: 88px; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 body { margin: 0; background: var(--ink); color: var(--cream); font-family: var(--body); font-size: 17px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
 .wrap { max-width: var(--wrap); margin-inline: auto; padding-inline: 24px; }
 h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -0.035em; line-height: 0.98; margin: 0; text-wrap: balance; }
-p { margin: 0; }
+p { margin: 0; text-wrap: pretty; }
 .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
-:focus-visible { outline: 2px solid var(--dot); outline-offset: 3px; border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; border-radius: 8px; }
 
-/* Top bar */
-.top { position: sticky; top: 0; z-index: 20; padding-top: 12px; margin-bottom: -68px; pointer-events: none; }
-.top-bar { pointer-events: auto; display: flex; align-items: center; gap: 28px; height: 56px; padding-inline: 22px 6px; border-radius: 28px; }
-.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 24px; letter-spacing: -0.04em; text-decoration: none; }
+/* ---------- Glass: the material ----------
+   Only the floating layer is glass: the bar, the Look dial, and the secondary buttons that sit on the paintings.
+   Clear, not milky: a thin tint of the page's own ink, a little blur, a hairline ring and a lit top edge. lens.js
+   adds the bent rim in Chromium; everyone else gets the tint and blur alone. */
+.bar, .look-dial, .btn.glass {
+  --tint: 26%;
+  background: color-mix(in oklab, var(--ink) var(--tint), transparent);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 10px 30px rgba(0, 0, 0, 0.28);
+  -webkit-backdrop-filter: blur(12px) saturate(1.5);
+  backdrop-filter: blur(12px) saturate(1.5);
+}
+[data-lens="on"] { -webkit-backdrop-filter: var(--lens); backdrop-filter: var(--lens); }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .bar, .look-dial, .btn.glass { background: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* ---------- Buttons ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 46px; padding-inline: 22px; border-radius: 23px; border: 0; background: transparent; color: var(--cream); font: 500 15px var(--body); text-decoration: none; cursor: pointer; white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--line); transition: transform 0.16s var(--ease), box-shadow 0.2s, background-color 0.2s; }
+.btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn:hover { box-shadow: inset 0 0 0 1px var(--muted); }
+.btn:active { transform: scale(0.97); }
+.btn.primary { background: var(--cream); color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.4) inset, 0 8px 24px rgba(0, 0, 0, 0.25); }
+.btn.primary:hover { background: #fffaf0; }
+.btn.glass { --lens-band: 14; --lens-bend: 22; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
+.btn.glass:hover { --tint: 14%; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 30px rgba(0, 0, 0, 0.28); }
+@media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } }
+
+/* ---------- The bar ----------
+   One floating capsule. The red moon from the logo travels under the links and rests under the section you're in;
+   once the page moves, the bar settles a little smaller. */
+.top { position: sticky; top: 0; z-index: 20; padding-top: 14px; margin-bottom: -74px; pointer-events: none; }
+.bar { --lens-band: 18; --lens-bend: 30; --lens-split: 0.1; --lens-blur: 1.2;
+  pointer-events: auto; display: flex; align-items: center; gap: 22px; height: 60px; padding-inline: 20px 7px; border-radius: 30px;
+  margin-inline: auto; max-width: 100%; transition: height 0.35s var(--ease), max-width 0.35s var(--ease), padding 0.35s var(--ease), --tint 0.35s; }
+.scrolled .bar { --tint: 64%; --lens-blur: 4; height: 52px; max-width: 900px; padding-inline: 16px 5px; }
+.scrolled .bar .btn { height: 42px; }
+@property --tint { syntax: '<percentage>'; inherits: true; initial-value: 26%; }
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 24px; letter-spacing: -0.04em; text-decoration: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
 .mark { position: relative; width: 26px; height: 26px; flex: none; }
 .mark::before { content: ''; position: absolute; inset: 2px; border: 4px solid var(--cream); border-radius: 50%; }
 .mark::after { content: ''; position: absolute; width: 8px; height: 8px; right: 0; top: 0; border-radius: 50%; background: var(--dot); }
-.top nav { display: flex; gap: 22px; margin-inline-start: auto; font-size: 15px; font-weight: 400; color: color-mix(in oklab, var(--cream) 78%, transparent); }
-.top nav a { text-decoration: none; }
-.top nav a:hover { color: var(--cream); }
-.top .gh { display: inline-flex; color: color-mix(in oklab, var(--cream) 78%, transparent); }
+.links { position: relative; display: flex; gap: 4px; margin-inline-start: auto; }
+.links a { position: relative; padding: 8px 12px; border-radius: 16px; font-size: 15px; text-decoration: none; color: var(--cream-2); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); transition: color 0.2s; }
+.links a:hover, .links a[aria-current="true"] { color: var(--cream); }
+.moon { position: absolute; left: 0; bottom: -3px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 10px rgba(229, 72, 77, 0.8);
+  opacity: 0; translate: var(--moon-x, 0) 0; transition: translate 0.5s var(--ease), opacity 0.3s; }
+.links.has-moon .moon { opacity: 1; }
+.top .gh { display: inline-flex; padding: 6px; color: var(--cream-2); }
 .top .gh:hover { color: var(--cream); }
 .top .gh svg { width: 22px; height: 22px; fill: currentColor; }
-.btn { display: inline-flex; align-items: center; gap: 10px; height: 46px; padding-inline: 22px; border-radius: 23px; border: 1px solid var(--line); background: transparent; color: var(--cream); font: 500 15px var(--body); text-decoration: none; cursor: pointer; }
-.btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.btn.primary { background: var(--cream); color: var(--ink); border-color: var(--cream); font-weight: 600; }
-.btn.primary:hover { background: #fff; }
-.btn:hover { border-color: var(--muted); }
+.bar .btn.primary { height: 46px; transition: height 0.35s var(--ease), background-color 0.2s, transform 0.16s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .bar, .bar .btn, .moon { transition: none; } }
 
-/* Liquid glass (glass.js bends the rim in Chromium; Safari and Firefox get the frosted fallback). Clear, a thin
-   dark tint, a hairline ring and no white haze. */
-.top-bar, .btn:not(.primary), .looks button {
-  --glass-tint: 20%;
-  --glass-lens-depth: 1.8; --glass-lens-blur: 0.5; --glass-lens-saturation: 1.35; --glass-lens-dispersion: 0.35; --glass-lens-rim: 0.25;
-  border: 0;
-  background: color-mix(in oklab, var(--ink) var(--glass-tint), transparent);
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 28px rgba(0, 0, 0, 0.22);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  backdrop-filter: blur(14px) saturate(1.4);
-}
-.top-bar { --glass-tint: 45%; --glass-lens-bevel: 20; --glass-lens-blur: 7; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); }
-.btn:not(.primary), .looks button { --glass-tint: 30%; --glass-lens-bevel: 12; }
-.btn:not(.primary):hover, .looks button:hover { box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 28px rgba(0, 0, 0, 0.22); }
-.looks button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--cream), 0 8px 28px rgba(0, 0, 0, 0.22); }
-/* With the lens, the glass is clear: the rim does the work, so the frost goes and the tint thins to 20%. */
-[data-glass-lens="on"] { -webkit-backdrop-filter: var(--glass-lens); backdrop-filter: var(--glass-lens); }
-.top-bar[data-glass-lens="on"] { --glass-tint: 30%; }
-.btn[data-glass-lens="on"], .looks button[data-glass-lens="on"] { --glass-tint: 20%; }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .top-bar, .btn:not(.primary), .looks button { background: var(--ink-2); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: inset 0 0 0 1px var(--line); }
-}
-
-/* Hero */
-.hero { position: relative; overflow: clip; padding-block: 140px 40px; }
-.beam { position: absolute; inset: -20% -10% auto 30%; height: 900px; background: radial-gradient(60% 55% at 60% 30%, rgba(243, 234, 217, 0.10), transparent 70%); pointer-events: none; }
-.hero-grid { position: relative; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: 56px; align-items: center; }
-.hero h1 { font-size: clamp(52px, 7.4vw, 104px); }
+/* ---------- Hero over the painted night lake ---------- */
+.hero { position: relative; overflow: clip; padding-block: 140px 88px; }
+.sky { position: absolute; inset: 0 0 auto 0; z-index: 0; height: calc(380px + 42.97vw); pointer-events: none;
+  background: #12080c url(images/orbit-hero-wide.jpg) center bottom / 100% auto no-repeat;
+  -webkit-mask: linear-gradient(to bottom, #000 86%, transparent); mask: linear-gradient(to bottom, #000 86%, transparent); }
+.sky::after { content: ''; position: absolute; inset: 0; background: radial-gradient(40% 26% at 50% 24%, rgba(15, 11, 14, 0.42), transparent 75%), linear-gradient(to bottom, rgba(15, 11, 14, 0.3), transparent 25%); }
+.hero-grid { position: relative; display: grid; justify-items: center; gap: 76px; }
+.hero-copy { text-align: center; max-width: 880px; }
+.hero .eyebrow { color: color-mix(in oklab, var(--cream) 72%, transparent); }
+.hero h1 { margin-top: 20px; font-size: clamp(52px, 7.6vw, 112px); text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35); }
 .hero h1 em { font-style: normal; color: var(--muted); }
-.hero .lede { margin-top: 26px; max-width: 30em; font-size: 19px; color: var(--muted); }
+.hero .lede { margin: 26px auto 0; max-width: 34em; font-size: 19px; color: var(--cream-2); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45); }
 .hero .lede strong { color: var(--cream); font-weight: 600; }
 .ctas { margin-top: 34px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.fine { margin-top: 18px; font-size: 14px; color: var(--muted); }
+.hero .ctas { justify-content: center; }
+.fine { margin: 20px auto 0; max-width: 40em; font-size: 14px; color: var(--muted); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5); }
 .fine a { text-underline-offset: 3px; }
 
-/* The orbit drawn behind the mock */
-.stage { position: relative; container-type: inline-size; }
-.ring { position: absolute; inset: -9% -6%; border: 1px dashed rgba(243, 234, 217, 0.18); border-radius: 50%; transform: rotate(-9deg); pointer-events: none; }
-.ring i { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--dot); box-shadow: 0 0 24px var(--dot); offset-path: ellipse(50% 50% at 50% 50%); offset-rotate: 0deg; animation: orbit 14s linear infinite; }
-@keyframes orbit { from { offset-distance: 0%; } to { offset-distance: 100%; } }
+/* The preview is content: crisp, framed, no glass on it. The Look dial floats over its bottom edge. */
+.stage { position: relative; width: min(100%, 960px); container-type: inline-size; }
+.stage .app { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 2px 0 rgba(255, 255, 255, 0.06) inset, 0 60px 140px rgba(0, 0, 0, 0.65), 0 18px 40px rgba(0, 0, 0, 0.4); }
+.dial-wrap { position: relative; z-index: 2; display: flex; justify-content: center; margin-top: -30px; padding-inline: 16px; }
+.look-dial { --lens-band: 16; --lens-bend: 26; --lens-split: 0.12;
+  position: relative; display: flex; align-items: center; gap: 2px; max-width: 100%; padding: 5px; border-radius: 28px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.look-dial::-webkit-scrollbar { display: none; }
+.dial-label { flex: none; padding: 0 10px 0 12px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--cream-2); }
+.look-dial button { position: relative; z-index: 1; flex: none; height: 40px; padding-inline: 13px; border: 0; border-radius: 20px; background: none; color: var(--cream-2); font: 500 14px var(--body); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); transition: color 0.25s; }
+.look-dial button:hover { color: var(--cream); }
+.look-dial button i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.25); }
+.look-dial button[aria-pressed="true"] { color: var(--ink); text-shadow: none; }
+.look-dial button:focus-visible { outline-offset: -2px; }
+.look-dial .sel { position: absolute; z-index: 0; top: 5px; left: 0; height: 40px; width: var(--sel-w, 0); translate: var(--sel-x, 0) 0; border-radius: 20px; background: var(--cream);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); transition: translate 0.4s var(--ease), width 0.4s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .look-dial .sel { transition: none; } }
+.look-note { margin: 18px auto 0; min-height: 3.2em; max-width: 40em; text-align: center; font-size: 15px; color: var(--muted); }
+.look-note b { color: var(--cream); font-weight: 600; }
 
+/* ---------- Sections ---------- */
+section { padding-block: 120px; }
+section + section { border-top: 1px solid var(--line-soft); }
+.sec-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: end; margin-bottom: 64px; }
+.sec-head h2, .h2 { font-size: clamp(40px, 5.2vw, 72px); }
+.sec-head p { color: var(--muted); max-width: 32em; }
+
+/* Panels are content, so they are solid: a raised sheet of ink with a hairline and a lit top edge. */
+.sources, .paste { background: linear-gradient(to bottom, var(--ink-3), var(--ink-2)); border-radius: 20px; box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 30px 60px rgba(0, 0, 0, 0.3); }
+
+/* How it plays: the ranked sources on the left; on the right the steps read like chapters on a seek bar, and the
+   bar fills as you read down. */
+.reel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; align-items: start; }
+.sources { padding: 22px; font-family: var(--mono); font-size: 14px; position: sticky; top: 104px; }
+.sources .hd { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.src { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-block: 12px; border-bottom: 1px dashed var(--line); color: var(--muted); }
+.src:last-child { border-bottom: 0; padding-bottom: 0; }
+.src b { color: var(--cream); font-weight: 500; }
+.src .score { font-variant-numeric: tabular-nums; }
+.src.best { color: var(--cream); }
+.src.best .rank { color: var(--dot); }
+.src.best .pick { margin-inline-start: 10px; padding: 3px 8px; border-radius: 10px; background: #c9333b; color: #fff; font-size: 11px; letter-spacing: 0.06em; }
+.chapters { position: relative; padding-left: 36px; }
+.rail { position: absolute; left: 7px; top: 10px; bottom: 10px; width: 2px; border-radius: 1px; background: var(--line); }
+.rail i { position: absolute; inset: 0 0 auto; height: var(--played, 0%); border-radius: inherit; background: linear-gradient(to bottom, var(--dot), var(--copper)); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 44px; }
+.steps li { position: relative; }
+.steps li::before { content: ''; position: absolute; left: -36px; top: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); box-shadow: inset 0 0 0 2px var(--line); transition: box-shadow 0.3s, background-color 0.3s; }
+.steps li.played::before { background: var(--copper); box-shadow: inset 0 0 0 2px var(--copper), 0 0 0 5px rgba(213, 138, 79, 0.16); }
+.steps time { display: block; font-family: var(--mono); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; transition: color 0.3s; }
+.steps li.played time { color: var(--copper); }
+.steps h3 { margin-top: 6px; font-size: 28px; letter-spacing: -0.03em; }
+.steps p { margin-top: 8px; color: var(--muted); font-size: 16px; max-width: 32em; }
+@media (prefers-reduced-motion: reduce) { .steps li::before, .steps time { transition: none; } }
+
+/* Addons */
+.addons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; align-items: center; }
+.addons .copy h2 { margin-bottom: 26px; }
+.addons .copy p { color: var(--muted); max-width: 30em; }
+.addons .copy p + p { margin-top: 16px; }
+.paste { padding: 24px; }
+.field { display: flex; gap: 10px; margin-top: 12px; }
+.field input { flex: 1; min-width: 0; height: 48px; padding-inline: 16px; border-radius: 14px; border: 0; box-shadow: inset 0 0 0 1px var(--line); background: var(--ink); color: var(--cream); font: 14px var(--mono); }
+.field input:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--cream); }
+.field .btn { height: 48px; }
+.review { margin-top: 20px; border-top: 1px dashed var(--line); padding-top: 18px; display: grid; gap: 10px; font-size: 15px; }
+.review[hidden] { display: none; }
+.review .r { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+.review .r b { color: var(--cream); font-weight: 600; text-align: end; }
+.note { margin-top: 18px; padding: 14px 16px; border-radius: 12px; background: color-mix(in oklab, var(--copper) 12%, transparent); font-size: 14px; }
+
+/* Features read like a programme listing */
+.programme { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 72px; border-top: 1px solid var(--line); }
+.item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; padding-block: 26px; border-bottom: 1px solid var(--line); }
+.item svg { width: 26px; height: 26px; stroke: var(--copper); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-top: 2px; }
+.item h3 { font-family: var(--body); font-weight: 700; font-size: 19px; letter-spacing: -0.01em; line-height: 1.3; }
+.item p { margin-top: 4px; color: var(--muted); font-size: 16px; }
+.langs { margin-top: 64px; display: flex; flex-wrap: wrap; gap: 10px 26px; font-family: var(--display); font-size: clamp(22px, 2.6vw, 34px); font-weight: 700; letter-spacing: -0.03em; color: color-mix(in oklab, var(--muted) 75%, var(--ink)); }
+.langs span:first-child { color: var(--cream); }
+.langs-note { margin-top: 14px; }
+
+/* Private by design: three columns under one rule */
+.trust { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; }
+.trust > div { padding-top: 22px; border-top: 1px solid var(--cream); }
+.trust > div + div { border-top-color: var(--line); }
+.trust h3 { font-family: var(--body); font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
+.trust p { margin-top: 8px; color: var(--muted); font-size: 16px; }
+.trust .k { display: block; margin-bottom: 14px; font-family: var(--mono); font-size: 12px; color: var(--copper); letter-spacing: 0.1em; text-transform: uppercase; }
+
+/* Where Orbit runs + FAQ: the one glow in the middle of the page, a slow aurora; the words sit right on it. */
+.scene-faq { position: relative; overflow: clip; isolation: isolate; }
+.aurora { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.aurora i { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.5; animation: sway 22s ease-in-out infinite alternate; }
+.aurora i:nth-child(1) { width: 52%; height: 70%; left: -10%; top: 10%; background: radial-gradient(closest-side, #2c7a64, transparent); }
+.aurora i:nth-child(2) { width: 58%; height: 80%; right: -12%; top: -10%; background: radial-gradient(closest-side, #7b3aa8, transparent); animation-duration: 28s; animation-direction: alternate-reverse; }
+@keyframes sway { to { translate: 6% -8%; } }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 72px; }
+.plat { margin-top: 40px; border-top: 1px solid rgba(243, 234, 217, 0.16); }
+.plat div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-block: 18px; border-bottom: 1px solid rgba(243, 234, 217, 0.16); font-size: 19px; font-weight: 600; }
+.plat span { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; color: var(--cream-2); font-weight: 500; }
+.plat .now span { color: #ff8a8d; }
+.faq { border-top: 1px solid rgba(243, 234, 217, 0.16); }
+details { border-bottom: 1px solid rgba(243, 234, 217, 0.16); }
+summary { cursor: pointer; padding-block: 20px; font-size: 19px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ''; flex: none; width: 10px; height: 10px; border-right: 1.5px solid var(--cream-2); border-bottom: 1.5px solid var(--cream-2); rotate: 45deg; translate: 0 -3px; transition: rotate 0.25s var(--ease), translate 0.25s var(--ease); }
+details[open] summary::after { rotate: 225deg; translate: 0 3px; }
+details p { margin-top: -4px; padding-bottom: 22px; color: var(--cream-2); max-width: 40em; }
+details a { text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .aurora i { animation: none; } summary::after { transition: none; } }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) { .aurora { display: none; } }
+
+/* Closing: the same lake at dawn */
+.closing { position: relative; overflow: clip; isolation: isolate; padding-block: 160px; }
+.closing::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(to bottom, var(--ink), transparent 24%), url(images/orbit-dawn.jpg) center 78% / cover no-repeat; }
+.closing h2 { margin-top: 18px; font-size: clamp(56px, 10vw, 150px); text-shadow: 0 2px 24px rgba(0, 0, 0, 0.3); }
+.closing h2 span { color: var(--muted); }
+.closing .ctas { margin-top: 44px; }
+footer { border-top: 1px solid var(--line-soft); padding-block: 36px; color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; }
+footer a { text-underline-offset: 3px; }
+
+@media (max-width: 900px) {
+  .reel, .addons, .sec-head, .split { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .programme, .trust { grid-template-columns: minmax(0, 1fr); }
+  .trust { gap: 32px; }
+  .sources { position: static; }
+  .links { display: none; }
+  .top .gh { margin-inline-start: auto; }
+  section { padding-block: 80px; }
+  .hero { padding-block: 116px 64px; }
+  .hero-grid { gap: 52px; }
+  .dial-wrap { margin-top: -24px; }
+}
+@media (max-width: 700px) {
+  .sky { height: 980px; background: #12080c url(images/orbit-hero-1280.jpg) 66% 40% / cover no-repeat; }
+  .closing::after { background: linear-gradient(to bottom, var(--ink), transparent 22%), url(images/orbit-dawn-1280.jpg) 70% 80% / cover no-repeat; }
+  .hero .ctas .btn { flex: 1 1 auto; }
+  .dial-wrap { margin-top: 14px; padding-inline: 0; }
+  .look-dial { justify-content: flex-start; -webkit-mask: linear-gradient(to right, #000 82%, transparent); mask: linear-gradient(to right, #000 82%, transparent); }
+  .look-dial.at-end { -webkit-mask: none; mask: none; }
+}
+@media (max-width: 420px) {
+  .bar { gap: 12px; padding-inline: 14px 5px; }
+  .bar .btn.primary { padding-inline: 16px; }
+  .steps h3 { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .app, .b-art, .b-art::after, .tile { transition: none; } .app.swap .a-nav, .app.swap .a-main { animation: none; } }
+
+/* ---------- The app preview (each Look reshapes the frame, as in the app) ---------- */
 /* Mock of the app. Like the real Looks, each one changes the frame (menu, banner, corners, type), not only the colours. */
 .app { --a-bg: #0b0b0d; --a-panel: #16161a; --a-text: #f4f4f5; --a-mut: #8b8b93; --a-acc: #e5484d; --a-r: 1.2cqi; --a-tr: 0.8cqi; --a-cr: 2cqi; --a-br: 3cqi; --a-f: var(--body); --a-h: var(--display); --a-hw: 800; --a-s: 1; --a-top: 5.2cqi; --a-left: 0cqi; position: relative; border-radius: 16px; overflow: hidden; background: var(--a-bg); color: var(--a-text); font-family: var(--a-f); box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 50px 120px rgba(0,0,0,0.6); aspect-ratio: 16 / 10.4; max-width: 100%; font-size: 11px; line-height: 1.3; transition: background 0.5s, color 0.5s; container-type: inline-size; }
 .app.swap .a-nav, .app.swap .a-main { animation: swap 0.35s ease-out; }
@@ -209,382 +380,3 @@ p { margin: 0; }
 .tile span { position: absolute; inset-inline: 0.8cqi; bottom: 1cqi; font-family: var(--a-h); font-weight: var(--a-hw); font-size: 1.2cqi; line-height: 1; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,0.6); }
 .tile .bar { position: absolute; inset-inline: 0; bottom: 0; height: 0.4cqi; background: rgba(255,255,255,0.25); }
 .tile .bar u { display: block; height: 100%; background: var(--a-acc); }
-
-.looks { position: relative; z-index: 1; margin-top: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.looks .eyebrow { margin-inline-end: 8px; }
-.looks button { height: 36px; padding-inline: 14px; border-radius: 18px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: 500 14px var(--body); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
-.looks button i { width: 10px; height: 10px; border-radius: 50%; }
-.looks button[aria-pressed="true"] { color: var(--cream); border-color: var(--cream); }
-.look-note { margin-top: 14px; min-height: 3.2em; max-width: 40em; font-size: 15px; color: var(--muted); }
-.look-note b { color: var(--cream); font-weight: 600; }
-
-/* Sections */
-section { padding-block: 110px; border-top: 1px solid var(--line); }
-.sec-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: end; margin-bottom: 56px; }
-.sec-head h2, .h2 { font-size: clamp(40px, 5.2vw, 72px); }
-.sec-head p { color: var(--muted); max-width: 32em; }
-
-.reel { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; align-items: start; }
-.sources { background: var(--ink-2); border: 1px solid var(--line); border-radius: 18px; padding: 22px; font-family: var(--mono); font-size: 14px; }
-.sources .hd { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.src { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-block: 12px; border-bottom: 1px dashed var(--line); color: var(--muted); }
-.src:last-child { border-bottom: 0; }
-.src b { color: var(--cream); font-weight: 500; }
-.src .score { font-variant-numeric: tabular-nums; }
-.src.best { color: var(--cream); }
-.src.best .rank { color: var(--dot); }
-.src.best .pick { margin-inline-start: 10px; padding: 3px 8px; border-radius: 10px; background: #c9333b; color: #fff; font-size: 11px; letter-spacing: 0.06em; }
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-.steps li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 18px; padding-block: 20px; border-bottom: 1px solid var(--line); }
-.steps li:first-child { padding-top: 0; }
-.steps time { font-family: var(--mono); font-size: 14px; color: var(--copper); font-variant-numeric: tabular-nums; padding-top: 3px; }
-.steps h3 { font-size: 26px; letter-spacing: -0.03em; }
-.steps p { margin-top: 6px; color: var(--muted); font-size: 16px; }
-
-.addons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; align-items: center; }
-.paste { background: var(--ink-2); border: 1px solid var(--line); border-radius: 18px; padding: 24px; }
-.field { display: flex; gap: 10px; }
-.field input { flex: 1; min-width: 0; height: 48px; padding-inline: 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--ink); color: var(--cream); font: 14px var(--mono); }
-.review { margin-top: 18px; border-top: 1px dashed var(--line); padding-top: 18px; display: grid; gap: 10px; font-size: 15px; }
-.review[hidden] { display: none; }
-.review .r { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
-.review .r b { color: var(--cream); font-weight: 600; text-align: end; }
-.note { margin-top: 18px; padding: 14px 16px; border-radius: 12px; background: color-mix(in oklab, var(--copper) 12%, transparent); color: var(--cream); font-size: 14px; }
-.addons .copy p + p { margin-top: 16px; }
-.addons .copy p { color: var(--muted); max-width: 30em; }
-.addons .copy h2 { margin-bottom: 24px; }
-
-/* Features read like a programme listing */
-.programme { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 64px; }
-.item { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; padding-block: 24px; border-bottom: 1px solid var(--line); }
-.item svg { width: 28px; height: 28px; stroke: var(--cream); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-top: 2px; }
-.item h3 { font-family: var(--body); font-weight: 700; font-size: 19px; letter-spacing: -0.01em; line-height: 1.3; }
-.item p { margin-top: 4px; color: var(--muted); font-size: 16px; }
-
-.langs { margin-top: 56px; display: flex; flex-wrap: wrap; gap: 10px 26px; font-family: var(--display); font-size: clamp(22px, 2.6vw, 34px); font-weight: 700; letter-spacing: -0.03em; color: var(--muted); }
-.langs span:first-child { color: var(--cream); }
-.langs-note { margin-top: 14px; }
-
-.trust { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; }
-.trust h3 { font-family: var(--body); font-size: 20px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.3; }
-.trust p { margin-top: 8px; color: var(--muted); font-size: 16px; }
-.trust .k { font-family: var(--mono); font-size: 12px; color: var(--copper); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 14px; display: block; }
-
-.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 64px; }
-.plat { display: grid; gap: 0; margin-top: 36px; }
-.plat div { display: flex; justify-content: space-between; align-items: baseline; padding-block: 18px; border-bottom: 1px solid var(--line); font-size: 19px; font-weight: 600; }
-.plat span { font-family: var(--mono); font-size: 13px; color: var(--muted); font-weight: 500; }
-.plat .now span { color: var(--dot); }
-details { border-bottom: 1px solid var(--line); padding-block: 18px; }
-summary { cursor: pointer; font-size: 19px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
-summary::-webkit-details-marker { display: none; }
-summary::after { content: '+'; color: var(--muted); font-family: var(--mono); }
-details[open] summary::after { content: '–'; }
-details p { margin-top: 10px; color: var(--muted); max-width: 40em; }
-details a { text-underline-offset: 3px; }
-
-.closing { padding-block: 140px; position: relative; overflow: clip; }
-.closing h2 { font-size: clamp(56px, 10vw, 150px); margin-top: 18px; }
-.closing h2 span { color: var(--muted); }
-.closing .ctas { margin-top: 44px; }
-footer { border-top: 1px solid var(--line); padding-block: 36px; color: var(--muted); font-size: 14px; }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; }
-footer a { text-underline-offset: 3px; }
-
-@media (max-width: 900px) {
-  .hero-grid, .reel, .addons, .sec-head, .split { grid-template-columns: minmax(0, 1fr); gap: 36px; }
-  .programme, .trust { grid-template-columns: minmax(0, 1fr); }
-  .top nav { display: none; }
-  .top .gh { margin-inline-start: auto; }
-  section { padding-block: 72px; }
-  .ring { inset: -4% -3%; }
-}
-@media (max-width: 420px) {
-  .top .btn.primary { padding-inline: 16px; }
-  .steps li { grid-template-columns: 74px minmax(0, 1fr); gap: 12px; }
-}
-@media (prefers-reduced-motion: reduce) { .ring i { animation: none; offset-distance: 12%; } .app, .b-art, .b-art::after, .tile { transition: none; } .app.swap .a-nav, .app.swap .a-main { animation: none; } }
-
-/* A low horizon of Orbit's own light (copper into the red dot) behind the hero and the closing call, so the glass
-   above has something to bend. Idea from Glassy UI's Halcyon and Still templates. */
-.closing::before { content: ''; position: absolute; inset-inline: 0; pointer-events: none; z-index: 0; }
-.closing::before {
-  inset-block: 0; 
-  background:
-    linear-gradient(to right, transparent 8%, color-mix(in oklab, var(--copper) 45%, transparent) 30%, color-mix(in oklab, var(--cream) 55%, transparent) 42%, color-mix(in oklab, var(--copper) 45%, transparent) 60%, transparent 88%) 0 calc(100% - 122px) / 100% 1px no-repeat,
-    radial-gradient(40% 46% at 36% calc(100% - 122px), color-mix(in oklab, var(--copper) 22%, transparent), transparent 72%),
-    radial-gradient(18% 22% at 30% calc(100% - 122px), color-mix(in oklab, var(--dot) 18%, transparent), transparent 70%);
-}
-.hero .wrap, .closing .wrap { position: relative; z-index: 1; }
-
-/* Lights in orbit behind a pane of glass: three soft lights circle the app preview on slow, tilted orbits, and the
-   pane between them and the preview frosts what passes behind it and bends it at the rim. */
-.orbits { position: absolute; left: -10%; right: -10%; top: calc(32.5cqw - 60cqw); height: 120cqw; pointer-events: none; transform: rotate(-9deg) scaleY(0.62); }
-.orbits span { position: absolute; inset: 0; animation: circle var(--t) linear infinite; animation-delay: var(--d); }
-.orbits i { position: absolute; left: 50%; top: 0; width: var(--s); aspect-ratio: 1; margin-left: calc(var(--s) / -2); margin-top: calc(var(--s) / -2); border-radius: 50%; background: radial-gradient(closest-side, var(--c), color-mix(in oklab, var(--c) 40%, transparent) 45%, transparent); }
-.orbits span:nth-child(1) { --t: 38s; --d: -6s; --s: 520px; --c: #ff3d5a; }
-.orbits span:nth-child(2) { --t: 52s; --d: -30s; --s: 460px; --c: #ff9a4d; inset: 10%; }
-.orbits span:nth-child(3) { --t: 67s; --d: -47s; --s: 560px; --c: #8a4dff; inset: 6% 16%; animation-direction: reverse; }
-@keyframes circle { to { transform: rotate(1turn); } }
-.pane {
-  position: absolute; left: -28px; right: -28px; top: -28px; height: calc(65cqw + 56px); border-radius: 36px; pointer-events: none;
-  --glass-lens-depth: 1.6; --glass-lens-blur: 26; --glass-lens-saturation: 1.5; --glass-lens-dispersion: 0.4; --glass-lens-bevel: 36; --glass-lens-rim: 0.3;
-  background: color-mix(in oklab, var(--ink) 32%, transparent);
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 40px 100px rgba(0, 0, 0, 0.45);
-  -webkit-backdrop-filter: blur(34px) saturate(1.5);
-  backdrop-filter: blur(34px) saturate(1.5);
-}
-.pane[data-glass-lens="on"] { -webkit-backdrop-filter: var(--glass-lens); backdrop-filter: var(--glass-lens); }
-.stage .app, .stage .looks, .stage .look-note { position: relative; z-index: 1; }
-@media (prefers-reduced-motion: reduce) { .orbits span { animation: none; } }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) { .orbits { display: none; } .pane { background: var(--ink-2); backdrop-filter: none; -webkit-backdrop-filter: none; } }
-@media (max-width: 900px) { .orbits span:nth-child(n) { --s: 300px; } .pane { left: -14px; right: -14px; top: -14px; height: calc(65cqw + 28px); border-radius: 26px; } }
-/* The Look chips sit clear of the pane's rim, on the glow, as small glass beads of their own. */
-.stage .looks { margin-top: 56px; }
-@media (max-width: 900px) { .stage .looks { margin-top: 34px; } }
-.looks button { --glass-tint: 14%; color: color-mix(in oklab, var(--cream) 82%, transparent); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.25); }
-.looks button[data-glass-lens="on"] { --glass-tint: 12%; }
-.looks button[aria-pressed="true"] { color: var(--cream); background: color-mix(in oklab, var(--cream) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cream) 70%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 18px rgba(0, 0, 0, 0.25); }
-/* Download buttons: glass too, filled with a warm cream light so they still lead. */
-.btn.primary {
-  --glass-lens-depth: 1.8; --glass-lens-blur: 0.5; --glass-lens-saturation: 1.4; --glass-lens-dispersion: 0.35; --glass-lens-rim: 0.3; --glass-lens-bevel: 14;
-  color: #fff; border: 0;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--cream) 34%, transparent), color-mix(in oklab, var(--copper) 22%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cream) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 30px color-mix(in oklab, var(--copper) 28%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-.btn.primary:hover { background: linear-gradient(180deg, color-mix(in oklab, var(--cream) 46%, transparent), color-mix(in oklab, var(--copper) 30%, transparent)); }
-.btn.primary[data-glass-lens="on"] { -webkit-backdrop-filter: var(--glass-lens); backdrop-filter: var(--glass-lens); }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) { .btn.primary { background: var(--cream); color: var(--ink); text-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; } }
-
-/* ---------- A glass scene for every section ---------- */
-.scene { position: relative; overflow: clip; }
-.scene > .wrap { position: relative; z-index: 1; }
-.lit-glass {
-  --glass-lens-depth: 1.4; --glass-lens-blur: 18; --glass-lens-saturation: 1.5; --glass-lens-dispersion: 0.35; --glass-lens-bevel: 28; --glass-lens-rim: 0.3;
-}
-.sources, .paste, .trust > div, .glass-panel {
-  --glass-lens-depth: 1.4; --glass-lens-blur: 18; --glass-lens-saturation: 1.5; --glass-lens-dispersion: 0.35; --glass-lens-bevel: 28; --glass-lens-rim: 0.3;
-  position: relative; z-index: 1; border: 0;
-  background: color-mix(in oklab, var(--ink) 42%, transparent);
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 30px 80px rgba(0, 0, 0, 0.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
-}
-.sources[data-glass-lens="on"], .paste[data-glass-lens="on"], .trust > div[data-glass-lens="on"], .glass-panel[data-glass-lens="on"], .lens-orb[data-glass-lens="on"], .item svg[data-glass-lens="on"], .sun[data-glass-lens="on"] { -webkit-backdrop-filter: var(--glass-lens); backdrop-filter: var(--glass-lens); }
-.sources .hd, .src, .review, .steps li { border-color: rgba(255, 255, 255, 0.08); }
-
-/* Hero: a glass lens drifts over the headline and bends it, splitting the light at its edge. */
-.hero-copy { position: relative; }
-.hero-copy::before { content: ''; position: absolute; z-index: -1; left: -30%; top: 20%; width: 120%; height: 80%; pointer-events: none; background: radial-gradient(40% 36% at 62% 34%, color-mix(in oklab, var(--copper) 26%, transparent), transparent 72%), radial-gradient(30% 30% at 30% 80%, color-mix(in oklab, var(--dot) 16%, transparent), transparent 72%); }
-.hero-grid > .hero-copy { z-index: 0; isolation: isolate; }
-.lens-orb {
-  --glass-lens-depth: 1.3; --glass-lens-blur: 0; --glass-lens-saturation: 1.3; --glass-lens-dispersion: 0.55; --glass-lens-bevel: 34; --glass-lens-rim: 0.2;
-  position: absolute; z-index: 2; width: 150px; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
-  left: 0; top: 0; offset-path: path('M 400 250 C 470 280 480 360 420 400 C 360 440 290 400 300 340 C 310 280 350 230 400 250 Z'); offset-rotate: 0deg; offset-anchor: 50% 50%;
-  animation: drift 46s ease-in-out infinite;
-  background:
-    radial-gradient(34% 20% at 36% 20%, rgba(255, 255, 255, 0.38), transparent 75%),
-    radial-gradient(80% 60% at 60% 90%, color-mix(in oklab, var(--copper) 34%, transparent), transparent 70%),
-    radial-gradient(closest-side, transparent 70%, rgba(255, 255, 255, 0.10));
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), inset 0 -14px 30px color-mix(in oklab, var(--dot) 28%, transparent), inset 0 10px 22px rgba(255, 255, 255, 0.10), 0 24px 60px rgba(0, 0, 0, 0.4), 0 0 60px color-mix(in oklab, var(--copper) 18%, transparent);
-}
-.lens-orb i { position: absolute; left: 10%; right: 10%; bottom: -46%; height: 30%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklab, var(--copper) 30%, transparent), transparent); filter: blur(6px); }
-@keyframes drift { to { offset-distance: 100%; } }
-
-/* How it plays: a projector throws red light across the sources; the picked one glows through the glass. */
-.reel { position: relative; }
-.projector { display: none; position: absolute; z-index: 0; left: -18%; top: -30%; width: 90%; height: 160%; pointer-events: none;
-  background: conic-gradient(from 118deg at 0% 0%, transparent 0deg, color-mix(in oklab, var(--dot) 30%, transparent) 14deg, color-mix(in oklab, var(--copper) 22%, transparent) 26deg, transparent 40deg);
-  filter: blur(24px); -webkit-mask: radial-gradient(90% 90% at 0% 0%, #000 30%, transparent 80%); mask: radial-gradient(90% 90% at 0% 0%, #000 30%, transparent 80%); }
-.reel::before { content: ''; position: absolute; z-index: 0; left: -4%; top: -6%; width: 64%; height: 56%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in oklab, var(--dot) 55%, transparent), transparent); pointer-events: none; }
-.reel > * { position: relative; z-index: 1; }
-.reel > .projector { position: absolute; z-index: 0; }
-
-/* Addons: Looks-coloured addon tiles float behind a frosted card. */
-.paste-scene { position: relative; }
-.tiles { position: absolute; inset: -18% -10%; z-index: 0; pointer-events: none; }
-.tiles i { position: absolute; width: 74px; aspect-ratio: 1; border-radius: 20px; background: var(--c); opacity: 0.85; animation: bob var(--t, 9s) ease-in-out infinite alternate; box-shadow: 0 0 40px var(--c); }
-.tiles i:nth-child(1) { --c: #e5484d; left: 2%; top: 6%; --t: 8s; }
-.tiles i:nth-child(2) { --c: #f5b942; left: 34%; top: 0%; width: 56px; --t: 11s; }
-.tiles i:nth-child(3) { --c: #4f8cff; right: 6%; top: 10%; width: 90px; --t: 10s; }
-.tiles i:nth-child(4) { --c: #7c5cff; left: 12%; top: 44%; width: 60px; --t: 12s; }
-.tiles i:nth-child(5) { --c: #ff7a3d; right: 18%; top: 46%; width: 66px; --t: 9s; }
-.tiles i:nth-child(6) { --c: #6fd3ff; left: 46%; bottom: 4%; width: 52px; --t: 13s; }
-.tiles i:nth-child(7) { --c: #ff9a6b; right: 0%; bottom: 8%; width: 78px; --t: 10s; }
-.tiles i:nth-child(8) { --c: #d6334a; left: 0%; bottom: 0%; width: 58px; --t: 11s; }
-.tiles i:nth-child(9) { --c: #3ad0a0; left: 60%; top: 30%; width: 44px; --t: 14s; }
-@keyframes bob { from { transform: translateY(-8px) rotate(-6deg); } to { transform: translateY(10px) rotate(6deg); } }
-.paste { --glass-lens-blur: 22; background: color-mix(in oklab, var(--ink) 38%, transparent); }
-.field input { background: color-mix(in oklab, var(--ink) 55%, transparent); border-color: rgba(255, 255, 255, 0.12); }
-.note { background: color-mix(in oklab, var(--copper) 16%, transparent); }
-
-/* Features: each icon is a small glass bead lit from behind by the colour of one Look. */
-.item { position: relative; }
-.item::before { content: ''; position: absolute; left: -6px; top: 18px; width: 56px; height: 56px; border-radius: 50%; background: radial-gradient(closest-side, var(--c), transparent); pointer-events: none; }
-.item svg { position: relative; width: 44px; height: 44px; padding: 9px; margin-top: -6px; border-radius: 14px; stroke: #fff;
-  --glass-lens-depth: 1.6; --glass-lens-blur: 4; --glass-lens-saturation: 1.6; --glass-lens-dispersion: 0.4; --glass-lens-bevel: 12; --glass-lens-rim: 0.3;
-  background: color-mix(in oklab, var(--ink) 18%, transparent); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  -webkit-backdrop-filter: blur(6px) saturate(1.6); backdrop-filter: blur(6px) saturate(1.6); }
-.programme .item:nth-child(1) { --c: #e5484d; } .programme .item:nth-child(2) { --c: #4f8cff; }
-.programme .item:nth-child(3) { --c: #ff7a3d; } .programme .item:nth-child(4) { --c: #7c5cff; }
-.programme .item:nth-child(5) { --c: #f5b942; } .programme .item:nth-child(6) { --c: #6fd3ff; }
-.programme .item:nth-child(7) { --c: #3ad0a0; } .programme .item:nth-child(8) { --c: #d58a4f; }
-.item { grid-template-columns: 52px minmax(0, 1fr); }
-
-/* Private by design: three glass cards over the cool light of a vault. */
-.vault { position: absolute; inset: 0; pointer-events: none; z-index: 0;
-  background:
-    radial-gradient(30% 42% at 22% 72%, rgba(79, 140, 255, 0.55), transparent 72%),
-    radial-gradient(26% 38% at 52% 64%, rgba(111, 211, 255, 0.38), transparent 72%),
-    radial-gradient(30% 42% at 82% 70%, rgba(124, 92, 255, 0.5), transparent 72%); }
-.trust > div { padding: 28px; border-radius: 22px; }
-.trust { gap: 20px; }
-.trust .k { color: #8fb4ff; }
-
-/* Where Orbit runs + FAQ: glass sheets over a slow aurora. */
-.aurora { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
-.aurora i { position: absolute; width: 70%; height: 46%; border-radius: 50%; filter: blur(60px); opacity: 0.5; animation: sway 24s ease-in-out infinite alternate; }
-.aurora i:nth-child(1) { left: -10%; top: 30%; background: linear-gradient(90deg, #3ad0a0, #4f8cff); transform: rotate(-12deg); }
-.aurora i:nth-child(2) { right: -12%; top: 18%; background: linear-gradient(90deg, #7c5cff, #e5484d); transform: rotate(10deg); animation-duration: 30s; }
-@keyframes sway { to { translate: 6% -8%; } }
-.glass-panel { border-radius: 22px; padding: 8px 24px; }
-.plat.glass-panel { margin-top: 36px; }
-.plat div:last-child, .faq details:last-child { border-bottom: 0; }
-.plat div, details { border-color: rgba(255, 255, 255, 0.08); }
-
-/* Closing: a glass orb rising on the horizon. */
-.sun {
-  --glass-lens-depth: 2.4; --glass-lens-blur: 1; --glass-lens-saturation: 1.4; --glass-lens-dispersion: 0.6; --glass-lens-bevel: 120; --glass-lens-rim: 0.25;
-  position: absolute; z-index: 0; right: 5%; bottom: calc(122px - 150px); width: 300px; aspect-ratio: 1; border-radius: 50%; pointer-events: none;
-  background: radial-gradient(40% 20% at 40% 16%, rgba(255, 255, 255, 0.34), transparent 75%), radial-gradient(closest-side, transparent 72%, rgba(255, 220, 190, 0.14)), radial-gradient(80% 70% at 50% 58%, color-mix(in oklab, var(--copper) 55%, transparent), color-mix(in oklab, var(--dot) 30%, transparent) 55%, transparent 80%);
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.28), inset 0 -30px 60px color-mix(in oklab, var(--dot) 26%, transparent), 0 0 120px color-mix(in oklab, var(--copper) 26%, transparent);
-  animation: rise 14s ease-in-out infinite alternate;
-}
-@keyframes rise { from { translate: 0 26px; } to { translate: 0 -6px; } }
-
-@media (max-width: 900px) {
-  .lens-orb { width: 120px; offset-path: path('M 200 170 C 270 210 290 300 210 330 C 130 360 60 300 90 240 C 120 190 150 150 200 170 Z'); }
-  .sun { width: 220px; right: -40px; }
-  .trust > div { padding: 22px; }
-}
-@media (prefers-reduced-motion: reduce) { .lens-orb, .tiles i, .aurora i, .sun { animation: none; } .lens-orb { offset-distance: 40%; } }
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .lens-orb, .sun, .tiles, .aurora, .projector, .vault, .item::before { display: none; }
-  .sources, .paste, .trust > div, .glass-panel, .item svg { background: var(--ink-2); backdrop-filter: none; -webkit-backdrop-filter: none; }
-}
-@media (max-width: 900px) {
-  .lens-orb { display: none; }
-  .tiles { inset: 4% -4% -6%; }
-  .tiles i { width: 46px !important; }
-  .sun { width: 180px; right: -60px; bottom: calc(122px - 90px); }
-}
-
-/* Addons and Features take the FAQ's aurora too, each in its own light. */
-.paste-scene .aurora { inset: -30% -25%; }
-.aurora-ember i:nth-child(1) { left: 0; top: 18%; width: 80%; background: linear-gradient(90deg, #ff7a3d, #e5484d); transform: rotate(-16deg); }
-.aurora-ember i:nth-child(2) { right: -6%; top: 46%; width: 70%; background: linear-gradient(90deg, #f5b942, #d6334a); transform: rotate(12deg); animation-duration: 28s; }
-.aurora-dusk i:nth-child(1) { left: -8%; top: 36%; width: 64%; background: linear-gradient(90deg, #4f8cff, #7c5cff); transform: rotate(8deg); }
-.aurora-dusk i:nth-child(2) { right: -10%; top: 52%; width: 66%; background: linear-gradient(90deg, #ff9a6b, #f5b942); transform: rotate(-10deg); animation-duration: 32s; opacity: 0.4; }
-.programme.glass-panel { padding: 8px 32px; column-gap: 56px; }
-.programme .item:nth-last-child(-n+2) { border-bottom: 0; }
-.programme .item { border-color: rgba(255, 255, 255, 0.08); }
-/* Icons back to plain line icons. */
-.programme .item::before { display: none; }
-.programme .item svg { width: 28px; height: 28px; padding: 0; margin-top: 2px; border-radius: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; stroke: var(--cream); --glass-lens-depth: 0; }
-.programme .item { grid-template-columns: 44px minmax(0, 1fr); }
-@media (max-width: 900px) { .programme.glass-panel { padding: 4px 20px; } .programme .item:nth-last-child(2) { border-bottom: 1px solid rgba(255, 255, 255, 0.08); } }
-
-/* Glow only where it earns it (hero, FAQ, closing); the middle sections stay calm, quiet glass on the page. */
-.reel::before, .scene-addons .aurora, .scene-features .aurora, .vault { display: none; }
-.sources, .paste, .trust > div, .programme.glass-panel { background: color-mix(in oklab, var(--cream) 3%, transparent); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
-.trust .k { color: var(--copper); }
-
-/* ---------- Hero over a painted sky ----------
-   The original painting (images/orbit-hero.jpg) fills the hero: the words sit in the calm dark sky, the app preview
-   floats on its glass pane over the horizon and the lake, so the glass has real light to bend. */
-.hero { padding-block: 132px 96px; }
-.sky { position: absolute; inset: 0 0 auto 0; height: max(860px, 56.25vw); pointer-events: none; z-index: 0;
-  background: url(images/orbit-hero.jpg) center 62% / cover no-repeat;
-  -webkit-mask: linear-gradient(to bottom, #000 72%, transparent); mask: linear-gradient(to bottom, #000 72%, transparent); }
-.sky::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(15, 11, 14, 0.35), transparent 30%, transparent 70%, rgba(15, 11, 14, 0.25)); }
-@media (max-width: 700px) { .sky { background-image: url(images/orbit-hero-1280.jpg); height: 760px; background-position: 70% 60%; } }
-.hero-grid { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 72px; }
-.hero-copy { text-align: center; max-width: 860px; }
-.hero-copy::before { display: none; }
-.hero h1 { font-size: clamp(52px, 7.6vw, 112px); text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35); }
-.hero .lede { margin-inline: auto; max-width: 34em; color: color-mix(in oklab, var(--cream) 80%, transparent); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.4); }
-.hero .ctas { justify-content: center; }
-.hero .fine { margin-inline: auto; max-width: 40em; }
-.hero .eyebrow { color: color-mix(in oklab, var(--cream) 70%, transparent); }
-.stage { width: min(100%, 1000px); }
-.stage .looks { justify-content: center; }
-.stage .look-note { text-align: center; margin-inline: auto; }
-.ring { display: none; }
-
-/* The brighter glass from his reference, for glass that sits on the painting: a soft white body, a lit top edge,
-   more colour through it, and a small press when used. */
-.top-bar, .hero .btn:not(.primary), .looks button {
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
-  --glass-lens-saturation: 1.85;
-}
-.top-bar[data-glass-lens="on"], .hero .btn:not(.primary)[data-glass-lens="on"], .looks button[data-glass-lens="on"] { background: rgba(255, 255, 255, 0.07); }
-.pane { --glass-lens-saturation: 1.85; background: rgba(255, 255, 255, 0.05); box-shadow: 0 30px 90px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 0.5px rgba(255, 255, 255, 0.18); }
-.btn, .looks button { transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s, background 0.2s; }
-.btn:hover, .looks button:hover { transform: scale(1.03); }
-.btn:active, .looks button:active { transform: scale(0.97); }
-@media (prefers-reduced-motion: reduce) { .btn:hover, .btn:active, .looks button:hover, .looks button:active { transform: none; } }
-@media (max-width: 900px) { .hero { padding-block: 112px 64px; } .hero-grid { gap: 48px; } }
-.sky { height: max(1180px, 82vw); background-position: center 46%; -webkit-mask: linear-gradient(to bottom, #000 80%, transparent); mask: linear-gradient(to bottom, #000 80%, transparent); }
-.sky::after { background: radial-gradient(42% 30% at 50% 30%, rgba(15, 11, 14, 0.45), transparent 75%), linear-gradient(to bottom, rgba(15, 11, 14, 0.35), transparent 30%, transparent 70%, rgba(15, 11, 14, 0.25)); }
-.stage { width: min(100%, 940px); }
-@media (max-width: 700px) { .sky { height: 980px; background-position: 66% 40%; } }
-
-/* Wide painting: the whole orbit loop shows; its horizon meets the app preview's pane. */
-.sky { height: calc(380px + 42.97vw); background: #12080c url(images/orbit-hero-wide.jpg) center bottom / 100% auto no-repeat;
-  -webkit-mask: linear-gradient(to bottom, #000 86%, transparent); mask: linear-gradient(to bottom, #000 86%, transparent); }
-.sky::after { background: radial-gradient(40% 26% at 50% 24%, rgba(15, 11, 14, 0.4), transparent 75%), linear-gradient(to bottom, rgba(15, 11, 14, 0.3), transparent 25%); }
-@media (max-width: 700px) { .sky { height: 980px; background: #12080c url(images/orbit-hero-1280.jpg) 66% 40% / cover no-repeat; } }
-
-/* Closing: the same lake at dawn, the end of the story. */
-.closing .sun, .closing::before { display: none; }
-.closing { background: var(--ink); }
-.closing::after { content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  background: linear-gradient(to bottom, var(--ink), transparent 22%), url(images/orbit-dawn.jpg) center 78% / cover no-repeat; }
-.closing h2 { text-shadow: 0 2px 24px rgba(0, 0, 0, 0.3); }
-@media (max-width: 700px) { .closing::after { background: linear-gradient(to bottom, var(--ink), transparent 22%), url(images/orbit-dawn-1280.jpg) 70% 80% / cover no-repeat; } }
-
-/* How it plays: headline over a glass card stacked on a tilted glass slab, steps on the right, soft glass ribbons behind. */
-.scene-play { position: relative; overflow: clip; }
-.scene-play .wrap { position: relative; }
-.reel { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 64px; align-items: start; }
-.reel-main h2 { margin-bottom: 52px; }
-.reel-side { padding-top: clamp(24px, 3.5vw, 56px); }
-.reel-lede { color: var(--muted); max-width: 32em; margin-bottom: 52px; }
-.stack { position: relative; isolation: isolate; }
-.slab { -webkit-backdrop-filter: blur(6px) saturate(1.4); backdrop-filter: blur(6px) saturate(1.4); position: absolute; z-index: -1; inset: -6% -2% -14% -12%; border-radius: 48px; transform: rotate(-11deg); background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02) 55%); box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.10), 0 30px 80px rgba(0,0,0,.45); }
-.stack .sources { position: relative; overflow: hidden; border-radius: 24px; background: linear-gradient(170deg, rgba(255,255,255,.10), rgba(255,255,255,.035)); box-shadow: inset 0 1px 0 rgba(255,255,255,.32), inset 0 0 0 1px rgba(255,255,255,.16), 0 24px 60px rgba(0,0,0,.4); }
-.stack .sources::after { content: ''; position: absolute; z-index: -1; right: -18%; bottom: -38%; width: 60%; height: 70%; border-radius: 50%; background: radial-gradient(closest-side, rgba(229,72,77,.45), transparent); pointer-events: none; }
-.stack .sources > * { position: relative; }
-.ribbon { position: absolute; z-index: 0; pointer-events: none; border-radius: 50%; background: radial-gradient(circle closest-side, transparent 88%, rgba(255,226,214,.07) 94%, rgba(255,226,214,.16) 97.5%, rgba(255,226,214,.03) 99.5%, transparent); filter: blur(1.5px); }
-.ribbon-a { width: 1300px; height: 1300px; right: -700px; top: -820px; }
-.ribbon-b { width: 1200px; height: 1200px; left: -720px; bottom: -900px; }
-.scene-play .reel { position: relative; z-index: 1; }
-@media (max-width: 900px) {
-  .reel { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-  .reel-side { padding-top: 0; }
-  .reel-main h2 { margin-bottom: 40px; }
-  .slab { inset: -4% 2% -8% -4%; transform: rotate(-6deg); }
-  .ribbon-a { width: 700px; height: 700px; right: -420px; top: -360px; }
-  .ribbon-b { display: none; }
-}
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  .slab, .ribbon, .stack .sources::after { display: none; }
-}
-.scene-play .steps li { grid-template-columns: 100px minmax(0, 1fr); }
-.scene-play .steps time { justify-self: start; align-self: start; margin-top: 2px; padding: 5px 10px; border-radius: 999px; font-size: 12.5px; background: rgba(213,138,79,.08); box-shadow: inset 0 0 0 1px rgba(213,138,79,.32), inset 0 1px 0 rgba(255,255,255,.08); }
-@media (max-width: 700px) {
-  .scene-play .steps li { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .scene-play .steps h3 { font-size: 24px; }
-}

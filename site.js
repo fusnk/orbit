@@ -100,7 +100,24 @@ function apply(name) {
   app.classList.remove('swap'); void app.offsetWidth; app.classList.add('swap');
   lookNote.innerHTML = `<b>${name}.</b> ${L.note}`;
   looks.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.look === name)));
+  placeSel();
 }
+// The cream lozenge slides under the chosen Look.
+function placeSel() {
+  const on = looks.querySelector('button[aria-pressed="true"]'), sel = looks.querySelector('.sel');
+  if (!on || !sel) return;
+  sel.style.setProperty('--sel-x', on.offsetLeft + 'px');
+  sel.style.setProperty('--sel-w', on.offsetWidth + 'px');
+}
+// On a phone the dial scrolls: keep the chosen Look in view and drop the edge fade at the end.
+looks.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const left = b.offsetLeft - (looks.clientWidth - b.offsetWidth) / 2;
+  looks.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
+looks.addEventListener('scroll', () => looks.classList.toggle('at-end', looks.scrollLeft + looks.clientWidth >= looks.scrollWidth - 4), { passive: true });
+addEventListener('resize', placeSel);
+document.fonts?.ready.then(placeSel);
 Object.keys(LOOKS).forEach((name) => {
   const b = document.createElement('button'); b.type = 'button'; b.dataset.look = name;
   const dot = document.createElement('i'); dot.style.background = LOOKS[name].acc;
@@ -118,3 +135,38 @@ document.getElementById('paste').addEventListener('submit', (e) => {
     ? 'An example addon. Orbit ships with none: no streams, no catalogs, no content.'
     : 'Orbit only installs addons over https (or a stremio:// link).';
 });
+
+// The bar: settles smaller once the page moves, and the red moon rests under the section you're reading.
+const topEl = document.querySelector('.top'), links = document.getElementById('links'), moon = links.querySelector('.moon');
+const linkFor = new Map([...links.querySelectorAll('a')].map((a) => [a.hash.slice(1), a]));
+let current = null;
+function moonTo(a) {
+  if (a === current) return;
+  current?.removeAttribute('aria-current');
+  current = a;
+  links.classList.toggle('has-moon', !!a);
+  if (!a) return;
+  a.setAttribute('aria-current', 'true');
+  moon.style.setProperty('--moon-x', a.offsetLeft + a.offsetWidth / 2 + 'px');
+}
+// The steps light up as you read down, like chapters on a seek bar.
+const steps = [...document.querySelectorAll('#steps li')], rail = document.getElementById('railFill');
+let ticking = false;
+function onScroll() {
+  ticking = false;
+  topEl.classList.toggle('scrolled', scrollY > 40);
+  const mid = innerHeight * 0.45;
+  let here = null;
+  for (const id of linkFor.keys()) {
+    const r = document.getElementById(id).getBoundingClientRect();
+    if (r.top <= mid && r.bottom > mid) here = linkFor.get(id);
+  }
+  moonTo(here);
+  const box = rail.parentElement.getBoundingClientRect();
+  const line = innerHeight * 0.6;
+  steps.forEach((li) => li.classList.toggle('played', li.getBoundingClientRect().top < line));
+  rail.parentElement.parentElement.style.setProperty('--played', Math.max(0, Math.min(100, (line - box.top) / box.height * 100)) + '%');
+}
+addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+addEventListener('resize', () => { const a = current; current = null; moonTo(a); onScroll(); });
+onScroll();
