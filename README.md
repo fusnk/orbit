@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-Your movies, shows, anime and live TV in one beautiful app, made your way. For Windows (Android TV is in development), built with Tauri 2, TypeScript, Rust and libmpv.
+Your movies, shows, anime and live TV in one beautiful app, made your way. For Windows, with a Mac beta (Android TV is in development), built with Tauri 2, TypeScript, Rust and libmpv.
 
 **Orbit bundles no content and no content addons.** Cinemeta provides built-in catalogs and metadata; playable media comes from addons, services, local files or media servers you connect yourself. You are responsible for having permission to access what you play.
 
@@ -13,7 +13,7 @@ Orbit is an independent project. It is not affiliated with, endorsed by or spons
 
 **Orbit is a free, non-commercial project.** It has no ads, no subscriptions, no paid features and no tracking, and nobody makes money from it. It's built and shared for the love of a good watch night.
 
-Orbit is in early development. Windows is the current playback platform; macOS and Linux playback are not implemented yet, and the Android TV build is still being worked on.
+Orbit is in early development. Windows is the main platform and macOS is in beta; Linux playback isn't implemented yet, and the Android TV build is still being worked on.
 
 ## Features
 
@@ -54,7 +54,9 @@ Orbit checks for updates once a day and asks before installing one. Updates are 
 
 ### macOS, Linux and Android TV
 
-There are no macOS, Linux or Android TV builds yet. Playback isn't implemented on macOS, Linux has early groundwork only (see [docs/linux.md](docs/linux.md)), and the Android TV build is still in development (see [docs/android-tv.md](docs/android-tv.md)).
+**Mac (beta):** a beta build for macOS 11 and later (Apple silicon and Intel) is on the [Mac beta release page](https://github.com/fusnk/orbit/releases/tag/mac-beta-4) and the [website](https://fusnk.github.io/orbit/). It's a pre-release and isn't signed by Apple yet: the first time you open it, go to System Settings → Privacy & Security and select **Open Anyway**.
+
+There are no Linux or Android TV builds yet. Linux has early groundwork only (see [docs/linux.md](docs/linux.md)), and the Android TV build is still in development (see [docs/android-tv.md](docs/android-tv.md)).
 
 ### First launch
 
