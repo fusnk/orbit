@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0f0b0e">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Orbit · Everything you watch, in one place">
-<meta property="og:description" content="A free, open-source desktop player for the Stremio addon ecosystem. Nine Looks, 19 languages, Live TV and your own addons.">
+<meta property="og:description" content="A free, open-source desktop player for the Stremio addon ecosystem. Five Looks, 19 languages, Live TV and your own addons.">
 <meta property="og:url" content="https://fusnk.github.io/orbit/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/bricolage-grotesque-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -46,8 +46,7 @@
       </div>
       <div class="stage">
         <div class="app" id="app" role="img" aria-label="Orbit's Home screen in the Look you pick below">
-          <div class="a-bar"><span class="m"></span><b>orbit</b><span class="ic"><em>Sam</em><i class="av"></i><i></i><i></i></span></div>
-          <div class="a-nav" id="nav"></div>
+          <div class="a-bar"><span class="m"></span><b>orbit</b><span class="sep"></span><div class="a-nav" id="nav"></div><span class="ic"><span class="fld"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Search movies and TV</span><svg class="srch" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/></svg><i class="av"></i><em>Me</em></span><span class="win"><i></i><i></i><i></i></span></div>
           <div class="a-main">
             <div class="banner">
               <div class="peek l" id="peekL"></div><div class="peek r" id="peekR"></div>
@@ -56,12 +55,10 @@
                 <span class="tagline">#1 IN MOVIES</span>
                 <div class="ttl">Glass Horizon</div>
                 <div class="meta"><b>2026</b> · 1h 58m · Drama · 4K HDR</div>
-                <div class="btns"><span class="play">Play</span><span class="det">Details</span><span class="plus"></span></div>
+                <div class="btns"><span class="play">Play</span><span class="det">Details</span><span class="plus"></span><span class="lib">Add to My Library</span></div>
               </div>
-              <span class="tagline spot-tag">#1 IN MOVIES</span>
               <div class="thumbs" id="thumbs"></div>
               <div class="dots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
-              <div class="count">1 / 5<i></i></div>
             </div>
             <div class="mood"><div class="mh">What are you in the mood for?</div><div class="chips"><span>Action</span><span>Something funny</span><span>Feel-good</span><span>On the edge</span><span>Scare me</span><span>Mind-bending</span><span>Romance</span><span>Under 90 min</span></div></div>
             <div class="rowlab">Continue Watching</div>
@@ -132,10 +129,10 @@
         <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><div><h3>Your Jellyfin and Plex</h3><p>Your own media server's library, next to everything else, on your home network.</p></div></div>
         <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><div><h3>Downloads for offline</h3><p>Save a film or a whole season for the plane. Paused downloads pick up where they left off.</p></div></div>
         <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/></svg><div><h3>Stremio, Letterboxd and AniList</h3><p>Watch progress syncs with Stremio, your Letterboxd watchlist shows up on Home, anime episodes count on AniList.</p></div></div>
-        <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4M15 11h.01M18 13h.01"/></svg><div><h3>The Couch Look and controllers</h3><p>Big type, a TV-style player and full gamepad and remote navigation, plus a phone remote on your Wi-Fi.</p></div></div>
-        <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16"/></svg><div><h3>Nine Looks and a Theme Studio</h3><p>Change the whole app in one tap, or move the menu, recolour the seek bar and write your own CSS while you watch it happen.</p></div></div>
+        <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 10v4M5 12h4M15 11h.01M18 13h.01"/></svg><div><h3>Controllers, remotes and your phone</h3><p>Every screen works with a gamepad or a remote, the TV player layout keeps its text big, and your phone becomes a remote on your Wi-Fi.</p></div></div>
+        <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16"/></svg><div><h3>Five Looks and a Theme Studio</h3><p>Change the whole app in one tap, then make it yours: 16 colour themes, 10 player layouts, move the menu, recolour the seek bar or write your own CSS while you watch it happen.</p></div></div>
         <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v10H8l-4 4z"/></svg><div><h3>Profiles with content limits</h3><p>A profile per person, each with its own history, and age limits a child can't switch off.</p></div></div>
-        <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l-6 6 6 6M14 6l6 6-6 6"/></svg><div><h3>Ctrl+K for everything</h3><p>Search titles, jump to a setting, switch Looks or pause your watch history from one box.</p></div></div>
+        <div class="item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l-6 6 6 6M14 6l6 6-6 6"/></svg><div><h3>Ctrl+K for everything</h3><p>Search titles, jump to a setting, open the Theme Studio or pause your watch history from one box.</p></div></div>
       </div>
       <div class="langs" aria-label="Languages Orbit speaks"><span>English</span><span>Español</span><span>Français</span><span>Português</span><span>Deutsch</span><span>Italiano</span><span>Nederlands</span><span>Polski</span><span>Čeština</span><span>Svenska</span><span>Bahasa Indonesia</span><span lang="ja">日本語</span><span lang="ko">한국어</span><span lang="ru">Русский</span><span lang="uk">Українська</span><span>Türkçe</span><span lang="zh">简体中文</span><span lang="ar" dir="rtl">العربية</span><span lang="he" dir="rtl">עברית</span></div>
       <p class="eyebrow langs-note">19 languages, two of them right to left</p>
@@ -146,7 +143,7 @@
     <div class="wrap">
       <div class="sec-head"><h2>Private by design.</h2><p>Orbit treats every addon's answer as untrusted and keeps your accounts on your computer.</p></div>
       <div class="trust">
-        <div><span class="k">Keys</span><h3>Your keys stay in your OS keychain</h3><p>Debrid keys and sign-ins live in Windows Credential Manager, never in plain text and never in a link Orbit builds.</p></div>
+        <div><span class="k">Keys</span><h3>Your keys stay in your OS keychain</h3><p>Debrid keys and sign-ins live in your system's keychain (Credential Manager on Windows, Keychain on Mac), never in plain text and never in a link Orbit builds.</p></div>
         <div><span class="k">Addons</span><h3>Every answer is checked</h3><p>Responses are validated, size-capped and timed out. An addon's settings page opens in your own browser, never inside Orbit, and Orbit never runs an addon's code.</p></div>
         <div><span class="k">History</span><h3>Pause your history any time</h3><p>One switch keeps what you play out of Continue Watching and out of every service you've connected. No analytics, no telemetry, no account to make.</p></div>
       </div>
@@ -170,7 +167,7 @@
         <details><summary>Do my Stremio addons work?</summary><p>Yes. Orbit uses the same open addon protocol, so any addon installs with its link, and you can import the ones already on your Stremio account.</p></details>
         <details><summary>Is it really free?</summary><p>Yes, and the <a href="https://github.com/fusnk/orbit">source code</a> is public under GPL-3.0. There are no ads and no accounts to make.</p></details>
         <details><summary>Will it play 4K HDR?</summary><p>Orbit plays through mpv, with picture settings for weaker PCs and for the best picture, HDR output, and audio passthrough where your setup supports it.</p></details>
-        <details><summary>Can I use a controller?</summary><p>Yes. Every screen works with arrows, a remote or a gamepad, and the Couch Look makes it readable from across the room.</p></details>
+        <details><summary>Can I use a controller?</summary><p>Yes. Every screen works with arrows, a remote or a gamepad, and the player's TV layout keeps it readable from across the room.</p></details>
         <details><summary>Which languages does it speak?</summary><p>Nineteen, from English and Español to 日本語 and العربية, following your system language. Translations are open to anyone who wants to improve one.</p></details>
         <details><summary>Where do I report a problem?</summary><p>Open an issue on <a href="https://github.com/fusnk/orbit/issues">GitHub</a>. Security problems go through the <a href="https://github.com/fusnk/orbit/security/policy">security policy</a> instead.</p></details>
       </div>

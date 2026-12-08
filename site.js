@@ -44,10 +44,10 @@ const first = document.createElement('i'); first.style.backgroundImage = documen
 document.getElementById('peekL').style.backgroundImage = `url(${art(160, 320, 2.2, ROW[4][1])})`;
 document.getElementById('peekR').style.backgroundImage = `url(${art(160, 320, 4.1, ROW[1][1])})`;
 
-// The menu, drawn once; each Look moves and reshapes it.
+// The menu, drawn once; each Look reshapes the bar around it.
 const ICONS = {
   Home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', Movies: 'M4 5h16v14H4zM8 5v14M16 5v14', 'TV Shows': 'M3 8h18v12H3zM8 3l4 4 4-4',
-  Discover: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM15.5 8.5l-2 5-5 2 2-5z', 'Live TV': 'M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10',
+  Discover: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM15.5 8.5l-2 5-5 2 2-5z',
   'My Library': 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
 };
 const nav = document.getElementById('nav');
@@ -57,34 +57,24 @@ Object.entries(ICONS).forEach(([label, d], i) => {
   nav.appendChild(s);
 });
 
-// Each Look as the app defines it (src/theme/looks.ts): its theme colours, where the menu sits, the banner, corners and type.
+// The five Looks as the app defines them (src/theme/looks.ts and each theme's colours): the bar, the banner, corners and type.
+// New installs start on Orbit Arc. Every Look uses the Stage player.
 const CORNERS = { classic: ['1.2cqi', '0.8cqi', '2cqi'], sharp: ['0.35cqi', '0.25cqi', '0.35cqi'], round: ['2cqi', '1.4cqi', '2cqi'] };
 const LOOKS = {
-  'Orbit': { bg: '#0b0a09', panel: '#161412', text: '#f4f2ef', mut: '#b5aea7', acc: '#e5484d', corners: 'classic', nav: 'top', hero: 'card', ind: 'thumbs',
-    note: 'The default: a menu pill in the middle of the bar, a framed banner with the next picks beside it.' },
-  'Crimson': { bg: '#000000', panel: '#141414', text: '#ffffff', mut: '#b3b3b3', acc: '#e3101e', corners: 'sharp', nav: 'start', hero: 'cine', ind: 'dots', overlap: true,
+  'Orbit Arc': { bg: '#0b0a09', panel: '#161412', text: '#f4f2ef', mut: '#b5aea7', acc: '#e5484d', corners: 'classic', nav: 'pill', hero: 'frame', ind: 'dash', tag: 'text',
+    note: 'The default. One pill holds the logo, the menu and the window buttons; the banner sits in a frame with the words at its top.' },
+  'Crimson': { bg: '#000000', panel: '#141414', text: '#ffffff', mut: '#b3b3b3', acc: '#e3101e', corners: 'sharp', nav: 'start', hero: 'cine', ind: 'dots', overlap: true, dotw: true,
     font: "'Segoe UI', Helvetica, Arial, sans-serif", head: "'Segoe UI', Helvetica, Arial, sans-serif",
-    note: 'True black and red. A full-bleed banner the first row rises into, sharp corners, the menu right after the logo.' },
-  'Marquee': { on: '#1b1208', bg: '#150a0e', panel: '#221218', text: '#f7ede6', mut: '#cdb6b0', acc: '#e8b54a', corners: 'sharp', nav: 'rail', hero: 'spot', ind: 'dots', caps: true,
-    head: "'Bahnschrift SemiCondensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', sans-serif",
-    note: 'A picture palace: wine velvet and gold, condensed billboard titles, the Spotlight banner and a slim icon rail.' },
-  'Premiere': { bg: '#0a0f1f', panel: '#121a30', text: '#eef2ff', mut: '#a9b3cf', acc: '#5b8cff', corners: 'round', nav: 'top', hero: 'carousel', ind: 'dots',
+    note: 'True black and red. No bar at all: the menu follows the logo over a full-bleed banner that the rows rise into. Sharp corners.' },
+  'Premiere': { bg: '#0a0f1f', panel: '#121a30', text: '#eef2ff', mut: '#a9b3cf', acc: '#5b8cff', corners: 'round', nav: 'wide', tabs: 'icons', search: 'field', mark: 'caps', hero: 'carousel', ind: 'dots', tag: 'acc',
     font: "'Plus Jakarta Sans', var(--body)", head: "'Plus Jakarta Sans', var(--body)",
-    note: 'A polished streaming service: the Carousel banner with the next titles peeking in either side, soft round cards.' },
-  'Glass': { on: '#1b1208', bg: '#0b1019', panel: '#151c2a', text: '#eef2f8', mut: '#d3dae6', acc: '#7cc4ff', corners: 'round', nav: 'dock', hero: 'card', ind: 'thumbs',
+    note: 'A polished streaming service in deep blue: a wide bar with a search box, the Carousel banner with the next titles peeking in, soft round cards.' },
+  'Glass': { on: '#1b1208', bg: '#100c13', panel: '#1c1621', text: '#fcf8f2', mut: '#e6dfd6', acc: '#ffa443', corners: 'round', nav: 'pill', hero: 'card', ind: 'thumbs', amb: true,
     font: "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif", head: "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif", hw: 600,
-    note: 'Light and airy: a frosted menu floating at the top, round corners, Plex type.' },
-  'Aurora': { bg: '#0c0b11', panel: '#1f1b3f', text: '#e6e6e7', mut: '#9d9da0', acc: '#7b5bf5', corners: 'round', nav: 'dockb', hero: 'split', ind: 'dots',
-    font: "'Space Grotesk', var(--body)", head: "'Space Grotesk', var(--display)", hw: 700,
-    note: 'Nothing at the top: the art framed beside the text, the menu floating at the bottom, Space Grotesk.' },
-  'Couch': { bg: '#1a100b', panel: '#27180f', text: '#f8ece3', mut: '#d0b6a5', acc: '#ff6a2b', corners: 'classic', nav: 'sidebar', hero: 'card', ind: 'thumbs', scale: 1.15,
-    font: "'Montserrat', 'Segoe UI', sans-serif", head: "'Montserrat', 'Segoe UI', sans-serif",
-    note: 'Read from the sofa: warm Ember browns, a wide labelled sidebar and everything a size up.' },
-  'Afterglow': { on: '#1b1208', bg: '#0b0a09', panel: '#171411', text: '#f4f0e8', mut: '#c1b8ac', acc: '#ff9157', corners: 'classic', nav: 'cine', hero: 'cine', ind: 'dots', play: 'acc',
+    note: 'Citrus light behind frosted glass: a floating pill, the words on a glass card over the art, small round posters, Plex type.' },
+  'Afterglow': { on: '#1b1208', bg: '#0b0a09', panel: '#171411', text: '#f4f0e8', mut: '#c1b8ac', acc: '#ff9157', corners: 'classic', nav: 'wide', tabs: 'fill', hero: 'cine', ind: 'dots', play: 'acc', dotw: true,
     head: "'Fraunces', Georgia, 'Times New Roman', serif", hw: 600, btn: '0.5cqi',
-    note: 'Calm by design: no glow, so the copper stays on Play and the current page. Serif titles, like a magazine.' },
-  'Orbit Arc': { bg: '#0b0a09', panel: '#161412', text: '#f4f2ef', mut: '#b5aea7', acc: '#e5484d', corners: 'classic', nav: 'arc', hero: 'card', ind: 'count',
-    note: 'Orbit\'s own colours with the Arc controls: a text menu by the logo, your name up top, a ring timer on the banner.' },
+    note: 'Calm by design: no glow, so the copper stays on Play, the current page and progress. Serif titles, like a magazine.' },
 };
 const app = document.getElementById('app');
 const looks = document.querySelector('.looks');
@@ -94,8 +84,8 @@ function apply(name) {
   const vars = { bg: L.bg, panel: L.panel, text: L.text, mut: L.mut, acc: L.acc, r, tr, cr, br: L.btn || '3cqi', s: L.scale || 1, hw: L.hw || 800,
     on: L.on || '#fff', f: L.font || 'var(--body)', h: L.head || 'var(--display)' };
   Object.entries(vars).forEach(([k, v]) => app.style.setProperty(`--a-${k}`, v));
-  Object.assign(app.dataset, { nav: L.nav, hero: L.hero, ind: L.ind, play: L.play || '' });
-  app.toggleAttribute('data-overlap', !!L.overlap); app.toggleAttribute('data-caps', !!L.caps);
+  Object.assign(app.dataset, { nav: L.nav, hero: L.hero, ind: L.ind, play: L.play || '', tabs: L.tabs || '', search: L.search || '', mark: L.mark || '', tag: L.tag || '' });
+  app.toggleAttribute('data-overlap', !!L.overlap); app.toggleAttribute('data-amb', !!L.amb); app.toggleAttribute('data-dotw', !!L.dotw);
   app.setAttribute('aria-label', `Orbit's Home screen in the ${name} Look`);
   app.classList.remove('swap'); void app.offsetWidth; app.classList.add('swap');
   lookNote.innerHTML = `<b>${name}.</b> ${L.note}`;
@@ -123,7 +113,7 @@ Object.keys(LOOKS).forEach((name) => {
   const dot = document.createElement('i'); dot.style.background = LOOKS[name].acc;
   b.append(dot, name); b.addEventListener('click', () => apply(name)); looks.appendChild(b);
 });
-apply('Orbit');
+apply('Orbit Arc');
 app.classList.remove('swap');
 
 // The paste box only shows the review step; nothing is fetched.
