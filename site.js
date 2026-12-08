@@ -160,3 +160,70 @@ function onScroll() {
 addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
 addEventListener('resize', () => { const a = current; current = null; moonTo(a); onScroll(); });
 onScroll();
+
+const STILL = [
+  { sky: ['#1b1530', '#7a3f52', '#f0a36a'], hills: ['#5a2c3e', '#3a1d2c', '#22121c'], water: '#3b2230', x: 0.66 },
+  { sky: ['#0e1a2c', '#2f5a6e', '#a8d0c4'], hills: ['#28485a', '#1a3040', '#0f1c26'], water: '#1c3040', x: 0.3 },
+  { sky: ['#2a1206', '#a0441c', '#ffcf7a'], hills: ['#6a2a14', '#45190c', '#260d06'], water: '#40180c', x: 0.5 },
+  { sky: ['#140c24', '#4a2a6a', '#d08ac0'], hills: ['#3a2050', '#26143a', '#160a22'], water: '#2a1838', x: 0.4 },
+];
+// A made-up film still for the player: a dusk sky, a low sun, hills in layers and the light on the water.
+function still(w, h, P = STILL[0]) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, 0, h * 0.62);
+  sky.addColorStop(0, P.sky[0]); sky.addColorStop(0.55, P.sky[1]); sky.addColorStop(1, P.sky[2]);
+  g.fillStyle = sky; g.fillRect(0, 0, w, h);
+  const sx = w * P.x, sun = g.createRadialGradient(sx, h * 0.6, 0, sx, h * 0.6, w * 0.32);
+  sun.addColorStop(0, 'rgba(255, 226, 170, 0.95)'); sun.addColorStop(0.08, 'rgba(255, 196, 130, 0.7)'); sun.addColorStop(1, 'rgba(255, 150, 100, 0)');
+  g.fillStyle = sun; g.fillRect(0, 0, w, h);
+  const hills = [[P.hills[0], 0.56, 0.05, 2.1 + P.x], [P.hills[1], 0.6, 0.06, 3.4 + P.x], [P.hills[2], 0.64, 0.045, 5.3]];
+  hills.forEach(([col, base, amp, f]) => {
+    g.beginPath(); g.moveTo(0, h);
+    for (let x = 0; x <= w; x += 4) { const u = x / w; g.lineTo(x, h * (base - amp * (Math.sin(u * f * 3.1 + f) * 0.6 + Math.sin(u * f * 7.3) * 0.4))); }
+    g.lineTo(w, h); g.closePath(); g.fillStyle = col; g.fill();
+  });
+  const water = g.createLinearGradient(0, h * 0.66, 0, h);
+  water.addColorStop(0, P.water); water.addColorStop(1, '#0e0a10');
+  g.fillStyle = water; g.fillRect(0, h * 0.66, w, h * 0.34);
+  // The sun's path on the water: broken, uneven glints, softened so they don't read as stripes.
+  g.filter = `blur(${Math.max(1, w / 480)}px)`;
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = h * 0.67; y < h; y += 2) {
+    const k = (y - h * 0.66) / (h * 0.34);
+    for (let n = 0; n < 3; n++) {
+      const half = w * (0.004 + 0.03 * k) * (0.4 + rnd()), off = (rnd() - 0.5) * w * (0.02 + 0.12 * k);
+      g.fillStyle = `rgba(255, 205, 150, ${0.5 * (1 - k) * rnd()})`; g.fillRect(sx + off - half, y, half * 2, 1.2);
+    }
+  }
+  g.filter = 'none';
+  return c.toDataURL('image/jpeg', 0.9);
+}
+
+// New in 0.2.0: the Stage player. The "film" is drawn like the Home art; A and B do what they do in the app.
+(() => {
+  document.getElementById('pArt').style.backgroundImage = `url(${still(960, 540)})`;
+  const more = document.getElementById('pMore');
+  STILL.slice(1).forEach((P) => {
+    const t = document.createElement('i'); t.style.backgroundImage = `url(${still(192, 108, P)})`; more.appendChild(t);
+  });
+  const seek = document.getElementById('seek'), toast = document.getElementById('pToast'), about = document.getElementById('pAbout');
+  const keyA = document.getElementById('keyA'), keyB = document.getElementById('keyB');
+  const LENGTH = 118 * 60, AT = 42 * 60 + 10;
+  const fmt = (s) => `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' : ''}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const mark = (s, isNew) => {
+    const m = document.createElement('i'); m.className = 'mo' + (isNew ? ' new' : ''); m.style.left = (s / LENGTH) * 100 + '%'; seek.appendChild(m);
+  };
+  // Two moments already saved earlier in the film.
+  mark(9 * 60 + 40); mark(27 * 60 + 5);
+  // The film is paused, so B always saves the same second: one new mark, however often it's pressed.
+  let timer = 0, saved = false;
+  keyB.addEventListener('click', () => {
+    if (!saved) { saved = true; mark(AT, true); }
+    toast.textContent = `Moment saved at ${fmt(AT)}`;
+    toast.classList.add('on'); clearTimeout(timer); timer = setTimeout(() => toast.classList.remove('on'), 1800);
+  });
+  keyA.addEventListener('click', () => {
+    about.hidden = !about.hidden;
+    keyA.setAttribute('aria-pressed', String(!about.hidden));
+  });
+})();
