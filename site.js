@@ -227,3 +227,13 @@ function still(w, h, P = STILL[0]) {
     keyA.setAttribute('aria-pressed', String(!about.hidden));
   });
 })();
+
+// The bar's Download gets the file for this computer: the installer on Windows, the .dmg on a Mac.
+// Anything else (Linux, phones, an iPad that says it's a Mac) keeps the Releases page.
+(() => {
+  const a = document.getElementById('dlTop'); if (!a) return;
+  const ua = navigator.userAgent, os = (navigator.userAgentData?.platform || navigator.platform || '').toLowerCase();
+  const BASE = 'https://github.com/fusnk/orbit/releases/latest/download/';
+  if (/win/.test(os) || /Windows NT/.test(ua)) a.href = BASE + 'Orbit_0.2.0_x64-setup.exe';
+  else if ((/mac/.test(os) || /Macintosh/.test(ua)) && navigator.maxTouchPoints < 2) a.href = BASE + 'Orbit_0.2.0_universal.dmg';
+})();
