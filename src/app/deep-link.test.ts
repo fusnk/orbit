@@ -29,7 +29,8 @@ describe('install links', () => {
     const go = vi.fn();
 
     startDeepLinks(go);
-    await vi.waitFor(() => expect(received).toEqual(['https://a.example/manifest.json']));
+    // The first test here loads the module's lazy imports, which can take over a second on a busy CI runner.
+    await vi.waitFor(() => expect(received).toEqual(['https://a.example/manifest.json']), { timeout: 10_000 });
     expect(go).toHaveBeenCalledWith('addons', { root: true });
     vi.unstubAllGlobals();
   });

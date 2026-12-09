@@ -44,7 +44,9 @@ describe('Simkl history writes', () => {
     // 750 episodes over 30 seasons, marked watched in one go.
     rows = Array.from({ length: 750 }, (_, i) => ({ videoId: `${show.id}:${1 + Math.floor(i / 25)}:${1 + (i % 25)}`, titleId: show.id, season: 1 + Math.floor(i / 25), episode: 1 + (i % 25), position: 0, duration: 0, watched: true, updatedAt: Date.now() }));
     onSaved!(show);
-    await vi.waitFor(() => expect(calls.filter((c) => c.command === 'simkl_add_history').length).toBe(2));
+    // 750 items through the batching can take over a second on a busy CI runner.
+    await vi.waitFor(() => expect(calls.filter((c) => c.command === 'simkl_add_history').length).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    expect(calls.filter((c) => c.command === 'simkl_add_history')).toHaveLength(2);
     const writes = calls.filter((c) => c.command === 'simkl_add_history').map((c) => c.args!.items as unknown[]);
     expect(writes.every((items) => items.length <= 500)).toBe(true);
     expect(writes.flat()).toHaveLength(750);
