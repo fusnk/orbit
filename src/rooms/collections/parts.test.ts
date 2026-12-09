@@ -38,6 +38,10 @@ const film = (n: number): Title => ({ id: `tt${n}`, type: 'movie', name: `Part $
 describe('Play in order with a nearly full queue', () => {
   it('queues the parts right after the first, never skipping one, and says the queue is full', async () => {
     queue = Array.from({ length: QUEUE_LIMIT - 2 }, (_, i) => ({ id: `q${i}`, title: film(1000 + i), episode: null, addedAt: 0 }) as QueueItem);
+    // From none, whichever tests ran before (CI shuffles them).
+    toasts.length = 0;
+    failSaves = false;
+    vi.mocked(playTitle).mockClear();
     await playInOrder([1, 2, 3, 4, 5].map(film), {} as never);
     expect(vi.mocked(playTitle).mock.calls[0]![0].id).toBe('tt1');
     expect(queue.slice(0, 2).map((item) => item.title.id)).toEqual(['tt2', 'tt3']);

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls: { command: string; args: Record<string, unknown> | undefined }[] = [];
 /** Simkl's next history writes fail this many times (offline). */
@@ -38,7 +38,15 @@ vi.mock('./watch', () => ({
 
 import { refreshSimkl, startSimklSync } from './simkl';
 
-describe('Simkl history writes', () => {
+// One story in order: the sync module keeps what it sent and what waits to be sent again from test to test.
+describe('Simkl history writes', { shuffle: false }, () => {
+  // Each test starts from no calls and a reachable Simkl, whatever order they run in (CI shuffles them).
+  beforeEach(() => {
+    calls.length = 0;
+    failing = 0;
+    unreachable = false;
+  });
+
   it('send every episode of a long show marked watched at once, in batches Rust takes whole', async () => {
     await startSimklSync();
     // 750 episodes over 30 seasons, marked watched in one go.

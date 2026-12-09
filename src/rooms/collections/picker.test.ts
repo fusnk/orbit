@@ -50,6 +50,7 @@ vi.mock('../../library/collections', () => ({
 const { openCollectionPicker } = await import('./picker');
 
 it("counts a collection's titles as its tile and page do: only those the profile may see", () => {
+  counts.length = 0;
   openCollectionPicker(film(9));
   // Not in it yet: the three it may see; once ticked, four.
   expect(counts[0]!(false)).toBe('collections.page.title-count:3');

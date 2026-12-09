@@ -7,32 +7,32 @@ interface Fake {
   disconnected: boolean;
 }
 const made: Fake[] = [];
-vi.stubGlobal(
-  'IntersectionObserver',
-  class {
-    fake: Fake;
-    constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit = {}) {
-      this.fake = { callback, options, targets: new Set(), disconnected: false };
-      made.push(this.fake);
-    }
-    observe(el: object) {
-      this.fake.targets.add(el);
-    }
-    unobserve(el: object) {
-      this.fake.targets.delete(el);
-    }
-    disconnect() {
-      this.fake.disconnected = true;
-      this.fake.targets.clear();
-    }
-  },
-);
+class FakeObserver {
+  fake: Fake;
+  constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit = {}) {
+    this.fake = { callback, options, targets: new Set(), disconnected: false };
+    made.push(this.fake);
+  }
+  observe(el: object) {
+    this.fake.targets.add(el);
+  }
+  unobserve(el: object) {
+    this.fake.targets.delete(el);
+  }
+  disconnect() {
+    this.fake.disconnected = true;
+    this.fake.targets.clear();
+  }
+}
+vi.stubGlobal('IntersectionObserver', FakeObserver);
 
 const { nearObserver, setScrollRoot, whenNear } = await import('./near-view');
 const fire = (fake: Fake, target: object, isIntersecting: boolean) => fake.callback([{ target, isIntersecting } as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
 
 beforeEach(() => {
   made.length = 0;
+  // Again for each test: one that unstubs its own globals takes this with them (CI shuffles the order).
+  vi.stubGlobal('IntersectionObserver', FakeObserver);
 });
 
 it('watches the outlet, so the margin reaches past what is on screen', () => {

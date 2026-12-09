@@ -2738,8 +2738,11 @@ mod subtitle_encoding_tests {
             let out = cleaned(&raw);
             let questions = |b: &[u8]| b.iter().filter(|&&c| c == b'?').count();
             prop_assert!(questions(&out) <= questions(&raw));
-            // Not re-encoded: what's left beyond ASCII is still the file's own single bytes.
-            prop_assert!(out.iter().all(u8::is_ascii) || std::str::from_utf8(&out).is_err(), "still the legacy codepage");
+            // Not re-encoded: what's left beyond ASCII is still the file's own single bytes, no more of them (UTF-8
+            // takes two or three per letter). Not "isn't valid UTF-8": a case change can make random high bytes
+            // valid by chance (Á€† lowercased is E1 80 86), which no real subtitle holds.
+            let high = |b: &[u8]| b.iter().filter(|c| !c.is_ascii()).count();
+            prop_assert!(high(&out) <= high(&raw), "still the legacy codepage");
         }
 
         /// UTF-8 stays valid UTF-8, whatever the text.

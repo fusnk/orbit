@@ -15,7 +15,7 @@ vi.mock('../../lib/ipc', () => ({
 // Slow, like a round trip to Rust.
 vi.mock('../../library/profiles', () => ({ activeProfileId: () => new Promise((resolve) => setTimeout(() => resolve('main'), 5)) }));
 
-import { arrange, dashboardLayout, drawStep, greetingShown, homeLayout, mixLayout, movedOrder, initialLayout, layoutKey, MAX_ADDED, pairHalves, parseLayout, resetArrangement, restorePrevious, styleOf, updateLayout, addServerLatestRow, withExtra, withHalf, withHeroNext, withoutPrevious } from './rows';
+import { arrange, dashboardLayout, drawStep, greetingShown, homeLayout, mixLayout, movedOrder, initialLayout, layoutKey, MAX_ADDED, pairHalves, parseLayout, resetArrangement, restorePrevious, saveLayout, styleOf, updateLayout, addServerLatestRow, withExtra, withHalf, withHeroNext, withoutPrevious } from './rows';
 
 describe('arrange', () => {
   it('reorders saved rows and keeps unsaved ones in place', () => {
@@ -281,6 +281,8 @@ describe('the greeting and card tags', () => {
 describe('saving the layout', () => {
   it('keeps both of two quick changes', async () => {
     vi.stubGlobal('document', { dispatchEvent: () => true });
+    // From a fresh layout, whatever another test saved before (CI shuffles them).
+    await saveLayout(parseLayout({}));
     await Promise.all([
       updateLayout((layout) => ({ ...layout, hidden: [...layout.hidden, 'a'] })),
       updateLayout((layout) => ({ ...layout, hidden: [...layout.hidden, 'b'] })),

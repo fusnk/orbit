@@ -20,7 +20,8 @@ import { setSetupOpen } from './onboarding/gate';
 import { setPlayerOpen } from './player-gate';
 import { toast } from '../components/toast';
 
-describe('install links', () => {
+// One story in order: each test picks up the link state (Rust's waiting link, setup, the player) the one before left.
+describe('install links', { shuffle: false }, () => {
   it("open the Addons page at its root, where the review is, even if a title page was left open on it", async () => {
     const panel = new EventTarget();
     const received: unknown[] = [];
