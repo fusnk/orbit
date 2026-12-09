@@ -86,7 +86,10 @@ The release workflow refuses to run until both the public key and the
      and Intel, ad-hoc signed like the Mac betas, not notarized) and attaches
      it to the same draft. Macs aren't in `latest.json` yet, so Mac users
      download each new `.dmg` by hand. If only the Mac job fails, the Windows
-     draft is unaffected: publish without the `.dmg`, or re-run the failed job.
+     draft is unaffected: publish without the `.dmg`, or run the **Release** workflow
+     by hand (Actions → Release → Run workflow, on `main`, with the tag, e.g.
+     `v0.2.0`), which builds only the `.dmg` from the tagged commit and attaches it
+     to that tag's draft.
 
 4. **Review the draft** (repo → Releases):
    - Download the `-setup.exe`, install it on a test PC or VM, and check that

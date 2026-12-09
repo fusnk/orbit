@@ -32,6 +32,16 @@
       "tags": [
         "v*"
       ]
+    },
+    # By hand, only the Mac .dmg for a tag whose draft already exists (the Windows job then skips).
+    "workflow_dispatch": {
+      "inputs": {
+        "tag": {
+          "description": "The v<version> tag whose draft release gets the Mac .dmg",
+          "type": "string",
+          "required": true
+        }
+      }
     }
   },
   "permissions": {
@@ -43,6 +53,7 @@
   },
   "jobs": {
     "windows": {
+      "if": "${{ github.event_name == 'push' }}",
       "environment": "release",
       "permissions": {
         "contents": "write"
@@ -137,6 +148,7 @@
     },
     "macos": {
       "needs": "windows",
+      "if": "${{ always() && (needs.windows.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.windows.result == 'skipped')) }}",
       "permissions": {
         "contents": "write"
       },
@@ -146,7 +158,8 @@
         {
           "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803", # v6.1.0
           "with": {
-            "persist-credentials": false
+            "persist-credentials": false,
+            "ref": "${{ inputs.tag || github.ref }}"
           }
         },
         {
@@ -179,13 +192,23 @@
           "run": "pnpm tauri build --target universal-apple-darwin --bundles app,dmg\n# Ad-hoc signed, the hardened runtime gains nothing and its library checks can keep macOS from loading the bundled libmpv.\nAPP=src-tauri/target/universal-apple-darwin/release/bundle/macos/Orbit.app\ncodesign -dv \"$APP\" 2>&1 | tee codesign.txt\n! grep -q runtime codesign.txt\nls -la \"$APP/Contents/Frameworks\""
         },
         {
+          # Kept on the run too, so a failed upload doesn't mean building it again.
+          "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02", # v4.6.2
+          "with": {
+            "name": "macos-dmg-${{ github.run_id }}",
+            "path": "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg",
+            "retention-days": 14
+          }
+        },
+        {
           "name": "Attach the .dmg to the draft release",
           "env": {
             "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
             "GH_REPO": "${{ github.repository }}",
-            "TAG": "${{ github.ref_name }}"
+            "TAG": "${{ inputs.tag || github.ref_name }}"
           },
-          "run": "gh release upload \"$TAG\" src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg --clobber"
+          # A draft can't be found by its tag (gh release upload says "release not found"), so by id from the list.
+          "run": "[[ \"$TAG\" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || { echo 'Not a v<version> tag'; exit 1; }\nID=\"$(gh api \"repos/$GH_REPO/releases?per_page=50\" --jq \".[] | select(.tag_name == \\\"$TAG\\\") | .id\" | head -1)\"\n[ -n \"$ID\" ] || { echo \"No release for $TAG\"; exit 1; }\nfor f in src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg; do\n  NAME=\"$(basename \"$f\")\"\n  OLD=\"$(gh api \"repos/$GH_REPO/releases/$ID/assets\" --jq \".[] | select(.name == \\\"$NAME\\\") | .id\")\"\n  [ -z \"$OLD\" ] || gh api -X DELETE \"repos/$GH_REPO/releases/assets/$OLD\"\n  curl -sSf -X POST -H \"Authorization: Bearer $GH_TOKEN\" -H 'Content-Type: application/octet-stream' --data-binary @\"$f\" \"https://uploads.github.com/repos/$GH_REPO/releases/$ID/assets?name=$NAME\" -o /dev/null\n  echo \"Attached $NAME to release $ID\"\ndone"
         }
       ]
     }
