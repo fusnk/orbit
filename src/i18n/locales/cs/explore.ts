@@ -159,6 +159,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'Vydáno',
   'explore.filters.any-time': 'Kdykoli',
   'explore.filters.decade': 'Léta {decade}',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'Od roku {year}',
+  'explore.filters.years-until': 'Do roku {year}',
   'explore.filters.year': 'Rok',
   'explore.filters.any-year': 'Libovolný rok',
   'explore.filters.certification': 'Věková přístupnost',
@@ -174,4 +177,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'Vymazat filtry',
   'explore.filters.empty': 'Těmto filtrům nic neodpovídá',
   'explore.filters.empty-detail': 'Zkuste některé z nich uvolnit nebo vymazat.',
+  'explore.for-you.title': 'Myslíme, že se vám bude líbit',
+  'explore.platforms.title': 'Procházet podle služby',
+  'explore.themes.label': 'Tematické řady, část {n}',
+  'explore.talked-about.title': 'Všichni o tom mluví',
 };

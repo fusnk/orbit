@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} من {duration}',
   'player.controls.time-toggle': 'عرض الوقت المتبقي أو المنقضي',
   'player.controls.episodes': 'الحلقات',
-  'player.controls.speed': 'التشغيل والصورة',
-  'player.controls.speed-value': 'التشغيل والصورة ({speed}×)',
+  'player.controls.speed': 'السرعة',
+  'player.controls.speed-value': 'السرعة ({speed}×)',
   'player.controls.switch-source': 'تبديل المصدر',
-  'player.controls.source': 'المصدر:',
   'player.controls.info': 'معلومات البث',
 
   // Loading screen, title line
   'player.loading.episode': 'الموسم {season}، الحلقة {episode}',
   'player.loading.from': 'جارٍ التحميل من {addon}…',
+  'player.loading.last-time': 'في المرة السابقة · {episode}',
   'player.badge.live': 'مباشر',
   'player.badge.catch-up': 'إعادة',
   'player.badge.trailer': 'إعلان دعائي',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'تعذّر تشغيل هذا المصدر',
   'player.error.back': 'رجوع',
   'player.error.another': 'جرّب مصدرًا آخر',
+  'player.misnumbered': 'مدة هذا الملف {minutes} دقيقة، أطول من هذه الحلقة: قد يكون مرقّمًا بشكل مختلف.',
   'player.error.seek': 'تعذّر الانتقال',
   'player.error.skip': 'تعذّر التخطي',
   'player.error.pause': 'تعذّر الإيقاف المؤقت',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'فيلم',
   'player.presence.something': 'شيئًا ما',
   'player.presence.paused-plain': 'متوقف مؤقتًا',
+  'player.presence.imdb': 'عرض على IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'تعذّر تشغيل هذا المصدر. جارٍ تجربة {addon} ({place} من {total})…',
   'player.failover.slow': 'استغرق هذا المصدر وقتًا طويلًا للبدء. جارٍ تجربة {addon} ({place} من {total})…',
   'player.failover.stalled': 'توقف تحميل هذا المصدر. جارٍ تجربة {addon} ({place} من {total})…',
   'player.failover.placeholder': 'أرسل هذا المصدر مقطعًا مؤقتًا بدل الفيديو. جارٍ تجربة {addon} ({place} من {total})…',
+  'player.failover.too-long': 'هذا الملف بطول حلقتين تقريبًا. تجربة {addon} ({place} من {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'توقيت الترجمة {delay}',
@@ -209,6 +212,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'تعذّر التشغيل · بطيء جدًا في البدء',
   'player.source.failure.stalled': 'تعذّر التشغيل · توقف التحميل',
   'player.source.failure.placeholder': 'تعذّر التشغيل · مقطع مؤقت',
+  'player.source.failure.too-long': 'تم تخطيه · بطول حلقتين تقريبًا',
   'player.episodes.season-group': 'الموسم',
   'player.episodes.specials': 'حلقات خاصة',
   'player.episodes.season': 'الموسم {number}',
@@ -218,7 +222,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': 'أنت تشاهد',
-  'player.pause.episode': 'الموسم {season}، الحلقة {episode} · {title}',
   'player.pause.left': 'متبقٍ {minutes} د',
 
   // Resume prompt
@@ -239,6 +242,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'التالي · جارٍ البحث عن مصدر…',
   'player.next-up.countdown': 'التالي · {seconds} ث',
   'player.next-up.label': 'التالي',
+  'player.next-up.new-season': 'بداية الموسم {season}',
+  'player.next-up.new-season-countdown': 'بداية الموسم {season} · {seconds} ث',
+  'player.next-up.finale-countdown': '{finale} · {seconds} ث',
 
   // Torrents
   'player.torrent.looking': 'جارٍ البحث عن أشخاص يشاركون هذا التورنت…',
@@ -309,6 +315,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'صُحّح معدل الإطارات',
   'player.sync.split': 'ضُبطت على أجزاء',
   'player.sync.in-sync': 'متزامنة مع الفيديو بالفعل',
+  'player.sync.check.in-sync': 'متزامنة مع هذا الفيديو',
+  'player.sync.check.fits': 'تناسب هذا الفيديو · بفارق {delay}',
+  'player.sync.check.mismatch': 'مضبوطة على نسخة أخرى',
+  'player.sync.check.switched': 'تم التبديل إلى ترجمة مضبوطة على هذا الفيديو',
   'player.sync.auto-done': 'زُومنت تلقائيًا · {result}',
   'player.sync.label': 'متزامنة',
   'player.sync.error.no-subtitle': 'اختر ترجمة مضافة أولًا.',
@@ -375,5 +385,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': "إلغاء",
   'player.copy-link.copied': "تم نسخ رابط البث",
   'player.copy-link.failed': "تعذّر نسخ الرابط",
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "تنبيه المحتوى",
+  'player.advisory.nudity': "عُري",
+  'player.advisory.violence': "عنف",
+  'player.advisory.profanity': "ألفاظ نابية",
+  'player.advisory.alcohol': "كحول/مخدرات",
+  'player.advisory.frightening': "مشاهد مخيفة",
+  'player.advisory.severe': "شديد",
+  'player.advisory.moderate': "متوسط",
+  'player.advisory.mild': "خفيف",
 
 };

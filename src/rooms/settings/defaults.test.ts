@@ -73,7 +73,7 @@ describe('defaults registry', () => {
 
   it('can tell whether each advanced preference row is changed', () => {
     // Rows that are actions or sections without one value (Dashboard, Your themes, a preview, diagnostics…) are the exceptions.
-    const actions = new Set(['integrations.import.heading', 'settings.advanced.diagnostics', 'settings.themes.yours', 'settings.themes.fonts', 'studio.layout.place', 'ambient.settings.preview-label', 'studio.seek.heading', 'homerows.preset.dashboard', 'playerplus.settings.forget-skips']);
+    const actions = new Set(['integrations.import.heading', 'integrations.export.heading', 'settings.advanced.diagnostics', 'settings.themes.yours', 'settings.themes.fonts', 'studio.layout.place', 'ambient.settings.preview-label', 'studio.seek.heading', 'homerows.preset.dashboard', 'playerplus.settings.forget-skips']);
     for (const c of CATEGORIES) {
       for (const e of advancedEntries(c.id)) if (!actions.has(e.label)) expect(PREFS[c.id]?.some((p) => p.label === e.label), `${c.id}: ${e.label}`).toBe(true);
     }

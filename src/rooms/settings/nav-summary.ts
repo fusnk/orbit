@@ -53,9 +53,10 @@ export function addonsSummary(names: readonly string[]): string {
 }
 
 /** Which services this profile is connected to, by name, in the Accounts page's order. */
-export const connectedServices = (c: { stremio: boolean; jellyfin: boolean; plex: boolean; cloud: readonly string[]; letterboxd: boolean; anilist: boolean }): string[] => [
+export const connectedServices = (c: { stremio: boolean; jellyfin: boolean; plex: boolean; cloud: readonly string[]; letterboxd: boolean; anilist: boolean; simkl: boolean }): string[] => [
   ...(c.stremio ? ['Stremio'] : []),
   ...(c.anilist ? ['AniList'] : []),
+  ...(c.simkl ? ['Simkl'] : []),
   ...(c.jellyfin ? ['Jellyfin'] : []),
   ...(c.plex ? ['Plex'] : []),
   ...c.cloud,

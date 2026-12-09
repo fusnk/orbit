@@ -137,7 +137,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': 'Vložit soubor kolekcí',
   'collections.import.read': 'Načíst',
   'collections.import.choose': 'Vybrat soubor…',
-  'collections.import.too-large': 'Soubor je příliš velký (soubory kolekcí mají méně než 2 MB).',
+  'collections.import.too-large': 'Soubor je příliš velký (soubory kolekcí mají méně než 8 MB).',
   'collections.import.not-json': 'Tohle není soubor kolekcí, který Orbit umí přečíst.',
   'collections.import.not-collections': 'V tomto souboru nejsou žádné kolekce.',
   'collections.import.found.one': 'V souboru je {count} kolekce. Vyberte, které přidat.',

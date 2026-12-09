@@ -17,3 +17,13 @@ export function leavesFullscreen({ now, before, keep }: { now: boolean; before: 
 export function topDragsWindow({ fullscreen, maximized }: { fullscreen: boolean; maximized: boolean }): boolean {
   return !fullscreen && !maximized;
 }
+
+/**
+ * Whether the window goes back into full screen as picture in picture ends: when it was in full
+ * screen as picture in picture began (`wasFullscreen`). On closing the player from picture in
+ * picture, only as closing from full screen would have left it (see `leavesFullscreen`): one the
+ * window was in before the video, or with Stay in full screen on.
+ */
+export function backToFullscreen({ wasFullscreen, closing, before, keep }: { wasFullscreen: boolean; closing: boolean; before: boolean; keep: boolean }): boolean {
+  return wasFullscreen && (!closing || !leavesFullscreen({ now: true, before, keep }));
+}

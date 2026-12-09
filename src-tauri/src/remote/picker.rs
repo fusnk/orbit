@@ -24,13 +24,14 @@ const MAX_SEASONS: usize = 60;
 const MAX_EPISODES: usize = 1000;
 const MAX_EPISODE_CHARS: usize = 120;
 
-/// Where a title the phone names is: Home's rows, the open mood's row, or the surprise.
+/// Where a title the phone names is: Home's rows, the open mood's row, the surprise, or a search made to watch on the phone.
 #[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ShelfKind {
     Home,
     Mood,
     Surprise,
+    Search,
 }
 
 impl ShelfKind {
@@ -39,6 +40,7 @@ impl ShelfKind {
             Self::Home => 0,
             Self::Mood => 1,
             Self::Surprise => 2,
+            Self::Search => 3,
         }
     }
 
@@ -47,6 +49,7 @@ impl ShelfKind {
             Self::Home => "home",
             Self::Mood => "mood",
             Self::Surprise => "surprise",
+            Self::Search => "search",
         }
     }
 }
@@ -183,7 +186,7 @@ impl PickDetails {
 struct Shelf {
     /// The request it answers; 0 if none was made.
     id: u64,
-    /// The mood's id, or "movie"/"series" for a surprise.
+    /// The mood's id, "movie"/"series" for a surprise, or a search's words.
     key: String,
     done: bool,
     failed: bool,
@@ -207,7 +210,7 @@ pub struct Picker {
     requests: u64,
     /// Bumped with every change; the phone fetches `/api/picker` when it moves. Kept when cleared.
     pub serial: u64,
-    shelves: [Shelf; 3],
+    shelves: [Shelf; 4],
     moods: Vec<Mood>,
     details: Option<DetailsState>,
 }
@@ -264,11 +267,11 @@ impl Picker {
         Ok(true)
     }
 
-    /// A mood's picks or the surprise (one title, or none) for request `id`.
+    /// A mood's picks, a search's results or the surprise (one title, or none) for request `id`.
     pub fn set_titles(&mut self, kind: ShelfKind, id: u64, titles: Vec<PickTitle>, failed: bool) -> Result<bool, String> {
         let max = match kind {
             ShelfKind::Home => return Err("not a single row".into()),
-            ShelfKind::Mood => MAX_ROW_TITLES,
+            ShelfKind::Mood | ShelfKind::Search => MAX_ROW_TITLES,
             ShelfKind::Surprise => 1,
         };
         if titles.len() > max {
@@ -308,7 +311,8 @@ impl Picker {
             return self.details.as_ref()?.details.as_ref()?.poster.clone();
         }
         let mut parts = rest.split('/');
-        let kind = [ShelfKind::Home, ShelfKind::Mood, ShelfKind::Surprise].into_iter().find(|k| Some(k.name()) == parts.next())?;
+        let name = parts.next()?;
+        let kind = [ShelfKind::Home, ShelfKind::Mood, ShelfKind::Surprise, ShelfKind::Search].into_iter().find(|k| k.name() == name)?;
         let row: usize = parts.next()?.parse().ok()?;
         let index: usize = parts.next()?.parse().ok()?;
         if parts.next().is_some() {
@@ -351,6 +355,7 @@ impl Picker {
             "moods": self.moods,
             "mood": shelf(ShelfKind::Mood),
             "surprise": shelf(ShelfKind::Surprise),
+            "search": shelf(ShelfKind::Search),
             "details": details,
         })
         .to_string()
@@ -443,6 +448,12 @@ mod tests {
         assert_eq!(p.art_for("/art/pick/home/0/2"), None);
         assert_eq!(p.art_for("/art/pick/home/0/1/x"), None);
         assert_eq!(p.art_for("/art/pick/other/0/0"), None);
+        // Every shelf's posters, not only Home's.
+        for (kind, name) in [(ShelfKind::Mood, "mood"), (ShelfKind::Surprise, "surprise"), (ShelfKind::Search, "search")] {
+            p.begin_shelf(kind, 3, String::new());
+            p.set_titles(kind, 3, vec![title("B", Some("https://secret.example/b.jpg"))], false).unwrap();
+            assert_eq!(p.art_for(&format!("/art/pick/{name}/0/0")).as_deref(), Some("https://secret.example/b.jpg"), "{name}");
+        }
         // Capped: seasons, episodes across them, and the description.
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let seasons = parsed["details"]["title"]["seasons"].as_array().unwrap();

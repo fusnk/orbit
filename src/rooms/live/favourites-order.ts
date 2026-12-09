@@ -35,13 +35,14 @@ export function enableDrag(list: HTMLElement, onDrop: (from: number, to: number)
     if (!grip || !item || down.button !== 0) return;
     const items = [...list.querySelectorAll<HTMLElement>('.live-item')];
     const from = items.indexOf(item);
-    const middles = items.map((el) => {
-      const r = el.getBoundingClientRect();
-      return r.top + r.height / 2;
-    });
-    // The page may scroll while dragging; positions are measured against where it was.
-    const scroller = list.closest('.outlet');
-    const scrolledAt = scroller?.scrollTop ?? 0;
+    // Where the rows are now, at each move: the page, or the groups column (its own scroll box, sticky beside the
+    // page), may scroll mid-drag. Measured once at the start and moved by the page's scroll, a drop over a
+    // scrolled column landed rows away from the pointer.
+    const middles = () =>
+      items.map((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2;
+      });
     let to = from;
     down.preventDefault();
     grip.setPointerCapture(down.pointerId);
@@ -54,7 +55,7 @@ export function enableDrag(list: HTMLElement, onDrop: (from: number, to: number)
       else others.at(-1)?.classList.add('drop-after');
     };
     const move = (event: PointerEvent) => {
-      to = dropIndex(middles, from, event.clientY + ((scroller?.scrollTop ?? 0) - scrolledAt));
+      to = dropIndex(middles(), from, event.clientY);
       mark();
     };
     const listening = new AbortController();

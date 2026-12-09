@@ -20,6 +20,7 @@
 
 .downloads-storage {
   flex: 1;
+  white-space: nowrap;
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--color-text-faint);
@@ -36,8 +37,8 @@
   gap: 36px;
 }
 
-/* Section names in the rows' voice (styles.css .rail-heading). */
-.downloads-heading {
+/* Section names in the rows' voice (styles.css .rail-heading); scoped to the section, as `.room h2` would otherwise win. */
+.downloads-section .downloads-heading {
   font-family: var(--font-display);
   font-size: calc(19px + 0.2vw + 6px * var(--font-display-tracking));
   font-weight: var(--font-display-weight);
@@ -45,8 +46,13 @@
   line-height: 1.1;
 }
 
-/* A note, not a warning: the offline banner above already says it, and an accent
-   tint reads as an error on a red accent. */
+/* While this page's own note shows ("You're offline. Your downloads still play."), the app's offline banner
+   above it goes: the two said "You're offline" one over the other. */
+:root[data-view~='offline-note'] #app > .offline-banner:not(.update-banner) {
+  display: none;
+}
+
+/* A note, not a warning, and an accent tint reads as an error on a red accent. */
 .downloads-offline {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
@@ -60,23 +66,46 @@
 .download-groups {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  /* A wide window: the buttons stay within reach of the names they act on, not 1,700px across an empty row. */
+  max-inline-size: 64rem;
 }
 
+/* One list per section, a hairline between titles: the poster and the name carry each one, not a box round it
+   (a box of boxes read as an admin table). */
 .download-row,
 .download-group {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: inset 0 0 0 1px var(--color-border);
+  gap: var(--space-5);
+  padding-block: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.download-list > :first-child,
+.download-groups > :first-child {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
+
+.download-list > :last-child,
+.download-groups > :last-child {
+  padding-block-end: 0;
 }
 
 .download-group {
   align-items: flex-start;
-  padding: var(--space-4);
+}
+
+/* A film: one row, as a download in progress is (index.ts). */
+.download-group.film {
+  align-items: center;
+}
+
+.download-group.film .download-saved {
+  flex: 1;
+  min-inline-size: 0;
+  padding-block: 0;
+  border-block-start: 0;
 }
 
 .download-poster {
@@ -88,7 +117,7 @@
 }
 
 .download-poster.small {
-  inline-size: 48px;
+  inline-size: 64px;
 }
 
 .download-poster.large {
@@ -105,7 +134,7 @@
 
 .download-text {
   display: flex;
-  flex: 1;
+  flex: 1 1 14rem;
   flex-direction: column;
   gap: 4px;
   min-inline-size: 0;
@@ -135,10 +164,10 @@
 
 .download-track {
   display: block;
-  block-size: 4px;
-  margin-block: 4px 2px;
+  block-size: 6px;
+  margin-block: 6px 2px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--color-surface-overlay);
 }
 
@@ -153,6 +182,13 @@
   flex: none;
   flex-wrap: wrap;
   gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+/* A narrow window: the buttons drop under the name (at the row's end) rather than squeeze it to "The Arc…". */
+.download-row,
+.download-saved {
+  flex-wrap: wrap;
 }
 
 .download-group-body {
@@ -170,7 +206,7 @@
 }
 
 .download-group-title {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: 700;
 }
 
@@ -216,4 +252,28 @@
   font-weight: var(--font-display-weight);
   letter-spacing: calc(-0.01em + 0.04em * var(--font-display-tracking));
   line-height: 1.1;
+}
+
+/* Downloads in progress keep their bars the same length whichever buttons they have (Pause or Resume). */
+.download-row .download-actions {
+  justify-content: flex-end;
+  min-inline-size: 15rem;
+}
+
+/* A series' episodes each show Play; Show in folder and Delete wait until the episode is pointed at or focused, so
+   twenty episodes aren't sixty buttons. */
+.download-group-items .download-saved:not(:hover, :focus-within) .download-actions > :not(.primary, [data-armed]) {
+  opacity: 0;
+}
+
+/* A download's or a saved film's name a step up, the poster's partner (a show's episodes keep the list's size under
+   the show's name); a long one takes a second line rather than ending in "…" at once. */
+.download-row .download-name,
+.download-group.film .download-name {
+  display: -webkit-box;
+  font-size: var(--font-size-lg);
+  line-height: 1.35;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }

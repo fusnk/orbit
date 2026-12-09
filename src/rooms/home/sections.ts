@@ -110,7 +110,14 @@ export async function renderForYou(slot: HTMLElement, seeds: Title[], { openDeta
   const feeds = await forYouFeeds(seeds);
   if (current !== forYouGeneration) return;
   if (!feeds.length) return void slot.replaceChildren();
-  slot.replaceChildren(...feeds.map((feed) => asyncRail({ title: feed.title, go, load: async () => (await feed.load()).map((t) => titleCard(t, () => openDetail(t), {}, (card) => withMenu(card, t))) })));
+  slot.replaceChildren(
+    ...feeds.map((feed, i) => {
+      const seed = seeds[i];
+      // "Because you watched" over the show's name, its picture first.
+      const lead = seed && { kicker: t('browse.home.because-you-watched-kicker'), name: seed.name, art: seed.background ?? seed.poster };
+      return asyncRail({ title: feed.title, lead, go, load: async () => (await feed.load()).map((t) => titleCard(t, () => openDetail(t), {}, (card) => withMenu(card, t))) });
+    }),
+  );
 }
 
 /** The "Because you watched X" rows' titles; none without a TMDB token. */

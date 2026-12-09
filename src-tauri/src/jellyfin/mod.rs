@@ -111,6 +111,11 @@ fn aad(profile: &str) -> Vec<u8> {
     format!("jellyfin-server:{profile}").into_bytes()
 }
 
+/// Whether `profile`'s sealed sign-in opens on this computer (a backup's "sign in again" list, see backup.rs).
+pub(crate) fn opens(cipher: &aes_gcm::Aes256Gcm, profile: &str, sealed: &[u8]) -> bool {
+    vault::open(cipher, &aad(profile), sealed).is_ok()
+}
+
 /// The profile's connection, or None if it has none.
 pub(crate) fn session(db: &Db, profile: &str) -> Result<Option<Session>, String> {
     let row: Option<(String, Vec<u8>)> = db

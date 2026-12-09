@@ -23,15 +23,20 @@ let state: AniListStatus = { configured: false, account: null, enabled: false, c
 let generation = 0;
 let writes: Promise<void> = Promise.resolve();
 const sent = new Map<string, number>();
+/** Titles whose update couldn't reach AniList (offline, busy): sent again with the next save, or once it's reached. */
+const retry = new Map<string, Title>();
 const listeners = new Set<() => void>();
 let stopWatch: (() => void) | undefined;
 let stopPause: (() => void) | undefined;
+/** The account last known, kept while AniList can't be reached. */
+let lastAccount: number | null = null;
 /** The startup check failed outright (the keychain or database not ready): nothing is known about the account yet. */
 let checkFailed = false;
 
 function cancelPending(): void {
   generation++;
   sent.clear();
+  retry.clear();
   // Connecting, restarting or resuming never uploads preexisting watch history.
   const history = watchHistory();
   for (const { title } of history.titles) {
@@ -43,11 +48,33 @@ function note(next: AniListStatus): AniListStatus {
   // connection: what was already watched was set aside when it went unknown, and what was watched
   // since is still to send.
   const reached = (state.connected || checkFailed) && !state.account && next.connected && !!next.account;
+  // Nor is losing touch with it (offline, busy): what couldn't be sent meanwhile is still to send once it's back.
+  const lost = !!state.account && next.connected && !next.account && (next.error === 'network' || next.error === 'rate-limited');
+  // (Unless it's another account that comes back.)
+  const other = reached && lastAccount !== null && next.account!.id !== lastAccount;
+  if (next.account) lastAccount = next.account.id;
   checkFailed = false;
-  if (!reached && (state.account?.id !== next.account?.id || state.enabled !== next.enabled)) cancelPending();
+  if (other || (!reached && !lost && (state.account?.id !== next.account?.id || state.enabled !== next.enabled))) cancelPending();
   state = next;
   for (const listener of listeners) listener();
+  // Reached again: what couldn't be sent goes now, not only with the next episode watched.
+  if (next.account && next.enabled && retry.size) sendWaiting(undefined, true);
   return next;
+}
+
+/** At most this often are waiting updates sent again, so a busy AniList isn't asked again with every save. */
+const RETRY_GAP_MS = 60_000;
+let retriedAt = -Infinity;
+
+/** Sends the titles whose update couldn't reach AniList before. */
+function sendWaiting(exceptId?: string, reached = false): void {
+  // Reached again, it goes at once; otherwise at most once a minute.
+  if (!state.account || !state.enabled || historyPaused() || (!reached && Date.now() - retriedAt < RETRY_GAP_MS)) return;
+  const waiting = [...retry.values()].filter((other) => other.id !== exceptId);
+  if (!waiting.length) return;
+  retriedAt = Date.now();
+  retry.clear();
+  for (const other of waiting) send(other);
 }
 export const anilistState = (): AniListStatus => state;
 export function onAniListChange(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener); }
@@ -76,6 +103,8 @@ const RECHECK_MS = 60_000;
 let recheckedAt = -Infinity;
 
 function saved(title: Title): void {
+  // Watched while AniList can't be reached (the account unknown for now): sent once it's back.
+  if (!state.account && (lastAccount !== null || state.connected) && state.enabled && !historyPaused() && (state.error === 'network' || state.error === 'rate-limited')) retry.set(title.id, title);
   // Started offline (or AniList was down or busy): the sign-in is saved but its account unknown.
   // Ask again, at most once a minute, rather than stay off until Orbit restarts.
   // So too when the startup check itself failed.
@@ -89,12 +118,21 @@ function saved(title: Title): void {
     return;
   }
   if (!state.account || !state.enabled || historyPaused()) return;
+  // Ones that couldn't reach AniList before go first, now that something could.
+  sendWaiting(title.id);
+  retry.delete(title.id);
+  send(title);
+}
+
+function send(title: Title): void {
   const epoch = generation;
   for (const request of completedAnimeEpisodes(title, watchRecord(title.id)?.rows ?? [], historyPaused())) {
     const key = `${request.id}:${request.season}`;
     if ((sent.get(key) ?? 0) >= request.episode) continue;
     writes = writes.then(async () => {
-      // A pause, disconnect or changed account cancels queued work, even after resuming.
+      // A pause, disconnect or changed account cancels queued work, even after resuming. AniList out of reach since
+      // it was queued: it waits.
+      if (epoch === generation && !state.account && (lastAccount !== null || state.connected) && state.enabled && !historyPaused()) return void retry.set(title.id, title);
       if (epoch !== generation || historyPaused() || !state.enabled || !state.account || (sent.get(key) ?? 0) >= request.episode) return;
       await invoke('anilist_scrobble', { request });
       if (epoch === generation) {
@@ -102,8 +140,9 @@ function saved(title: Title): void {
         sent.set(key, request.episode);
       }
     }).catch((err: unknown) => {
-      // Native errors are generic; retry on a later completed watch save. A revoked
-      // sign-in won't fix itself, though: say so once, so the person knows to reconnect.
+      // Not reached (offline, busy): tried again later, with the next save of any title. A revoked sign-in
+      // won't fix itself, though: say so once, so the person knows to reconnect.
+      if ((String(err) === 'network' || String(err) === 'rate-limited') && epoch === generation) retry.set(title.id, title);
       if ((String(err) === 'denied' || String(err) === 'signed-out') && !warnedSignIn) {
         warnedSignIn = true;
         toast(t('states.auth.anilist'));

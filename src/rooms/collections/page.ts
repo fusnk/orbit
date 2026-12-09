@@ -5,6 +5,7 @@
  */
 import { markActivity } from '../../app/activity';
 import { VIEW_DISCARDED, VIEW_SHOWN, type RoomContext } from '../../app/router';
+import { shownNow } from '../../catalog/parental';
 import type { Title } from '../../catalog/titles';
 import { artImage, gridSkeletons } from '../../components/cards';
 import { icon } from '../../components/icons';
@@ -20,6 +21,7 @@ import { titleCard } from '../title-card';
 import { createCollectionEditor } from './edit';
 import { sourceContext, sourceName, statusText, tmdbHint } from './parts';
 import { LONG_COLLECTION, matchesQuery } from './search';
+import { nearObserver } from '../../lib/near-view';
 import './collections.css';
 
 export function createCollectionPage(id: string, ctx: RoomContext): HTMLElement {
@@ -46,10 +48,18 @@ export function createCollectionPage(id: string, ctx: RoomContext): HTMLElement 
   let pager: Pager | null = null;
   let done = true;
   let loading = false;
+  /** The last page failed: its message stays up until Try again (see `pagerObserver`). */
+  let failed = false;
   let generation = 0;
   let items = 0;
 
   const card = (title: Title) => titleCard(title, () => openDetail(title), {}, (c) => withMenu(c, title));
+
+  /** Drawn again once ratings the count waited for are in. */
+  const redrawHeader = () => {
+    const c = findCollection(id);
+    if (c && page.isConnected) drawHeader(c);
+  };
 
   function drawHeader(c: Collection): void {
     const edit = h('button', { class: 'button glass', 'data-focus-id': 'collection-edit', 'data-autofocus': true }, icon('pencil'), t('collections.page.edit'));
@@ -62,7 +72,8 @@ export function createCollectionPage(id: string, ctx: RoomContext): HTMLElement 
         { class: 'collection-hero-text' },
         h('span', { class: 'eyebrow' }, c.group ? t('collections.page.eyebrow-group', { group: c.group }) : t('collections.page.eyebrow')),
         h('h1', { class: 'page-title' }, c.name),
-        h('p', { class: 'muted' }, isDynamic(c) ? tn('collections.page.source-count', c.sources.length) : tn('collections.page.title-count', c.titles.length)),
+        // Only what the profile may see is counted, as Lists do: a blocked title, or one over the content limit, hides its own card.
+        h('p', { class: 'muted' }, isDynamic(c) ? tn('collections.page.source-count', c.sources.length) : tn('collections.page.title-count', shownNow(c.titles, (title) => title, redrawHeader).length)),
         h('div', { class: 'hero-actions' }, edit),
       ),
     );
@@ -81,6 +92,11 @@ export function createCollectionPage(id: string, ctx: RoomContext): HTMLElement 
     if (key === shown || !context) return;
     shown = key;
     if (!isDynamic(c)) {
+      // A source's page still on its way stays out of the picked titles' grid, as `start` does for another source.
+      generation++;
+      pager = null;
+      loading = false;
+      grid.removeAttribute('aria-busy');
       notes.replaceChildren();
       tabs.hidden = true;
       done = true;
@@ -150,6 +166,7 @@ export function createCollectionPage(id: string, ctx: RoomContext): HTMLElement 
     items = 0;
     done = !next;
     loading = false;
+    failed = false;
     grid.removeAttribute('aria-busy');
     grid.replaceChildren();
     status.replaceChildren(next ? '' : h('div', { class: 'grid-message empty' }, h('span', { class: 'home-message-title' }, t('collections.page.empty')), h('p', { class: 'muted' }, t('collections.page.empty-sources'))));
@@ -183,7 +200,12 @@ export function createCollectionPage(id: string, ctx: RoomContext): HTMLElement 
       })
       .catch((err: unknown) => {
         if (current !== generation) return;
-        status.replaceChildren(errorState({ title: t('collections.page.failed'), err, retry: loadMore, go: ctx.go }));
+        failed = true;
+        const retry = () => {
+          failed = false;
+          loadMore();
+        };
+        status.replaceChildren(errorState({ title: t('collections.page.failed'), err, retry, go: ctx.go }));
       })
       .finally(() => {
         if (current !== generation) return;
@@ -192,9 +214,11 @@ export function createCollectionPage(id: string, ctx: RoomContext): HTMLElement 
       });
   }
 
-  const pagerObserver = new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting)) loadMore();
-  }, { rootMargin: '600px' });
+  // Not after a failure: its message moves the end of the grid into view, and asking again by itself put the
+  // skeletons back over the message each time (Movies and TV Shows do the same).
+  const pagerObserver = nearObserver((entries) => {
+    if (!failed && entries.some((e) => e.isIntersecting)) loadMore();
+  }, '200% 0px');
   pagerObserver.observe(sentinel);
   const stop = onCollectionsChange(draw);
   // Back from the editor after deleting it: the page closes too.

@@ -44,7 +44,7 @@
   font-size: var(--font-size-md);
 }
 
-.skip-segment[data-prominence='prominent']:hover {
+.skip-segment[data-prominence='prominent']:hover:not(:has(.skip-dismiss:hover)) {
   background: var(--color-light-hover);
 }
 

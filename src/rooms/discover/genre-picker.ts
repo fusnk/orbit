@@ -4,7 +4,7 @@ import { fallbackHue } from '../../catalog/titles';
 import { withHue } from '../../components/cards';
 import { icon } from '../../components/icons';
 import { pushLayer } from '../../components/layers';
-import { placeMenu } from '../../components/menu';
+import { followWindow, placeMenu } from '../../components/menu';
 import { isRtl, t } from '../../i18n';
 import { h } from '../../lib/dom';
 import { settings } from '../../lib/ipc';
@@ -99,6 +99,7 @@ export function createGenrePicker() {
       closed = true;
       removeBack();
       removeLayer();
+      stopFollowing();
       document.removeEventListener('pointerdown', onOutside, true);
       panel.remove();
       button.setAttribute('aria-expanded', 'false');
@@ -111,11 +112,15 @@ export function createGenrePicker() {
     document.addEventListener('pointerdown', onOutside, true);
 
     document.body.append(panel);
-    const { width, height } = panel.getBoundingClientRect();
-    const at = placeMenu(button.getBoundingClientRect(), 8, { width, height }, { width: innerWidth, height: innerHeight }, isRtl());
-    panel.style.left = `${at.left}px`;
-    panel.style.top = `${at.top}px`;
-    const removeLayer = pushLayer(panel, close);
+    const place = () => {
+      const { width, height } = panel.getBoundingClientRect();
+      const at = placeMenu(button.getBoundingClientRect(), 8, { width, height }, { width: innerWidth, height: innerHeight }, isRtl());
+      panel.style.left = `${at.left}px`;
+      panel.style.top = `${at.top}px`;
+    };
+    place();
+    const stopFollowing = followWindow(place);
+    const removeLayer = pushLayer(panel, close, { popover: true });
     button.setAttribute('aria-expanded', 'true');
     (tiles.find((b) => b.getAttribute('aria-pressed') === 'true') ?? tiles[0])?.focus();
   }
@@ -142,12 +147,17 @@ export function createGenrePicker() {
     const style = getComputedStyle(shortcuts);
     const start = box.left + parseFloat(style.paddingLeft);
     const end = box.right - parseFloat(style.paddingRight);
-    let out = false;
-    for (const chip of chips) {
+    // Every chip measured first, then hidden: hiding one before measuring the next restyled the page once a chip.
+    // Hiding chips after one that's cut moves none before it, so the answer is the same.
+    const cut = chips.map((chip) => {
       const r = chip.getBoundingClientRect();
-      out ||= r.left < start - 0.5 || r.right > end + 0.5;
+      return r.left < start - 0.5 || r.right > end + 0.5;
+    });
+    let out = false;
+    chips.forEach((chip, i) => {
+      out ||= cut[i]!;
       chip.hidden = out;
-    }
+    });
   }
   new ResizeObserver(fitShortcuts).observe(shortcuts);
 

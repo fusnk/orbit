@@ -82,3 +82,18 @@ describe('turning Stremio sync off', () => {
     expect(watch.watchRecord('tt1')).toBeUndefined();
   });
 });
+
+describe('the last sync time', () => {
+  it('goes once sync is turned off', async () => {
+    mocked.mockImplementation(async (cmd) => {
+      if (cmd === 'watch_list') return { titles: [], progress: [] };
+      if (cmd === 'stremio_library_pull') return [];
+      return cmd === 'stremio_library_push' ? 0 : undefined;
+    });
+    const { sync } = await fresh();
+    await sync.startStremioSync();
+    expect(sync.stremioSyncState().lastSync).not.toBeNull();
+    await sync.setSyncEnabled(false);
+    expect(sync.stremioSyncState().lastSync).toBeNull();
+  });
+});

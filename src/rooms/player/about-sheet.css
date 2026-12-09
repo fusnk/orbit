@@ -1,0 +1,327 @@
+/* ── About this title (title-sheet.ts) ─────────────────────────────────
+   A card over the dimmed video: the backdrop with the poster, name, meta,
+   genres and actions on it, then the plot, credits, cast and suggestions
+   scrolling under it. Opaque, without a blur: the video is drawn natively
+   under the page, so a backdrop blur has nothing to sample. */
+
+.title-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: rgb(0 0 0 / 0.55);
+  animation: title-sheet-in var(--duration-fast, 160ms) var(--ease);
+}
+
+.title-sheet[hidden] {
+  display: none;
+}
+
+@keyframes title-sheet-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.title-sheet-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(calc(var(--space-12) * 20), 100%);
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: rgb(16 15 14);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    0 var(--space-6) var(--space-14) calc(var(--space-5) * -1) rgb(0 0 0 / 0.9);
+  color: #fff;
+}
+
+/* ── The top: backdrop, poster and what to do ── */
+
+.title-sheet-hero {
+  position: relative;
+  flex: none;
+  isolation: isolate;
+}
+
+.title-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--art-focus);
+}
+
+.title-sheet-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(to top, rgb(16 15 14) 0%, rgb(16 15 14 / 0.88) 40%, rgb(16 15 14 / 0.45) 100%),
+    linear-gradient(to right, rgb(16 15 14 / 0.7), transparent 70%);
+}
+
+.title-sheet-head {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-6);
+  padding: var(--space-14) var(--space-8) var(--space-5);
+}
+
+.title-sheet-poster {
+  position: relative;
+  flex: none;
+  width: calc(var(--space-8) * 4.5);
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: 0 var(--space-3) var(--space-8) rgb(0 0 0 / 0.55);
+}
+
+.title-sheet-poster:empty {
+  display: none;
+}
+
+.title-sheet-poster .art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.title-sheet-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.title-sheet-kicker {
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-accent-hi, var(--color-accent));
+}
+
+.title-sheet-name {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 800;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.title-sheet-episode {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: rgb(255 255 255 / 0.8);
+}
+
+.title-sheet-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: rgb(255 255 255 / 0.78);
+}
+
+.title-sheet-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.title-sheet-genre {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.title-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.title-sheet-action {
+  background: rgb(255 255 255 / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+
+.title-sheet-action:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.24);
+}
+
+.title-sheet-action .icon {
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.title-sheet-close {
+  position: absolute;
+  top: var(--space-3);
+  inset-inline-end: var(--space-3);
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: rgb(0 0 0 / 0.45);
+  color: rgb(255 255 255 / 0.85);
+  transition: background var(--duration-fast, 160ms) var(--ease);
+}
+
+.title-sheet-close:hover {
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+}
+
+.title-sheet-close .icon {
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.title-sheet-close:focus-visible,
+.title-sheet-action:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* ── Under it: plot, credits, cast, suggestions ── */
+
+.title-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-height: 0;
+  padding: var(--space-2) var(--space-8) var(--space-8);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.title-sheet-plot {
+  max-width: 70ch;
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: 1.55;
+  color: rgb(255 255 255 / 0.88);
+}
+
+.title-sheet-credits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-8);
+  margin: 0;
+}
+
+.title-sheet-credits div {
+  display: flex;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.title-sheet-credits dt {
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.55);
+}
+
+.title-sheet-credits dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.title-sheet-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.title-sheet-heading {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.55);
+}
+
+/* The padding keeps focus rings and hover rims from being cut by the scrolling row; the margin takes it back. */
+.title-sheet-row {
+  display: flex;
+  gap: var(--space-4);
+  margin: calc(var(--space-2) * -1);
+  padding: var(--space-2);
+  overflow-x: auto;
+  scroll-padding-inline: var(--space-2);
+  scrollbar-width: none;
+}
+
+.title-sheet-cast .cast-member {
+  color: #fff;
+}
+
+.title-sheet-cast .cast-character {
+  color: rgb(255 255 255 / 0.6);
+}
+
+.title-sheet-similar .card {
+  flex: none;
+  width: calc(var(--space-8) * 4);
+}
+
+/* ── Smaller windows: a shorter top, the poster smaller ── */
+
+@media (max-height: 760px), (max-width: 760px) {
+  .title-sheet-head {
+    gap: var(--space-4);
+    padding: var(--space-10) var(--space-5) var(--space-4);
+  }
+
+  .title-sheet-poster {
+    width: calc(var(--space-8) * 3);
+  }
+
+  .title-sheet-name {
+    font-size: var(--font-size-heading);
+  }
+
+  .title-sheet-body {
+    padding: var(--space-2) var(--space-5) var(--space-5);
+  }
+}
+
+/* The title in the top bar opens the sheet (not a channel's). */
+.player:not(.live) .player-name .player-title {
+  cursor: pointer;
+}
+
+.player:not(.live) .player-name .player-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.player.locked .title-sheet,
+.player.pip .title-sheet {
+  display: none;
+}
+
+:root[data-motion='reduce'] .title-sheet {
+  animation: none;
+}

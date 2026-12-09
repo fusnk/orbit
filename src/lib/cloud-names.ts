@@ -40,12 +40,16 @@ export interface CloudName {
   episode?: number | undefined;
   /** A whole season or show rather than one episode. */
   pack: boolean;
+  /** The last season of a pack of several ("S01-S03", "S01.S02.S03", "Season 1-3"); `season` is the first. */
+  lastSeason?: number | undefined;
 }
 
 const VIDEO_EXTENSION = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv|mpg|mpeg)$/i;
 const EPISODE = /^s(\d{1,2})[ .]?e(\d{1,3})(?:-?e?\d{1,3})*$/i;
 const CROSS = /^(\d{1,2})x(\d{2,3})$/;
-const SEASON = /^s(\d{1,2})(?:-s?\d{1,2})?$/i;
+const SEASON = /^s(\d{1,2})(?:-s?(\d{1,2}))?$/i;
+const LONE_SEASON = /^s(\d{1,2})$/i;
+const SEASON_NUMBERS = /^(\d{1,2})(?:-(\d{1,2}))?$/;
 const SEASON_WORD = /^(season|saison|staffel|temporada|stagione|seizoen|sezon)$/i;
 const COMPLETE = /^(complete|integral|integrale)$/i;
 
@@ -65,15 +69,30 @@ export function parseCloudName(raw: string): CloudName {
   for (let i = 1; i < words.length; i++) {
     const word = words[i]!.replace(/^\(|\)$/g, '');
     const head = () => titleFromFileName(words.slice(0, i).join(' '));
-    const episode = EPISODE.exec(word) ?? CROSS.exec(word);
+    // "S01.E05" / "S01 E05": the episode came apart from its season when the name was split into words.
+    const apart = LONE_SEASON.test(word) ? EPISODE.exec(word + (words[i + 1] ?? '')) : null;
+    const episode = apart ?? EPISODE.exec(word) ?? CROSS.exec(word);
     if (episode) return { ...head(), season: Number(episode[1]), episode: Number(episode[2]), pack: false };
     const season = SEASON.exec(word);
-    if (season) return { ...head(), season: Number(season[1]), pack: true };
-    if (SEASON_WORD.test(word) && /^\d{1,2}$/.test(words[i + 1] ?? '')) return { ...head(), season: Number(words[i + 1]), pack: true };
+    if (season) {
+      let last = Number(season[2] ?? season[1]);
+      // "S01.S02.S03": the seasons listed one after another.
+      for (let j = i + 1; j < words.length; j++) {
+        const more = LONE_SEASON.exec(words[j]!);
+        if (!more || Number(more[1]) !== last + 1) break;
+        last = Number(more[1]);
+      }
+      return seasonPack(head(), Number(season[1]), last);
+    }
+    const numbers = SEASON_WORD.test(word) ? SEASON_NUMBERS.exec(words[i + 1] ?? '') : null;
+    if (numbers) return seasonPack(head(), Number(numbers[1]), Number(numbers[2] ?? numbers[1]));
     if (COMPLETE.test(word)) return { ...head(), pack: true };
   }
   return { ...titleFromFileName(stem), pack: false };
 }
+
+/** A pack of season `first`, or of `first` to `last`. */
+const seasonPack = (head: { name: string; year?: string | undefined }, first: number, last: number): CloudName => ({ ...head, season: first, ...(last > first ? { lastSeason: last } : {}), pack: true });
 
 /** Lowercase, without accents, punctuation or a leading "the", for comparing names. */
 export function normalizeName(text: string): string {
@@ -143,7 +162,7 @@ export function matchingItems(items: readonly CloudItem[], title: { name: string
     if (item.state !== 'ready') return false;
     const parsed = parseCloudName(item.name);
     // A pack of another season can't hold this episode ("Complete" packs say no season).
-    return sameTitle(parsed, title) && (season === undefined || parsed.season === undefined || parsed.season === season);
+    return sameTitle(parsed, title) && (season === undefined || parsed.season === undefined || (season >= parsed.season && season <= (parsed.lastSeason ?? parsed.season)));
   });
 }
 

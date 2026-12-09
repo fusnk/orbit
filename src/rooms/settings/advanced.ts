@@ -9,11 +9,12 @@ import { errorText } from '../../components/state-message';
 import { needsParentPin, parentPinPrompt } from '../profiles/content-limit';
 import { pinField } from '../profiles/picker';
 
-const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+/** As backup.rs `MAX_FILE_BYTES`. */
+const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 
 /** Export a backup, or restore one (Orbit restarts to use it); with its status line under it. */
 export function backupRows(): HTMLElement[] {
-  const message = h('p', { class: 'provider-message', role: 'status' });
+  const message = h('p', { class: 'provider-message backup-message', role: 'status' });
   const control = h('div', { class: 'wallpaper-control' });
   const input = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
 
@@ -22,7 +23,8 @@ export function backupRows(): HTMLElement[] {
     const hadFocus = control.contains(document.activeElement);
     const exportButton = h('button', { class: 'button' }, t('settings.common.export'));
     exportButton.addEventListener('click', () => {
-      void withDialog('backup_export')
+      // The file is named after the day here, not in UTC.
+      void withDialog('backup_export', { utcOffset: new Date().getTimezoneOffset() })
         .then((path) => path && (message.textContent = t('settings.common.saved-to', { path })))
         .catch((err: unknown) => (message.textContent = errorText(err)));
     });

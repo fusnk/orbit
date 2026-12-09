@@ -81,11 +81,17 @@ The release workflow refuses to run until both the public key and the
    - builds the NSIS installer (`-setup.exe`);
    - signs the update artifacts with your private key (the `.sig` files);
    - writes `latest.json` (pointing at the NSIS installer);
-   - creates a **draft** release with all of it and GitHub's generated notes.
+   - creates a **draft** release with all of it and GitHub's generated notes;
+   - then, on a Mac runner, builds the universal macOS `.dmg` (Apple silicon
+     and Intel, ad-hoc signed like the Mac betas, not notarized) and attaches
+     it to the same draft. Macs aren't in `latest.json` yet, so Mac users
+     download each new `.dmg` by hand. If only the Mac job fails, the Windows
+     draft is unaffected: publish without the `.dmg`, or re-run the failed job.
 
 4. **Review the draft** (repo → Releases):
    - Download the `-setup.exe`, install it on a test PC or VM, and check that
-     Orbit starts and plays something.
+     Orbit starts and plays something. Check the `_universal.dmg` is there
+     too, and opens on a Mac.
    - The **What's new** note Orbit shows after updating comes from the `notes`
      field of `latest.json`, which holds the release notes as they were when
      the workflow ran. Editing the release text afterwards doesn't change it;
@@ -146,11 +152,11 @@ first, and switch back after.
 3. `theme-studio.png`: Theme Studio docked beside Home, with the Look tab's colour controls visible (Afterglow or Premiere Look, so the panel is clearly restyling a page).
 4. `player.png`: the player with controls showing and the subtitle or episode panel open (Orbit layout).
 5. `player-arc.png`: the same scene in the Orbit Arc Look, which changes only the controls.
-6. `title.png`: a title page in the Showcase layout (Crimson or Marquee Look) with its episode list.
+6. `title.png`: a title page in the Showcase layout (Crimson or Premiere Look) with its episode list.
 7. `release-radar.png`: upcoming episodes and films.
 8. `live-tv.png`: channel groups and the guide, from a free public playlist of free-to-air channels (never a paid provider), with its address out of frame.
 9. `addons.png`: the Installed tab with only Cinemeta, OpenSubtitles and the example addon.
-10. `couch.png`: Home in the Couch Look, at 150 % scale, for the "readable from the sofa" claim.
+10. `couch.png`: Home with the side menu at 150 % scale, for the "readable from the sofa" claim.
 
 Use only the public-domain example addon (`examples/addon/`), Cinemeta artwork or
 your own media, on a profile with no accounts, tokens or private server names on

@@ -34,10 +34,11 @@ vi.mock('../../i18n', () => ({ t: (key: string, vars?: { name?: string }) => `${
 
 let region = 'US';
 const SERVICES: Record<string, { key: string; name: string }[]> = {
-  US: [{ key: 'hulu', name: 'Hulu' }],
+  US: [{ key: 'hulu', name: 'Hulu' }, { key: 'netflix', name: 'Netflix' }],
   GB: [{ key: 'itvx', name: 'ITVX' }],
 };
-vi.mock('../../catalog/streaming', () => ({ streamingRegion: async () => region, regionName: () => '', regionShortName: () => '' }));
+let picked: string[] = ['netflix'];
+vi.mock('../../catalog/streaming', () => ({ streamingRegion: async () => region, pickedServices: async () => picked, regionName: () => '', regionShortName: () => '' }));
 let offline = false;
 vi.mock('../../catalog/tmdb', () => ({
   streamingServices: async (code: string) => {
@@ -65,6 +66,21 @@ describe('"Only on…"', () => {
     expect(section.children[0]).toEqual(['itvx']);
     const results = section.children[1] as FakeEl;
     expect((results.children[0] as { title: string }).title).toBe('homerows.only-on.heading:ITVX');
+  });
+
+  // "Only on Netflix" repeated "Popular on Netflix" (the row for a service picked in Settings) title for title.
+  it('leaves out the services picked in Settings, which have rows of their own, and follows a new pick', async () => {
+    region = 'US';
+    picked = ['netflix'];
+    const row = onlyOnRow({ openDetail: () => {}, withMenu: (card) => card }, {} as never);
+    await settle();
+    const section = row as unknown as FakeEl;
+    expect(section.children[0]).toEqual(['hulu']);
+    picked = ['hulu', 'netflix'];
+    row.refresh();
+    await settle();
+    expect(section.hidden).toBe(true);
+    picked = ['netflix'];
   });
 
   it('comes once TMDB answers, after the first listing failed', async () => {

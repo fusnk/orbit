@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': '예고편 자동 재생',
   'quick.trailers-partly': '작품 페이지나 배너 중 한 곳에서만 켜져 있어요. 켜면 두 곳 모두에서 예고편이 재생돼요.',
   'quick.skip-intros': '인트로 자동 건너뛰기',
+  'quick.holiday': "시즌 효과",
+  'quick.holiday-hint': "눈, 로고 옆 기호, 홈의 시즌 영화.",
   'quick.all-settings': '모든 설정',
   'quick.chip': '기록 일시정지됨',
   'quick.chip-label': '시청 기록이 일시정지됐어요. 빠른 설정 열기',

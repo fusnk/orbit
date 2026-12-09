@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'שלט בטלפון',
   'remote.settings.enabled': 'שלט בטלפון',
-  'remote.settings.enabled-hint': 'שליטה ב-Orbit מהדפדפן בטלפון באותה רשת Wi-Fi: הפעלה, השהיה, דילוג, עוצמת קול, כתוביות, חיפוש וחיצים לניווט. נשאר פעיל עד שמכבים אותו או סוגרים את Orbit.',
+  'remote.settings.enabled-hint': 'שלטו ב-Orbit מהדפדפן של הטלפון באותה רשת Wi-Fi, או צפו בטלפון עצמו: הפעלה, השהיה, דילוג, עוצמה, כתוביות, חיפוש וחיצים לניווט. נשאר פעיל, גם כש-Orbit מופעל מחדש, עד שתכבו אותו.',
   'remote.settings.scan': 'כדי לצמד, סורקים במצלמת הטלפון.',
   'remote.settings.or-type': 'או פותחים את {address} בטלפון ומזינים את הקוד הזה:',
   'remote.settings.code': 'קוד צימוד',

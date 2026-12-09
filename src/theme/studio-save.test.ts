@@ -10,6 +10,7 @@ vi.mock('../lib/ipc', () => ({
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => null }));
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ setZoom: async () => {} }) }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ innerSize: async () => ({ width: 1920, height: 1080 }), scaleFactor: async () => 1 }) }));
 
 const vars = new Map<string, string>();
 const html = {
@@ -17,6 +18,8 @@ const html = {
   style: { setProperty: (k: string, v: string) => void vars.set(k, v), getPropertyValue: (k: string) => vars.get(k) ?? '', removeProperty: (k: string) => void vars.delete(k) },
 };
 vi.stubGlobal('document', { documentElement: html, dispatchEvent: () => true, addEventListener: () => {}, adoptedStyleSheets: [] });
+// The interface scale follows the window's size (appearance.ts).
+vi.stubGlobal('window', { addEventListener: () => {} });
 vi.stubGlobal('CSSStyleSheet', class { cssRules: unknown[] = []; replaceSync() {} deleteRule() {} });
 
 import type * as Engine from './engine';

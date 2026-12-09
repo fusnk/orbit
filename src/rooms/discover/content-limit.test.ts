@@ -40,6 +40,7 @@ vi.mock('../../addons/registry', () => ({ onAddonsChange: () => {} }));
 const limit = vi.hoisted(() => ({ rated: false, blockAll: false, redraws: [] as (() => void)[] }));
 vi.mock('../../catalog/parental', () => ({
   allowedTitles: async () => {},
+  limited: () => true,
   shownNow: <T extends { id: string }>(entries: T[], _titleOf: unknown, redraw: () => void) => {
     if (!limit.rated) {
       limit.redraws.push(redraw);

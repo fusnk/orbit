@@ -5,35 +5,41 @@
    colours. Every rule is scoped to .detail.showcase, so Classic is untouched. */
 
 /* The title bar floats over the art. */
-#app:has(> .outlet > .detail.showcase) > .titlebar {
+:root[data-view~='detail'][data-view~='showcase'] #app > .titlebar {
   position: absolute;
   inset: 0 0 auto;
 }
 
-:root[data-nav='cinematic'] .outlet:has(> .detail.showcase) {
+:root[data-nav='cinematic'][data-view~='detail'][data-view~='showcase'] .outlet {
   padding-block-start: 0;
 }
 
 /* Full width to the window's edge: no scrollbar lane beside the art (wheel, keys and touchpad still scroll). */
-.outlet:has(> .detail.showcase) {
+:where(:root)[data-view~='detail'][data-view~='showcase'] .outlet {
   scrollbar-width: none;
 }
 
 /* Sections scrolled up fade out before they reach the floating bar. */
-:root:not([data-nav='cinematic']) .outlet.scrolled:has(> .detail.showcase) {
+:root:not([data-nav='cinematic'])[data-view~='detail'][data-view~='showcase'] .outlet.scrolled {
   mask-image: linear-gradient(180deg, transparent 0, transparent calc(var(--header-height) - 8px), #000 calc(var(--header-height) + 32px));
 }
 
 /* On light themes the bar's own items are dark, lost on the art behind them:
    light, with a soft shadow, until the page scrolls (as Home's banner does). */
-:root[data-theme='light']:not([data-nav='cinematic']) #app:has(> .outlet > .detail.showcase):not(:has(> .outlet.scrolled)) > .titlebar :is(.wordmark, .back-button, .settings-button, .caption-button) {
+:root:not([data-scrolled])[data-theme='light']:not([data-nav='cinematic'])[data-view~='detail'][data-view~='showcase'] #app > .titlebar :is(.wordmark, .back-button, .settings-button, .alerts-button, .caption-button) {
   --color-text: #f4f2ef;
   --color-text-muted: color-mix(in srgb, #f4f2ef 85%, transparent);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 }
 
-:root[data-theme='light'][data-effects='reduced'] #app:has(> .outlet > .detail.showcase):not(:has(> .outlet.scrolled)) > .titlebar :is(.wordmark, .back-button, .settings-button, .caption-button) {
+:root:not([data-scrolled])[data-theme='light'][data-effects='reduced'][data-view~='detail'][data-view~='showcase'] #app > .titlebar :is(.wordmark, .back-button, .settings-button, .alerts-button, .caption-button) {
   filter: none;
+}
+
+/* The wordmark's name takes the page's colour as it was before the line above changed it (it inherits
+   "color", not the variable), so it says so itself: it was near-black on the art. The bell joins the list. */
+:root:not([data-scrolled])[data-theme='light']:not([data-nav='cinematic'])[data-view~='detail'][data-view~='showcase'] #app > .titlebar .wordmark {
+  color: var(--color-text);
 }
 
 .detail.showcase {
@@ -59,6 +65,8 @@
 
 :root[data-theme='light'] .detail.showcase .detail-hero {
   --hero-fade: #0b0a09;
+  /* Room for its art's fade below its foot (.sc-hero-media). */
+  overflow-clip-margin: var(--space-14);
 }
 
 /* Mask a stationary layer: scaling/blurred artwork must not move the fade past the hero edge. */
@@ -69,6 +77,15 @@
   isolation: isolate;
   pointer-events: none;
   mask-image: linear-gradient(0deg, transparent 0, rgba(0, 0, 0, 0.35) calc(var(--sc-fade) * 0.35), rgba(0, 0, 0, 0.8) calc(var(--sc-fade) * 0.7), #000 var(--sc-fade));
+}
+
+/* Light themes: the shade toward near-black sits inside this layer, so the fade above took it too, and the
+   hero's white text at the bottom (the rating row, the credits) was left on the light page. The art and its
+   shade end in a fade instead, below the text: the layer runs a step past the hero's foot and fades there, as a
+   24px fade at the foot itself met the light page in a hard line (Looks stress test 12-07). */
+:root[data-theme='light'] .detail.showcase .sc-hero-media {
+  inset: 0 0 calc(-1 * var(--space-14));
+  mask-image: linear-gradient(0deg, transparent 0, #000 var(--space-14));
 }
 
 .detail.showcase .detail-shade {
@@ -195,17 +212,22 @@
 }
 
 .detail.showcase .my-rating-label {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .detail.showcase .detail-credits {
   width: min(100%, 320px);
 }
 
-/* The trailer's speaker button: the top end corner, under the title bar. */
+/* The trailer's speaker button: the top end corner, under the title bar, beside the ⤢ (art-view.ts). */
 .detail.showcase .detail-hero .trailer-sound {
   top: calc(var(--header-height) + var(--space-4));
   bottom: auto;
+  inset-inline-end: calc(var(--sc-inset) + var(--control-chip) + var(--space-2));
+}
+
+.detail.showcase .detail-hero .art-view-button {
+  top: calc(var(--header-height) + var(--space-4));
   inset-inline-end: var(--sc-inset);
 }
 
@@ -382,7 +404,7 @@
   border-radius: var(--radius-full);
   background: rgba(11, 10, 9, 0.74);
   color: #f4f2ef;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* The watched check and download sit on the still's end corner: their own focus stops, never playing it. */
@@ -434,6 +456,16 @@
 
 .detail.showcase .episode-fav:focus-visible {
   box-shadow: var(--focus-ring);
+}
+
+/* Hovered, each darkens and its ring brightens: their fixed light text left hover with no change at all. */
+.detail.showcase :is(.episode-check, .episode-download, .episode-fav):not(.on, [aria-pressed='true'], :focus-visible):hover {
+  background: rgba(11, 10, 9, 0.86);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.7);
+}
+
+.detail.showcase .episode-check.on:hover {
+  background: var(--color-accent);
 }
 
 /* The play mark moves to the still's bottom start, clear of the label. */

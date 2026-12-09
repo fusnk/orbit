@@ -31,6 +31,10 @@ export function createAdjustments(soft: (cmd: string, args: Record<string, unkno
   let fit: Fit = 'fit';
   let picture: Picture = { ...NEUTRAL };
   let pictureSave: number | undefined;
+  const savePicture = () => {
+    pictureSave = undefined;
+    void settings.set(PICTURE_KEY, picture).catch(() => {});
+  };
   let sound: SoundMode = 'off';
   let normalize = false;
   /** How far the picture has faded to black and white (0 to 1; see grayscale-pause.ts). */
@@ -104,7 +108,13 @@ export function createAdjustments(soft: (cmd: string, args: Record<string, unkno
       picture = { ...next };
       sendEqualizer();
       window.clearTimeout(pictureSave);
-      pictureSave = window.setTimeout(() => void settings.set(PICTURE_KEY, picture).catch(() => {}), 400);
+      pictureSave = window.setTimeout(savePicture, 400);
+    },
+    /** Saves a picture change still waiting for its slider to rest (Orbit quitting). */
+    flush(): void {
+      if (pictureSave === undefined) return;
+      window.clearTimeout(pictureSave);
+      savePicture();
     },
     setSound(mode: SoundMode): void {
       sound = mode;

@@ -3,6 +3,7 @@ import { describeAddonError } from '../../addons/errors';
 import { installedSource, reviewManifest } from '../../addons/review';
 import { CatalogResponseSchema, parseWith } from '../../addons/schema';
 import type { ManifestCatalog, MetaPreview, Sourced, UsableAddon } from '../../addons/types';
+import { allowedTitles } from '../../catalog/parental';
 import { t, tn } from '../../i18n';
 import { h } from '../../lib/dom';
 import { actionButton, addonLogo, badgeList } from './parts';
@@ -24,6 +25,7 @@ export function createDetails(addon: UsableAddon, onBack: () => void): HTMLEleme
   async function runPreview(catalog: ManifestCatalog): Promise<void> {
     controller?.abort();
     controller = new AbortController();
+    const { signal } = controller;
     previewArea.replaceChildren(h('p', { class: 'muted' }, t('integrations.addons.loading-catalog', { name: catalog.name ?? catalog.id })));
 
     const events = aggregate(
@@ -31,11 +33,15 @@ export function createDetails(addon: UsableAddon, onBack: () => void): HTMLEleme
       { resource: 'catalog', type: catalog.type, id: catalog.id },
       (json) => parseWith(CatalogResponseSchema, json).metas,
       (meta) => `${meta.type}:${meta.id}`,
-      controller.signal,
+      signal,
     );
     for await (const event of events) {
-      if (event.type === 'partial') previewArea.replaceChildren(renderMetas(event.items));
-      else if (event.type === 'error') previewArea.replaceChildren(h('p', { class: 'status error' }, describeAddonError(event.error)));
+      if (event.type === 'partial') {
+        // Only what the profile may see, as every catalog row shows it: a Kids profile reaches this page too.
+        const kept = new Set(await allowedTitles(event.items.map(({ item }) => item)));
+        if (signal.aborted) return;
+        previewArea.replaceChildren(renderMetas(event.items.filter(({ item }) => kept.has(item))));
+      } else if (event.type === 'error') previewArea.replaceChildren(h('p', { class: 'status error' }, describeAddonError(event.error)));
       else if (event.succeeded + event.failed === 0) {
         previewArea.replaceChildren(h('p', { class: 'muted' }, t('integrations.addons.enable-to-preview')));
       }

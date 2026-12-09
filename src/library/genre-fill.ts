@@ -18,7 +18,7 @@
  * session looks up at most `SESSION_LIMIT` titles per kind; the rest follow on later runs.
  */
 import { loadMeta } from '../catalog/service';
-import type { Title } from '../catalog/titles';
+import { isShowType, type Title } from '../catalog/titles';
 import { isLocalId } from '../lib/local-media';
 import { addLibraryGenres, libraryEntries } from './library';
 import { fillTitleFields, watchHistory, withMissingFields, type FillableFields } from './watch';
@@ -34,7 +34,7 @@ export interface GenreFillDeps {
 }
 
 /** Movies and series an addon can be asked about (not files, not TV channels). */
-const lookable = (title: Title) => (title.type === 'movie' || title.type === 'series') && !isLocalId(title.id);
+const lookable = (title: Title) => (title.type === 'movie' || isShowType(title.type)) && !isLocalId(title.id);
 
 /** Titles without genres, most recently watched first, not yet tried, up to `limit`. */
 export function needingGenres(entries: readonly { title: Title; updatedAt: number }[], tried: ReadonlySet<string>, limit: number): Title[] {

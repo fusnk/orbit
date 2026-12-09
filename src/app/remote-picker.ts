@@ -5,6 +5,10 @@
  * from the loaders Home and Surprise Me use, and passes the profile's
  * content limit (`allowedTitles`) as Home's rows do; Play and Add to
  * library check it again, as opening a search result does.
+ *
+ * To watch on the phone itself: a search fills the picker's search shelf,
+ * and a title's (or episode's) sources are found as Play finds them and
+ * handed to Rust, which streams the one the phone picks (phone_stream.rs).
  */
 import { invoke } from '@tauri-apps/api/core';
 import { allowedTitles, verdictFor } from '../catalog/parental';
@@ -19,18 +23,28 @@ import { settleWithin, withTimeout } from '../lib/timeout';
 import { quickSurprise } from '../rooms/discover/surprise';
 import { moodChips, type MoodChip } from '../rooms/home/chip-rows';
 import { HOME_FEEDS_KNOWN, homeFeeds, type RowFeed } from '../rooms/home/feeds';
+import { settings } from '../lib/ipc';
+import { episodeState, recordProgress, resumePosition } from '../library/watch';
+import type { EpisodeRef } from '../rooms/detail/title-actions';
+import { findTitles } from './remote-find';
+import { episodeName, hiddenFor } from '../library/spoilers';
+import { startsOver } from '../library/resume-mode';
 
 /** A row, mood or details that take longer are left out (or shown as failed), so the phone isn't left waiting. */
 const LOAD_WAIT_MS = 10_000;
+/** How long the addons get to answer for a title's sources to watch on the phone. */
+const SOURCES_WAIT_MS = 20_000;
+/** Sources the phone gets (Rust caps them at this too). */
+const MAX_PHONE_SOURCES = 30;
 /** How long a request waits for Home's first draw (at startup) for its rows. */
 const HOME_WAIT_MS = 8000;
 /** Titles a row is filtered from: more than it shows, as some may fall to the content limit. */
 const ROW_POOL = MAX_PICKER_TITLES * 2;
 
-export type PickerCommand = Extract<RemoteCommand, { kind: 'browse' | 'mood' | 'surprise' | 'details' | 'pick' }>;
+export type PickerCommand = Extract<RemoteCommand, { kind: 'browse' | 'mood' | 'surprise' | 'details' | 'pick' | 'find' | 'sources' }>;
 
 /** The titles on each shelf, by the request that filled it (Rust's numbers, so a command finds the same title). */
-const shelves: Record<PickerShelf, { id: number; rows: Title[][] } | null> = { home: null, mood: null, surprise: null };
+const shelves: Record<PickerShelf, { id: number; rows: Title[][] } | null> = { home: null, mood: null, surprise: null, search: null };
 /** The mood chips the phone was offered. */
 let chips: MoodChip[] = [];
 /** The title whose details the phone shows, once fully loaded. */
@@ -89,8 +103,8 @@ async function browse(id: number): Promise<void> {
   });
 }
 
-/** A mood's row, or the surprise: one row of titles. */
-async function single(shelf: 'mood' | 'surprise', id: number, load: () => Promise<{ titles: Title[]; failed: boolean }>): Promise<void> {
+/** A mood's row, a search's results, or the surprise: one row of titles. */
+async function single(shelf: 'mood' | 'surprise' | 'search', id: number, load: () => Promise<{ titles: Title[]; failed: boolean }>): Promise<void> {
   let titles: Title[] = [];
   let failed: boolean;
   try {
@@ -117,8 +131,15 @@ async function surprise(media: 'movie' | 'series'): Promise<{ titles: Title[]; f
 
 const titleAt = (from: PickerShelf, shelf: number, row: number, index: number): Title | undefined => (shelves[from]?.id === shelf ? shelves[from].rows[row]?.[index] : undefined);
 
+/** A show's seasons with each episode named as Orbit's own pages name it: "Episode 4" while spoiler protection hides it. */
+const spoilerSafe = (title: Title): Title['seasons'] =>
+  title.seasons?.map((season) => ({
+    ...season,
+    episodes: season.episodes.map((episode) => ({ ...episode, title: episodeName(episode.number, episode.title, hiddenFor(episodeState(title, season.number, episode).kind).title) })),
+  }));
+
 const sendDetails = (at: { id: number; title: Title }) =>
-  invoke('remote_picker_details', { id: at.id, details: pickDetails({ ...at.title, year: displayYear(at.title.year) }, runtimeLabel(at.title.runtime), inLibrary(at.title.id)), failed: false });
+  invoke('remote_picker_details', { id: at.id, details: pickDetails({ ...at.title, year: displayYear(at.title.year), seasons: spoilerSafe(at.title) }, runtimeLabel(at.title.runtime), inLibrary(at.title.id)), failed: false });
 
 async function details(command: Extract<PickerCommand, { kind: 'details' }>): Promise<void> {
   const title = titleAt(command.from, command.shelf, command.row, command.index);
@@ -142,6 +163,79 @@ async function pick(command: Extract<PickerCommand, { kind: 'pick' }>, play: (ti
   if (shown?.title.id === title.id) await sendDetails(shown);
 }
 
+/** What each recent sources request was for, so the phone's progress lands on that movie or episode. */
+const watchedOnPhone = new Map<number, { title: Title; episode: EpisodeRef | undefined }>();
+const MAX_WATCHED = 8;
+
+/** How far the phone got watching sources request `sources`: recorded as Orbit's own player records it. */
+export function phoneProgress(sources: number, position: number, duration: number): void {
+  const watched = watchedOnPhone.get(sources);
+  if (watched) recordProgress(watched.title, watched.episode, position, duration);
+}
+
+/** Settings → Audio & Subtitles as file codes in order ("en,eng"), for the phone's first pick of tracks. */
+async function phoneLanguages(): Promise<{ audio: string; subtitles: string; forcedOnly: boolean }> {
+  const { LANGUAGE_SETTINGS, mpvLanguages, parseAudioLanguage, parseLanguages } = await import('../rooms/player/preferred-language');
+  const [audio, subtitles, forcedOnly] = await Promise.all([settings.get(LANGUAGE_SETTINGS.audio), settings.get(LANGUAGE_SETTINGS.subtitle), settings.get(LANGUAGE_SETTINGS.forcedOnly)]);
+  const chosen = parseAudioLanguage(audio);
+  return { audio: chosen ? mpvLanguages(chosen) : '', subtitles: mpvLanguages(parseLanguages(subtitles)), forcedOnly: forcedOnly === true };
+}
+
+/** A show's episode by its numbers, from the title's own list. */
+function episodeAt(title: Title, season: number, number: number): EpisodeRef | undefined {
+  const episode = title.seasons?.find((s) => s.number === season)?.episodes.find((e) => e.number === number);
+  return episode ? { season, episode } : undefined;
+}
+
+/**
+ * A movie's or episode's sources, to watch on the phone: the ones Play would
+ * pick from, best first, that this PC can stream (web addresses, and torrents
+ * when they're allowed; not a download). The addresses go to Rust only; the
+ * phone gets labels.
+ */
+async function sources(command: Extract<PickerCommand, { kind: 'sources' }>): Promise<void> {
+  let found: { label: string; meta: string; addon: string; url: string; headers: Record<string, string> | null; torrent: { upload: boolean; episode: unknown } | null }[] = [];
+  let resume = 0;
+  let languages: Awaited<ReturnType<typeof phoneLanguages>> | null = null;
+  let failed = false;
+  try {
+    const listed = titleAt(command.from, command.shelf, command.row, command.index);
+    if (!listed) throw new Error('That title is no longer listed');
+    // The details' fuller copy (a show's episodes), or the full title now.
+    const title = shown?.title.id === listed.id ? shown.title : ((await settleWithin(loadMeta(listed.type, listed.id), LOAD_WAIT_MS, null)) ?? listed);
+    // The rows were within the limit; checked again in case it changed since.
+    if ((await verdictFor(title)) === 'blocked') {
+      toast(t('parental.blocked.toast', { name: title.name }));
+      throw new Error('Blocked by the content limit');
+    }
+    // Loaded when first needed: the player and the title page come with them.
+    const [{ resolveSources }, { nextEpisode }, { torrentMode }, { episodeHint }] = await Promise.all([
+      import('../rooms/detail/streams'),
+      import('../rooms/detail/title-actions'),
+      import('../rooms/detail/ranking-prefs'),
+      import('../lib/torrent-files'),
+    ]);
+    const episode = command.season !== null && command.episode !== null ? episodeAt(title, command.season, command.episode) : title.type === 'series' ? nextEpisode(title) : undefined;
+    if (title.type === 'series' && !episode) throw new Error('No such episode');
+    watchedOnPhone.set(command.id, { title, episode });
+    while (watchedOnPhone.size > MAX_WATCHED) watchedOnPhone.delete(watchedOnPhone.keys().next().value!);
+    // As Orbit's own player: with Resume on "Start over" it starts from the beginning.
+    resume = startsOver() ? 0 : resumePosition(title, episode?.episode);
+    languages = await phoneLanguages().catch(() => null);
+    const playable = await resolveSources(title, episode, AbortSignal.timeout(SOURCES_WAIT_MS));
+    // A torrent only when Settings → Playback allows them (they're listed then): it plays through Orbit's torrent engine.
+    const torrent = { upload: torrentMode() === 'share', episode: episodeHint(title, episode) ?? null };
+    found = playable
+      .filter((source) => /^https?:\/\//i.test(source.url) || (source.url.startsWith('magnet:?') && torrentMode() !== 'off'))
+      .slice(0, MAX_PHONE_SOURCES)
+      .map((source) => ({ label: source.label, meta: source.meta, addon: source.addon, url: source.url, headers: source.headers ?? null, torrent: source.url.startsWith('magnet:?') ? torrent : null }));
+  } catch (err) {
+    console.warn('Phone remote: could not find sources to watch on the phone', err);
+    failed = true;
+  }
+  await invoke('remote_phone_sources', { id: command.id, sources: found, resume: resume > 0 ? resume : null, languages, failed });
+}
+
 /** Runs one of the picker's commands; `play` is Orbit's own Play (the same one search results use). */
 export function runPicker(command: PickerCommand, play: (title: Title) => void): Promise<void> {
   switch (command.kind) {
@@ -155,5 +249,9 @@ export function runPicker(command: PickerCommand, play: (title: Title) => void):
       return details(command);
     case 'pick':
       return pick(command, play);
+    case 'find':
+      return single('search', command.id, () => findTitles(command.query));
+    case 'sources':
+      return sources(command);
   }
 }

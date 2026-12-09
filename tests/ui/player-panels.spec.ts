@@ -3,6 +3,7 @@
  * mpv's track and chapter lists sent as it would.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { LARGEST } from './setups';
 
 const TRACKS = [
   { id: 1, kind: 'audio', title: null, lang: 'eng', codec: 'eac3', channels: 6, selected: true, secondary: false, external: false, default: true, forced: false },
@@ -109,3 +110,63 @@ test('Subtitles opens on the language showing, not scrolled down to the second s
   await expect(page.locator('[data-focus-id="lang-en"]')).toBeFocused();
   expect(await page.locator('.player-panel:not([hidden]) .player-panel-body').evaluate((el) => el.scrollTop)).toBe(0);
 });
+
+// Forty languages squeezed the list, and its search field gave up its height first: a sliver you could barely click.
+test('Subtitles: with many languages the search field keeps its full height', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openPlayer(page);
+  const langs = ['eng', 'fra', 'spa', 'ger', 'ita', 'por', 'dut', 'swe', 'nor', 'dan', 'fin', 'pol', 'cze', 'hun', 'rum', 'gre', 'tur', 'ara', 'heb', 'rus', 'ukr', 'chi', 'jpn', 'kor', 'tha', 'vie', 'ind', 'hin', 'bul', 'hrv'];
+  await send(page, { kind: 'tracks', tracks: langs.map((lang, i) => ({ id: i + 1, kind: 'sub', title: null, lang, codec: 'subrip', channels: null, selected: i === 0, secondary: false, external: false, default: i === 0, forced: false })) });
+  await page.locator('.player-button[aria-label="Settings"]').click();
+  await page.locator('[data-focus-id="hub-subtitles"]').click();
+  const search = page.locator('.player-panel:not([hidden]) .panel-search');
+  await expect(search).toBeVisible();
+  expect((await search.boundingBox())!.height).toBeGreaterThanOrEqual(32);
+});
+
+// A season too long for the panel (the largest type on a laptop screen): its foot fades where more episodes are,
+// as the scrolling rows do, instead of cutting the last row in half; scrolled to the end, only the top fades.
+test('largest 1366×768: the Episodes panel fades where more episodes are scrolled out of it', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openPlayer(page, `${LARGEST}&set.appearance=${encodeURIComponent(JSON.stringify({ effects: 'full' }))}`);
+  await page.locator('.player-button[aria-label="Episodes"]').click();
+  const body = page.locator('.player-panel:not([hidden]) .player-panel-body');
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight + 4), 'the season runs past the panel').toBe(true);
+  await expect(body).toHaveClass(/more-after/);
+  expect(await body.evaluate((el) => getComputedStyle(el).maskImage)).toContain('calc(100% - 40px)');
+  await body.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect(body).toHaveClass(/more-before/);
+  await expect(body).not.toHaveClass(/more-after/);
+});
+
+// Streaming and Cinema centre play/pause and the jumps on the picture. In a window under 1000px a panel or Next Up
+// came down over them; they step aside while one is open, and Space still plays and pauses.
+for (const preset of ['streaming', 'cinema']) {
+  test(`${preset}, narrow window: a panel or Next Up hides the centred transport; Space still pauses`, async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await openPlayer(page, `set.player.layout=${encodeURIComponent(JSON.stringify({ preset }))}`);
+    const pause = page.locator('.player-bar-start > .large');
+    const shown = () => pause.evaluate((el) => getComputedStyle(el).visibility === 'visible');
+    const bar = (await page.locator('.player-bottom').boundingBox())!;
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height - 10);
+    expect(await shown(), 'shown with nothing open').toBe(true);
+    await page.locator('.player [aria-label^="Settings"]').first().click();
+    await expect(page.locator('.player-panel')).toBeVisible();
+    expect(await shown(), 'under a panel').toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.player-panel')).toBeHidden();
+    expect(await shown(), 'back once it closes').toBe(true);
+    // Next Up, with play/pause focused before it came: Space pauses (the button can't take it, hidden).
+    await pause.focus();
+    await page.evaluate(() => window.orbitTest.status({ timePos: 3570 }));
+    await expect(page.locator('.next-up')).toBeVisible();
+    expect(await shown(), 'under Next Up').toBe(false);
+    const pauses = () => page.evaluate(() => window.orbitTest.calls.filter(([cmd]) => cmd === 'player_set_paused').length);
+    const before = await pauses();
+    await page.keyboard.press('Space');
+    await expect.poll(pauses, { message: 'Space toggles play' }).toBe(before + 1);
+    // Wide, nothing changes: the panel stays clear of them.
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    expect(await shown(), 'wide, beside Next Up').toBe(true);
+  });
+}

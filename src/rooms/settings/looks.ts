@@ -16,15 +16,11 @@ import { COLOR_KEYS, findPreset } from '../../theme/palette';
 import { row } from './playback';
 
 const HINTS: Record<LookId, MessageKey> = {
-  orbit: 'looks.orbit-hint',
+  arc: 'orbitlook.look-hint',
   crimson: 'looks.crimson-hint',
-  marquee: 'lookstyles.marquee-hint',
   premiere: 'lookstyles.premiere-hint',
   glass: 'lookstyles.glass-hint',
-  aurora: 'lookstyles.aurora-hint',
-  couch: 'lookstyles.couch-hint',
   afterglow: 'lookstyles.afterglow-hint',
-  arc: 'orbitlook.look-hint',
 };
 
 /** Settings whose change can make the Look on screen another one, or none. */
@@ -35,10 +31,21 @@ export function lookMiniature(look: LookPreset): HTMLElement {
   const colors = findPreset(look.theme)?.colors;
   const box = h(
     'span',
-    { class: 'look-mini', 'aria-hidden': 'true', 'data-nav': look.nav.position, 'data-nav-align': look.nav.align, 'data-hero': look.appearance.heroStyle, 'data-corners': look.appearance.corners },
+    {
+      class: 'look-mini',
+      'aria-hidden': 'true',
+      'data-nav': look.nav.position,
+      'data-nav-align': look.nav.align,
+      'data-nav-place': look.nav.place ?? 'bottom',
+      'data-hero': look.appearance.heroStyle,
+      'data-corners': look.appearance.corners,
+      'data-row': look.appearance.rowStyle,
+      'data-poster-size': look.appearance.posterSize,
+    },
     h('span', { class: 'look-mini-nav' }, h('span', {}), h('span', {}), h('span', {})),
-    h('span', { class: 'look-mini-hero' }, h('span', { class: 'look-mini-logo' })),
-    h('span', { class: 'look-mini-posters' }, h('span', {}), h('span', {}), h('span', {}), h('span', {})),
+    // The banner with its title and Play in the Look's accent, and a full row of its cards (their shape and size).
+    h('span', { class: 'look-mini-hero' }, h('span', { class: 'look-mini-logo' }), h('span', { class: 'look-mini-play' })),
+    h('span', { class: 'look-mini-posters' }, ...Array.from({ length: 10 }, () => h('span', {}))),
   );
   if (colors) for (const key of COLOR_KEYS) box.style.setProperty(`--mini-${key}`, colors[key]);
   return box;
@@ -89,7 +96,9 @@ export function looksSection(owner: LooksOwner, onChanged: () => void): HTMLElem
   }
 
   function card(look: LookPreset, pressed: boolean): HTMLElement {
-    const button = h('button', { class: 'theme-card look-card', 'aria-pressed': String(pressed) }, lookMiniature(look), h('span', { class: 'theme-card-name' }, look.name), h('span', { class: 'pl-card-hint' }, t(HINTS[look.id])));
+    // The hint shows its first three lines (settings.css); all of it on hover, and to a screen reader as part of the name.
+    const hint = t(HINTS[look.id]);
+    const button = h('button', { class: 'theme-card look-card', 'aria-pressed': String(pressed), title: hint }, lookMiniature(look), h('span', { class: 'theme-card-name' }, look.name), h('span', { class: 'pl-card-hint' }, hint));
     // A tick on the chosen card: its accent border alone looked like the focus ring, so in first-run setup
     // the focused card and the chosen one read as two picks. `aria-pressed` already says which it is.
     if (pressed) button.append(h('span', { class: 'look-card-check', 'aria-hidden': 'true' }, icon('check')));
@@ -115,11 +124,13 @@ export function looksSection(owner: LooksOwner, onChanged: () => void): HTMLElem
       h('p', { class: 'setting-hint looks-hint' }, t('looks.hint')),
       h('div', { class: 'theme-grid looks-grid', role: 'group', 'aria-label': t('looks.presets-label') }, ...LOOKS.map((look) => card(look, look === active))),
     ];
-    if (backup) {
-      const restore = h('button', { class: 'button' }, t('looks.restore'));
+    // First-run setup has no "previous setup" to go back to: its snapshot is of the defaults it opened on, and the
+    // row read as an offer to undo something the person never had (showcase 12-08). Settings still offers it.
+    if (backup && owner === 'settings') {
+      const restore = h('button', { class: 'button', 'aria-label': t('looks.restore') }, t('settings.advanced.restore'));
       restore.addEventListener('click', () => !busy && run(restoreLook().then((done) => done && toast(t('looks.restored')))));
-      // Named by the Look, not the button: the palette finds it by its class.
-      const restoreRow = row(active ? active.name : t('looks.custom'), t('lookstyles.restore-hint'), restore);
+      // Named by what it does: the Look's name here read as "apply this Look" (the palette finds the row by its class).
+      const restoreRow = row(t('looks.restore'), t('lookstyles.restore-hint'), restore);
       restoreRow.classList.add('looks-restore');
       parts.push(restoreRow);
     }

@@ -21,9 +21,12 @@
   pointer-events: auto;
 }
 
-/* They take the Watched check's (and the score chip's) corner while they show. */
-.card:is(:hover, :focus-visible) .frame:has(.card-quick-actions) :is(.watched-mark, .poster-scores) {
-  opacity: 0;
+/* They take the Watched check's (and a landscape card's score chip's) corner while they show: not when they're
+   off, nor on a screen with no hover, where they never show (below). A poster's scores along its bottom stay. */
+@media (hover: hover) {
+  :root:not([data-card-actions='off']) .card:is(:hover, :focus-visible) .frame:has(.card-quick-actions) :is(.watched-mark, .corner-stack > .poster-scores) {
+    opacity: 0;
+  }
 }
 
 :root[data-card-actions='off'] .card-quick-actions,

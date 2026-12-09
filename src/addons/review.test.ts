@@ -6,6 +6,12 @@ const manifest = (extra: Record<string, unknown> = {}) =>
   parseWith(ManifestSchema, { id: 'org.example', version: '1.2.3', name: 'Example', types: ['movie'], resources: ['stream'], ...extra });
 
 describe('reviewManifest', () => {
+  it("counts no catalogs \"more\" when every name is listed (a movie and a series catalog sharing one)", () => {
+    const catalogs = ['movie', 'series'].flatMap((type) => [{ type, id: `top-${type}`, name: 'Popular' }, { type, id: `new-${type}`, name: 'New' }]);
+    const r = reviewManifest(manifest({ catalogs, resources: ['catalog'] }), null);
+    expect(r.catalogs).toMatchObject({ count: 4, names: ['Popular', 'New'], more: 0 });
+  });
+
   it('lists what a stream addon provides', () => {
     const r = reviewManifest(manifest({ idPrefixes: ['tt', 'kitsu:', 'custom-'] }), { host: 'a.example', local: false });
     expect(r).toMatchObject({
@@ -15,7 +21,7 @@ describe('reviewManifest', () => {
       streams: true,
       meta: false,
       subtitles: false,
-      catalogs: { count: 0, names: [], types: [] },
+      catalogs: { count: 0, names: [], more: 0, types: [] },
       addonCatalogs: 0,
       types: ['movie'],
       ids: { known: ['IMDb', 'Kitsu'], other: ['custom-'] },

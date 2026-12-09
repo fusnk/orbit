@@ -8,8 +8,9 @@ const pending = new Map<string, (titles: unknown[]) => void>();
 vi.mock('../catalog/service', () => ({
   usableAddons: async () => [],
   loadCatalog: (_ref: unknown, extra: [string, string][]) => new Promise((resolve) => pending.set(extra[0]![1], resolve)),
+  popularityOf: async () => undefined,
 }));
-vi.mock('../catalog/search', () => ({ searchableCatalogs: () => ['one'], mergeResults: (lists: unknown[][]) => lists.flat(), rankResults: (titles: unknown[]) => titles }));
+vi.mock('../catalog/search', () => ({ searchableCatalogs: () => ['one'], mergeResults: (lists: unknown[][]) => lists.flat(), rankResults: (titles: unknown[]) => titles, withPopularity: async (titles: unknown[]) => titles }));
 vi.mock('../catalog/parental', () => ({ allowedTitles: async (titles: unknown[]) => titles, verdictFor: async () => 'allowed' }));
 const play = vi.fn();
 const openDetail = vi.fn();

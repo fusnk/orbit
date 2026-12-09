@@ -41,9 +41,9 @@ export const COLOR_LABELS: Record<ColorKey, string> = {
  * current page marked by its name and a line instead of a pill. Drawn from
  * the accent, so they follow it when it changes. 'glass': see-through
  * floating surfaces (the nav, drawers, menus, toasts) over a static field of
- * colour, lit at the edges (glass.css).
+ * colour, lit at the edges (glass.css). 'premiere': with the top bar, the Marquee bar (app/bar-looks.css).
  */
-export const THEME_STYLES = ['crimson', 'afterglow', 'glass'] as const;
+export const THEME_STYLES = ['crimson', 'afterglow', 'glass', 'premiere'] as const;
 export type ThemeStyle = (typeof THEME_STYLES)[number];
 
 /** A known style, or undefined (a newer Orbit's style is left out, not an error). */
@@ -98,13 +98,14 @@ export const PRESETS: readonly Preset[] = [
   // electric cyan, so it reads as its own theme beside Crimson's black and red.
   preset('amoled', t('settings.themes.name.amoled'), ['#000000', '#000000', '#0d0d0d', '#f1f5f8', '#a9b5be', '#86929b', '#ff5468', '#00d7ff']),
   preset('light', t('settings.themes.name.light'), ['#f5f2ee', '#ebe6e0', '#e3ddd6', '#1a1715', '#5c554f', '#665e57', '#c9373c', '#e04349']),
-  preset('midnight', t('settings.themes.name.midnight'), ['#0a0f1f', '#121a30', '#1a2440', '#eef2ff', '#a9b3cf', '#818baa', '#f05d6c', '#5b8cff']),
+  // The Premiere Look's: with the top bar it gets the Marquee bar (app/bar-looks.css).
+  { ...preset('midnight', t('settings.themes.name.midnight'), ['#0a0f1f', '#121a30', '#1a2440', '#eef2ff', '#a9b3cf', '#818baa', '#f05d6c', '#5b8cff']), style: 'premiere' },
   // Brown like embers, not ink: clearly warm panels, with a flame orange.
   preset('ember', t('settings.themes.name.ember'), ['#1a100b', '#27180f', '#342117', '#f8ece3', '#d0b6a5', '#ad9282', '#ff5d5d', '#ff6a2b']),
   preset('sky', t('settings.themes.name.sky'), ['#f4f7fb', '#e8eef6', '#dde5f0', '#14202e', '#4d5b6c', '#596575', '#c62f3a', '#2f6fde']),
   preset('nord', t('settings.themes.name.nord'), ['#2e3440', '#3b4252', '#434c5e', '#eceff4', '#d8dee9', '#b5beca', '#d5757d', '#88c0d0']),
   preset('stremio', t('settings.themes.name.stremio'), ['#0c0b11', '#1f1b3f', '#2a2358', '#e6e6e7', '#9d9da0', '#8f8e92', '#dc2626', '#7b5bf5']),
-  // Wine-red velvet and gold, like an old picture palace (Marquee's).
+  // Wine-red velvet and gold, like an old picture palace.
   preset('royal', t('settings.themes.name.royal'), ['#150a0e', '#221218', '#2e1820', '#f7ede6', '#cdb6b0', '#ab9690', '#ff6b6b', '#e8b54a']),
   preset('dracula', t('settings.themes.name.dracula'), ['#282a36', '#343746', '#44475a', '#f8f8f2', '#d6d6d0', '#9bade2', '#ff5555', '#bd93f9']),
   preset('forest', t('settings.themes.name.forest'), ['#0a150b', '#121e12', '#192919', '#e7f2e6', '#b9cab8', '#859484', '#e85854', '#7bd77f']),
@@ -122,10 +123,11 @@ export const PRESETS: readonly Preset[] = [
     style: 'afterglow',
     description: t('settings.themes.afterglow-description'),
   },
-  // Deep blue-black so the frosted surfaces read as glass rather than grey; muted and faint are lighter
-  // than other themes' because they're read through glass over any artwork (glass.test.ts).
+  // Citrus over a plum ink: tangerine accent, with lime, lemon and grapefruit in the light behind the glass
+  // (glass.css). Muted and faint are lighter than other themes' because they're read through glass over any
+  // artwork and over that light (glass.test.ts).
   {
-    ...preset('glass', t('settings.themes.name.glass'), ['#0b1019', '#151c2a', '#1e2738', '#eef2f8', '#d3dae6', '#b9c3d2', '#ff6b78', '#7cc4ff']),
+    ...preset('glass', t('settings.themes.name.glass'), ['#100c13', '#1c1621', '#261f2c', '#fcf8f2', '#e6dfd6', '#cec5ba', '#ff6577', '#ffa443']),
     style: 'glass',
     description: t('settings.themes.glass-description'),
   },

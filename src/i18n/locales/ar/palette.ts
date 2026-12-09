@@ -4,6 +4,7 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.label': 'لوحة الأوامر',
   'palette.placeholder': 'ابحث في العناوين والإعدادات والإضافات والإجراءات',
   // Group headings
+  'palette.group.context': 'هذا العنوان',
   'palette.group.recent': 'الأخيرة',
   'palette.group.suggested': 'مقترحات',
   'palette.group.yours': 'محتواك',
@@ -41,9 +42,14 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.action.install-addon': 'تثبيت إضافة…',
   'palette.action.addon-updates': 'التحقق من تحديثات الإضافات',
   // The key hints along the bottom
+  'palette.context.library-add': 'احفظه لمشاهدته لاحقًا',
+  'palette.context.library-remove': 'أزله من قائمتك',
+  'palette.context.download': 'احتفظ بنسخة للمشاهدة دون اتصال',
+  'palette.context.more': 'اختر مصدرًا، أضف إلى قائمة، والمزيد',
   'palette.hint.move': 'تنقّل',
   'palette.hint.open': 'فتح',
   'palette.hint.groups': 'المجموعة التالية',
+  'palette.hint.filter': 'تصفية',
   'palette.hint.close': 'إغلاق',
   // Other words people may type for each Settings category
   'palette.keywords.general': 'اللغة البدء فتح إغلاق النافذة شريط المهام الحجم التكبير الحركة التأثيرات سهولة الوصول التنبيهات الإشعارات نسخ احتياطي استعادة تشخيص السجلات استيراد trakt letterboxd',

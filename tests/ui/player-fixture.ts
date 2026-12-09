@@ -21,11 +21,29 @@ const answers: Record<string, unknown> = {
   profile_list: [{ id: 'main', name: 'Me', color: '#e5484d', avatar: null, addonsFrom: null, hasPin: false, contentLimit: { level: 'off', allowUnrated: true, allowLiveTv: true } }],
 };
 
+/**
+ * `?echo=30`: player_set_volume answers after this many ms, one call at a time (mpv takes its audio lock for
+ * each), then reports the new volume in a status event, as mpv does. Without it the volume isn't echoed.
+ */
+const echo = Number(new URLSearchParams(location.search).get('echo') ?? Number.NaN);
+let audioLock: Promise<unknown> = Promise.resolve();
+let volumeCalls = 0;
+/** Every command the player sent, in order, for tests that check what reached mpv. */
+const commands: { cmd: string; args: unknown }[] = [];
+
 /** The player numbers each file it opens (`load`); events for another number are ignored. */
 let load = 0;
 
 mockWindows('main');
 mockIPC((cmd, args) => {
+  commands.push({ cmd, args });
+  if (cmd === 'player_set_volume' && Number.isFinite(echo)) {
+    volumeCalls += 1;
+    const { volume } = args as { volume: number };
+    const done = audioLock.then(() => new Promise((settle) => setTimeout(settle, echo))).then(() => status({ volume }));
+    audioLock = done;
+    return done.then(() => null);
+  }
   if (cmd === 'player_open') load = (args as { load: number }).load;
   if (cmd === 'settings_get') return settingValues[(args as { key: string }).key] ?? null;
   return answers[cmd] ?? null;
@@ -57,5 +75,7 @@ const helpers: PlayerTest = {
     await send({ kind: 'ready' });
   },
   status,
+  volumeCalls: () => volumeCalls,
+  commands: () => commands,
 };
 window.orbitTest = helpers as Window['orbitTest'];

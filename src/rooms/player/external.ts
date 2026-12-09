@@ -17,7 +17,11 @@ export const EXTERNAL_KEY = 'player.external';
 /** true: Play hands the best web source to the external player. */
 export const EXTERNAL_ALWAYS_KEY = 'player.external-always';
 
-export const EXTERNAL_KINDS = ['none', 'vlc', 'mpv', 'mpc-hc', 'mpc-be', 'potplayer', 'custom'] as const;
+export const EXTERNAL_KINDS = ['none', 'vlc', 'mpv', 'iina', 'mpc-hc', 'mpc-be', 'potplayer', 'custom'] as const;
+/** Players that exist on Windows only, and IINA on a Mac only: Settings offers each where it can be found. */
+const WINDOWS_ONLY: readonly ExternalKind[] = ['mpc-hc', 'mpc-be', 'potplayer'];
+/** The players Settings lists on this computer. */
+export const externalKindsFor = (mac: boolean): ExternalKind[] => EXTERNAL_KINDS.filter((kind) => (mac ? !WINDOWS_ONLY.includes(kind) : kind !== 'iina'));
 export type ExternalKind = (typeof EXTERNAL_KINDS)[number];
 export interface ExternalChoice {
   kind: ExternalKind;

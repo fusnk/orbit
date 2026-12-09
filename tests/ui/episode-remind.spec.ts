@@ -15,3 +15,13 @@ test('a reminder set from one upcoming episode lights the other episodes’ bell
   await expect(bells.first()).toHaveClass(/\bon\b/);
   await expect(bells.nth(1)).toHaveClass(/\bon\b/);
 });
+
+// A streaming service can put an episode up before the air date the catalog lists (Paramount+ on Friday, the TV
+// broadcast on Sunday): one still to come opens its sources like any other.
+test('an upcoming episode can still be played', async ({ page }) => {
+  await page.goto(`/tests/ui/app.html?title=${encodeURIComponent('Blackwater County')}&set.playback.play="choose"`);
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready), 'the page settles').toBe(true);
+  await page.locator('.episodes .episode-row.unaired').first().click();
+  await expect(page.locator('.picker')).toBeVisible();
+});

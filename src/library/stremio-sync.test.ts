@@ -12,7 +12,9 @@ const mocked = vi.mocked(invoke);
 const ep = (number: number): Episode => ({ id: `tt9:1:${number}`, number, title: `Episode ${number}` });
 const show: Title = { id: 'tt9', type: 'series', name: 'Show', genres: [], origins: [], seasons: [{ number: 1, episodes: [ep(1), ep(2), ep(3), ep(4)] }] };
 const movie: Title = { id: 'tt1', type: 'movie', name: 'Film', genres: [], origins: [] };
-const AT = Date.parse('2026-10-01T12:00:00Z');
+// An hour ago, so Continue Watching's 30-day window never ages the tests out.
+const AT = Date.now() - 60 * 60 * 1000;
+const AT_ISO = new Date(AT).toISOString();
 
 const item = (over: Partial<Omit<StremioItem, 'state'>> & { state?: Partial<StremioItem['state']> }): StremioItem => ({
   _id: 'tt1',
@@ -20,7 +22,7 @@ const item = (over: Partial<Omit<StremioItem, 'state'>> & { state?: Partial<Stre
   name: 'Film',
   poster: null,
   ...over,
-  state: { lastWatched: '2026-10-01T12:00:00Z', timeOffset: 0, duration: 0, video_id: null, timesWatched: 0, watched: null, ...over.state },
+  state: { lastWatched: AT_ISO, timeOffset: 0, duration: 0, video_id: null, timesWatched: 0, watched: null, ...over.state },
 });
 
 beforeEach(async () => {
@@ -32,7 +34,8 @@ beforeEach(async () => {
 describe('bringing in Stremio progress', () => {
   it('a movie part way through lands in Continue Watching, at Stremio’s time', async () => {
     importWatch(...movieImport(item({ state: { timeOffset: 1_800_000, duration: 6_000_000 } })), AT);
-    expect(continueWatching()).toEqual([expect.objectContaining({ title: expect.objectContaining({ id: 'tt1' }), left: '70m left' })]);
+    // As of Stremio's time: by today's date it would be past Continue Watching's 30 days.
+    expect(continueWatching(AT)).toEqual([expect.objectContaining({ title: expect.objectContaining({ id: 'tt1' }), left: '70m left' })]);
     await vi.waitFor(() => expect(mocked).toHaveBeenCalledWith('watch_put_title', expect.objectContaining({ at: AT })));
   });
 
@@ -47,7 +50,7 @@ describe('bringing in Stremio progress', () => {
     importWatch(...seriesImport(item({ _id: 'tt9', type: 'series', state: { video_id: 'tt9:1:3', timeOffset: 1 } }), show, new Set([one.id, 'tt9:1:2'])), AT);
     expect(episodeState(show, 1, one).kind).toBe('watched');
     expect(episodeState(show, 1, ep(3)).kind).toBe('up-next');
-    expect(continueWatching()[0]).toEqual(expect.objectContaining({ badge: 'Next episode' }));
+    expect(continueWatching(AT)[0]).toEqual(expect.objectContaining({ badge: 'Next episode' }));
   });
 
   it('taking a series out of Continue Watching in Stremio does the same here', () => {
@@ -138,15 +141,23 @@ describe('watching again', () => {
     expect([...(await decodeWatched(patch!.watchedField as string, videoOrder(show)))]).toEqual(['tt9:1:1', 'tt9:1:2', 'tt9:1:3', 'tt9:1:4']);
   });
 
+  // A second apart, as in real use (in one millisecond no row is the newest). Under 90% the stop resumes where it
+  // is, as a first watch does (the rewatch fix): the test still expected the old 80% line and passed only by chance.
   it('a rewatch stopped past 80% in Stremio keeps the show in Continue Watching, at the episode it names', () => {
+    let at = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
     setEpisodesWatched(show, all, true);
+    at += 1000;
     recordProgress(show, { season: 1, episode: ep(1) }, 1550, 1600);
     expect(continueWatching()).toEqual([expect.objectContaining({ sub: 'S1 · E2 · Episode 2' })]);
-    // Stopped at 85% of E2 (as watch.ts keeps the show listed when played here): the pull mustn't hide it.
+    // Stopped at 85% of E2: the pull mustn't hide it.
+    at += 1000;
     const watched = new Set(all.map((ref) => ref.episode.id));
-    importWatch(...seriesImport(item({ _id: 'tt9', type: 'series', state: { video_id: 'tt9:1:2', timeOffset: 1_360_000, duration: 1_600_000 } }), show, watched), Date.now() + 5000);
-    expect(continueWatching()).toEqual([expect.objectContaining({ sub: 'S1 · E2 · Episode 2' })]);
+    importWatch(...seriesImport(item({ _id: 'tt9', type: 'series', state: { video_id: 'tt9:1:2', timeOffset: 1_360_000, duration: 1_600_000 } }), show, watched), at + 5000);
+    at += 6000;
+    expect(continueWatching()).toEqual([expect.objectContaining({ sub: 'S1 · E2', progress: 0.85 })]);
     expect(isWatched(show)).toBe(true);
+    clock.mockRestore();
   });
 
   it('a rewatch brought in from Stremio keeps the episode watched and the show finished', () => {
@@ -212,6 +223,21 @@ describe('history cleared in Orbit', () => {
     pulled(new Date(Date.now() + 60_000).toISOString());
     expect(await syncNow()).toBe(1);
     expect(historyRows()).toHaveLength(1);
+  });
+});
+
+describe('taken out of the Stremio library', () => {
+  it('a title removed in Stremio, with its marks left behind, isn’t brought in (nor followed)', async () => {
+    mocked.mockImplementation(async (cmd) => (cmd === 'stremio_library_pull' ? [{ ...item({ state: { timesWatched: 1, timeOffset: 0 } }), removed: true, temp: false }] : undefined));
+    expect(await syncNow()).toBe(0);
+    expect(mocked).not.toHaveBeenCalledWith('watch_put_title', expect.anything());
+  });
+
+  it('one removed in Stremio but already here still syncs', async () => {
+    recordProgress(movie, undefined, 1800, 6000);
+    // Later than the minute ahead an earlier test brought in for this film (kept as its time here), by more than the second of slack.
+    mocked.mockImplementation(async (cmd) => (cmd === 'stremio_library_pull' ? [{ ...item({ state: { lastWatched: new Date(Date.now() + 120_000).toISOString(), timeOffset: 0 } }), removed: true, temp: false }] : undefined));
+    expect(await syncNow()).toBe(1);
   });
 });
 

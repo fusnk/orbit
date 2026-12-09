@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Orbit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "io.github.fusnk.orbit",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -11,6 +11,7 @@
   },
   "app": {
     "withGlobalTauri": false,
+    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "main",
@@ -74,6 +75,11 @@
     "active": true,
     "targets": "all",
     "publisher": "fusnk",
+    "copyright": "Copyright © 2026 fusnk. Licensed under the GPL-3.0-or-later.",
+    "category": "Video",
+    "shortDescription": "Orbit",
+    "longDescription": "A desktop client for Stremio addons, Jellyfin, Plex and Live TV, with Looks you can make your own.",
+    "homepage": "https://github.com/fusnk/orbit",
     "resources": {
       "../public/fonts/*": "fonts/",
       "../LICENSE": "licenses/LICENSE.txt",

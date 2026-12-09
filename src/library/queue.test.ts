@@ -116,6 +116,20 @@ describe('changing', () => {
     await q.dequeue(id('A'));
     expect(names()).toEqual(['A', 'B', 'C']);
   });
+
+  // A failed save said "Added to your queue" over its own "Couldn't save" (callers took it for done).
+  it('reports a change that fails to save as failed, not done', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failSaves = true;
+    expect(await q.enqueue(movie('D', 'D'), null, 'end')).toBe('failed');
+    expect(await q.enqueue(movie('C', 'C'), null, 'next')).toBe('failed');
+    expect(await q.dequeue(id('A'))).toBe('failed');
+    expect(await q.dequeueTitle('B')).toBe('failed');
+    expect(names()).toEqual(['A', 'B', 'C']);
+    failSaves = false;
+    expect(await q.enqueue(movie('D', 'D'), null, 'end')).toBe('added');
+    expect(await q.dequeue(id('A'))).toBeUndefined();
+  });
 });
 
 describe('playing', () => {

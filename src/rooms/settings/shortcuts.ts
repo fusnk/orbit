@@ -4,6 +4,7 @@
  * keys swallowed, and Escape (or a click elsewhere) stops listening. A key
  * another action has asks first: take it from that action, or swap keys.
  */
+import { icon } from '../../components/icons';
 import { toast } from '../../components/toast';
 import { t, type MessageKey } from '../../i18n';
 import { h } from '../../lib/dom';
@@ -47,6 +48,7 @@ export const ACTION_LABELS: Record<ActionId, MessageKey> = {
   'player.pip': 'settings.shortcuts.pip',
   'player.tracks': 'settings.shortcuts.tracks',
   'player.transcript': 'player.transcript.title',
+  'player.about': 'playerlook.about.title',
   'player.subtitles': 'settings.shortcuts.subtitles',
   'player.next-subtitle': 'playertools.subs.try-another',
   'player.replay': 'settings.shortcuts.replay',
@@ -58,6 +60,7 @@ export const ACTION_LABELS: Record<ActionId, MessageKey> = {
   'player.chapter-next': 'settings.shortcuts.chapter-next',
   'player.fit': 'settings.shortcuts.fit',
   'player.screenshot': 'settings.shortcuts.screenshot',
+  'player.moment': 'watching.moments.save',
   'player.next': 'settings.shortcuts.next-episode',
   'player.previous': 'settings.shortcuts.previous-episode',
   'player.channels': 'settings.shortcuts.channels',
@@ -178,11 +181,12 @@ export function shortcutsPanel(): HTMLElement {
 
   function cancelPending(redraw = true): void {
     if (!pending) return;
-    const id = pending.id;
+    // Focus goes back to the button the key was chosen with (Change or +).
+    const { id, mode } = pending;
     pending = null;
     if (redraw) {
       status.textContent = '';
-      draw(`replace-${id}`);
+      draw(`${mode}-${id}`);
     }
   }
 
@@ -209,17 +213,20 @@ export function shortcutsPanel(): HTMLElement {
       const b = h(
         'button',
         {
-          class: 'button',
+          class: mode === 'replace' ? 'button' : 'button icon-only shortcut-icon',
           'data-focus-id': `${mode}-${id}`,
           'aria-pressed': String(listening?.id === id && listening.mode === mode),
           'aria-label': t(mode === 'replace' ? 'settings.shortcuts.change-label' : 'settings.shortcuts.add-label', { action: name }),
+          ...(mode === 'add' ? { title: t('settings.shortcuts.add') } : {}),
         },
-        t(mode === 'replace' ? 'settings.shortcuts.change' : 'settings.shortcuts.add'),
+        // Change keeps its word; Add is a + beside it, so 35 rows don't each repeat two words.
+        mode === 'replace' ? t('settings.shortcuts.change') : icon('plus'),
       );
       b.addEventListener('click', () => listen(id, mode));
       return b;
     };
-    const reset = h('button', { class: 'button', 'data-focus-id': `reset-${id}`, 'aria-label': t('settings.shortcuts.reset-label', { action: name }), disabled: isDefault(keymap(), id) }, t('settings.shortcuts.reset'));
+    // An undo arrow that shows only on an action whose keys were changed (its place kept, so the rows line up).
+    const reset = h('button', { class: 'button icon-only shortcut-icon shortcut-reset', 'data-focus-id': `reset-${id}`, 'aria-label': t('settings.shortcuts.reset-label', { action: name }), title: t('settings.shortcuts.reset'), disabled: isDefault(keymap(), id) }, icon('undo'));
     reset.addEventListener('click', () => {
       const { map, took } = resetAction(keymap(), id);
       const notes = took.map(({ key, from }) => t('settings.shortcuts.took', { key: keyLabel(key), action: label(from) }));

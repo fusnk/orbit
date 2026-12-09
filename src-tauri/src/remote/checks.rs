@@ -79,6 +79,12 @@ pub fn cleared_cookie_header() -> String {
     format!("{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
 }
 
+/// Tailscale's range (carrier-grade NAT, 100.64.0.0/10), where each device of a tailnet gets its address.
+pub fn is_tailnet(ip: Ipv4Addr) -> bool {
+    let [a, b, ..] = ip.octets();
+    a == 100 && (b & 0xc0) == 64
+}
+
 /// Whether a connection may be served: from this PC's network only. A public
 /// address would mean the port was forwarded from the internet.
 pub fn peer_allowed(ip: IpAddr) -> bool {
@@ -209,6 +215,14 @@ mod tests {
         assert!(peer_allowed("10.0.0.2".parse().unwrap()));
         assert!(!peer_allowed("81.2.69.160".parse().unwrap()));
         assert!(!peer_allowed("2001:db8::1".parse().unwrap()));
+        // A phone on the same tailnet (Tailscale), reaching the remote's Tailscale address.
+        assert!(peer_allowed("100.101.102.103".parse().unwrap()));
+    }
+
+    #[test]
+    fn tailscale_addresses_are_its_range_only() {
+        assert!(is_tailnet(v4("100.64.0.1")) && is_tailnet(v4("100.127.255.254")));
+        assert!(!is_tailnet(v4("100.63.255.255")) && !is_tailnet(v4("100.128.0.1")) && !is_tailnet(v4("192.168.1.2")));
     }
 
     #[test]

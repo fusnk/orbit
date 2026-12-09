@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Remote ponsel',
   'remote.settings.enabled': 'Remote ponsel',
-  'remote.settings.enabled-hint': 'Kendalikan Orbit dari browser ponsel Anda di Wi-Fi yang sama: putar, jeda, lompat, volume, subtitle, pencarian, dan tombol panah untuk bernavigasi. Tetap aktif sampai Anda menonaktifkannya atau menutup Orbit.',
+  'remote.settings.enabled-hint': 'Kendalikan Orbit dari browser ponsel di Wi-Fi yang sama, atau tonton langsung di ponsel: putar, jeda, geser, volume, subtitle, pencarian, dan panah untuk bernavigasi. Tetap aktif, bahkan saat Orbit dimulai ulang, sampai kamu mematikannya.',
   'remote.settings.scan': 'Pindai dengan kamera ponsel Anda untuk memasangkannya.',
   'remote.settings.or-type': 'Atau buka {address} di ponsel Anda dan masukkan kode ini:',
   'remote.settings.code': 'Kode pemasangan',

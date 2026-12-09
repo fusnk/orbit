@@ -37,6 +37,9 @@ export function fileName(path: string): string {
 /** Release tags that end a title in a file name. */
 const TAGS = /^(2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr|hdr10|dv|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|web|hdtv|dvdrip|remux|x264|x265|h264|h265|hevc|avc|aac|ac3|dts|proper|repack|extended|unrated)$/i;
 
+/** Release tags that are also English words, so may be part of a title. */
+const WORD_TAGS = /^(web|proper|extended|unrated)$/i;
+
 /**
  * A title from a file name (without its extension): dots and underscores to
  * spaces, release tags and bracketed notes dropped, a year split off.
@@ -50,7 +53,9 @@ export function titleFromFileName(stem: string): { name: string; year?: string }
     .filter(Boolean);
   const bare = (word: string) => word.replace(/^\(|\)$/g, '');
   // The name ends at the first release tag, or just after an episode code (it's what tells a show's files apart).
-  let end = words.findIndex((word, i) => i > 0 && TAGS.test(word));
+  // A tag that is also an English word ("Charlotte's Web 1973") only counts when no year or episode code follows it.
+  const marker = (word: string) => /^(19|20)\d{2}$/.test(bare(word)) || /^s\d{1,2}e\d{1,3}$/i.test(word);
+  let end = words.findIndex((word, i) => i > 0 && TAGS.test(word) && !(WORD_TAGS.test(word) && words.slice(i + 1).some(marker)));
   if (end < 0) end = words.length;
   const episode = words.findIndex((word) => /^s\d{1,2}e\d{1,3}$/i.test(word));
   if (episode >= 0 && episode < end) end = episode + 1;

@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': "手机遥控器",
   'remote.settings.enabled': "手机遥控器",
-  'remote.settings.enabled-hint': "在同一 Wi-Fi 下用手机浏览器控制 Orbit：播放、暂停、跳转、音量、字幕、搜索，以及用方向键四处移动。在你关闭它或退出 Orbit 之前会一直开启。",
+  'remote.settings.enabled-hint': '在同一 Wi-Fi 下用手机浏览器控制 Orbit，或直接在手机上观看：播放、暂停、快进快退、音量、字幕、搜索，以及用于移动的方向键。即使 Orbit 重启也会保持开启，直到你关闭它。',
   'remote.settings.scan': "用手机相机扫描即可配对。",
   'remote.settings.or-type': "或在手机上打开 {address} 并输入此代码：",
   'remote.settings.code': "配对码",

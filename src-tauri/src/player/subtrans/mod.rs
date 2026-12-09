@@ -50,6 +50,11 @@ fn key_entry(provider: Provider, profile: &str) -> String {
     format!("{KEY_PREFIX}{}.{profile}", provider.key())
 }
 
+/// Each cloud service's name and the keychain entry `profile`'s key for it would be (a backup's "sign in again" list, see backup.rs).
+pub(crate) fn key_entries(profile: &str) -> Vec<(&'static str, String)> {
+    [Provider::OpenAi, Provider::Gemini, Provider::Claude].into_iter().filter(|p| p.needs_key()).map(|p| (p.key(), key_entry(p, profile))).collect()
+}
+
 /// The service settings the page sends: which service, which model, and (local only) the server's address.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

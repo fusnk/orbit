@@ -35,7 +35,7 @@ export interface UpdateStatus {
   busy: boolean;
   ready: string | null;
 }
-export type CheckOutcome = { state: 'off' | 'up-to-date' | 'busy' } | { state: 'downloading' | 'ready'; version: string };
+export type CheckOutcome = { state: 'off' | 'up-to-date' | 'busy' | 'no-build' } | { state: 'downloading' | 'ready'; version: string };
 
 export const updateStatus = () => invoke<UpdateStatus>('update_status');
 export const checkForUpdates = () => invoke<CheckOutcome>('update_check');

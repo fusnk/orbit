@@ -157,6 +157,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': '공개 시기',
   'explore.filters.any-time': '전체 기간',
   'explore.filters.decade': '{decade}년대',
+  'explore.filters.years-range': '{from}~{to}년',
+  'explore.filters.years-since': '{year}년 이후',
+  'explore.filters.years-until': '{year}년까지',
   'explore.filters.year': '연도',
   'explore.filters.any-year': '전체 연도',
   'explore.filters.certification': '연령 등급',
@@ -172,4 +175,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': '필터 지우기',
   'explore.filters.empty': '이 필터에 맞는 작품이 없어요',
   'explore.filters.empty-detail': '필터 조건을 완화하거나 일부를 지워 보세요.',
+  'explore.for-you.title': '분명 마음에 드실 거예요',
+  'explore.platforms.title': '플랫폼별로 둘러보기',
+  'explore.themes.label': '테마별 행, {n}부',
+  'explore.talked-about.title': '모두가 이야기하는 작품',
 };

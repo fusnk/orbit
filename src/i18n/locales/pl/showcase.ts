@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 /** Polish strings for the Showcase title page layout. */
 export const showcase: Catalog<typeof source> = {
   'showcase.setting.label': 'Strona tytułu',
-  'showcase.setting.hint': 'Klasyczny zostawia grafikę na karcie. Wizytówka rozciąga ją na całe okno, a szczegóły pokazuje w sekcjach poniżej.',
+  'showcase.setting.hint': 'Klasyczny zostawia grafikę na karcie. Wizytówka rozciąga ją na całe okno, a szczegóły pokazuje w sekcjach poniżej. Panel umieszcza ją na arkuszu nad rozmytą grafiką, z odcinkami na liście.',
   'showcase.setting.classic': 'Klasyczny',
   'showcase.setting.showcase': 'Wizytówka',
+  'showcase.setting.panel': 'Panel',
+  'panel.more': 'więcej',
   'showcase.start-episode': 'Zacznij S{season} · O{episode}',
   'showcase.ends-at': 'Koniec o {time}',
   'showcase.ends-at-hint': 'O której się skończy, jeśli zaczniesz teraz',

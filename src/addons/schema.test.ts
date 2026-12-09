@@ -152,6 +152,14 @@ describe('MetaResponseSchema', () => {
     expect(meta?.description).toBe('"Hi" &#0;');
   });
 
+  it('cuts long text between characters, never inside an emoji (half of one makes Rust refuse the title)', () => {
+    const { meta } = parseWith(MetaResponseSchema, { meta: { id: 'tt1', type: 'movie', name: `${'x'.repeat(299)}🎬`, description: `${'x'.repeat(3999)}🎬 and more` } });
+    expect(meta?.name).toBe('x'.repeat(299));
+    expect(meta?.description).toBe('x'.repeat(3999));
+    const m = parseWith(ManifestSchema, { ...base, catalogs: [{ type: 'movie', id: 'top', name: 'Top', extra: [{ name: `${'x'.repeat(63)}🎬` }] }] });
+    expect(m.catalogs[0]?.extra[0]?.name).toBe('x'.repeat(63));
+  });
+
   it('normalizes a Cinemeta-style series meta', () => {
     const { meta } = parseWith(MetaResponseSchema, {
       meta: {

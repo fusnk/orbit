@@ -33,6 +33,18 @@ const VOLUME = 0.6;
 const MAX_DRIFT = 0.3;
 /** About the fade back to the artwork, after which a stopped trailer lets go of its video. */
 const FADE_MS = 1000;
+/**
+ * Trailers open on rating cards ("The following preview has been approved…"),
+ * studio logos and black, and close on "Only on Netflix" or a release date:
+ * big words that land behind the title and its buttons. A trailer this long
+ * (seconds) starts past its opening (a tenth of it, 8 to 15 s) and fades back
+ * to the artwork for its last TAIL_S seconds. Shorter ones play whole.
+ */
+const SKIP_FROM = 40;
+const TAIL_S = 12;
+const leadIn = (duration: number): number => (duration >= SKIP_FROM ? Math.min(15, Math.max(8, duration * 0.1)) : 0);
+/** How far it plays (seconds) before it shows: the first frames out of the decoder are often black. */
+const REVEAL_AFTER = 0.4;
 /** Sent to each trailer on the page when the window is hidden or shown, or a view is shown. */
 const CHECK = 'orbit:trailer-check';
 
@@ -86,6 +98,8 @@ export function createHeroTrailer({ setting, className, delayMs, sound: soundCho
   let found: Preview | null = null;
   /** Where it was when the page was left, to carry on from there. */
   let resumeAt = 0;
+  /** Where it was when it started playing, to show it only once it has moved on (REVEAL_AFTER). */
+  let playedFrom: number | null = null;
 
   const visible = () => isShown(video) && !document.hidden;
 
@@ -130,6 +144,7 @@ export function createHeroTrailer({ setting, className, delayMs, sound: soundCho
   /** It ended or failed: back to the artwork. */
   function finish(): void {
     phase = 'done';
+    playedFrom = null;
     video.classList.remove('playing');
     audio.pause();
     showButton(false);
@@ -190,6 +205,11 @@ export function createHeroTrailer({ setting, className, delayMs, sound: soundCho
   function detach(): void {
     if (!video.getAttribute('src')) return;
     resumeAt = video.currentTime;
+    // Back to the artwork until the resumed video has really moved on (`reveal`): left showing, the empty
+    // video sat black over the banner for seconds on coming back from the player.
+    video.classList.remove('playing');
+    playedFrom = null;
+    showButton(false);
     video.removeAttribute('src');
     video.load();
     audio.removeAttribute('src');
@@ -204,6 +224,7 @@ export function createHeroTrailer({ setting, className, delayMs, sound: soundCho
     asked = null;
     const had = phase === 'ready';
     phase = 'idle';
+    playedFrom = null;
     video.classList.remove('playing');
     video.pause();
     audio.pause();
@@ -226,11 +247,26 @@ export function createHeroTrailer({ setting, className, delayMs, sound: soundCho
     else if (phase === 'idle' && asked) begin();
   }
 
+  // It starts past the trailer's opening cards (leadIn), and a resumed one where it was if that's further on.
+  video.addEventListener('loadedmetadata', () => {
+    if (!loop && phase === 'ready' && video.currentTime < leadIn(video.duration)) video.currentTime = leadIn(video.duration);
+  });
   video.addEventListener('playing', () => {
-    video.classList.add('playing');
-    showButton(true);
+    playedFrom = video.currentTime;
     syncSound();
   });
+  // A seek counts from where it lands: until then the frame on show is the old one (the opening card).
+  video.addEventListener('seeked', () => {
+    if (!video.classList.contains('playing')) playedFrom = video.currentTime;
+  });
+  /** Shows it once it has really moved on, so a black first frame never replaces the artwork. */
+  function reveal(): void {
+    if (video.classList.contains('playing') || playedFrom === null || video.currentTime - playedFrom < REVEAL_AFTER) return;
+    // Not before it's past the opening cards (a seek still on its way).
+    if (!loop && video.currentTime < leadIn(video.duration)) return;
+    video.classList.add('playing');
+    showButton(true);
+  }
   video.addEventListener('pause', () => {
     audio.pause();
     // Paused because the page was left (a redraw puts it straight back, so it isn't paused then).
@@ -239,6 +275,14 @@ export function createHeroTrailer({ setting, className, delayMs, sound: soundCho
   video.addEventListener('waiting', () => audio.pause());
   video.addEventListener('timeupdate', () => {
     if (separateSound && !muted) syncSound();
+    if (phase !== 'ready') return;
+    // Back to the artwork before the closing cards.
+    if (!loop && video.duration >= SKIP_FROM && video.duration - video.currentTime <= TAIL_S) {
+      finish();
+      video.pause();
+      return;
+    }
+    reveal();
   });
   video.addEventListener('ended', () => {
     if (phase === 'ready') finish();

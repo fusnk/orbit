@@ -5,6 +5,7 @@
  * that follows the time of year. Kept free of the page so it can be tested.
  */
 import type { MessageKey } from '../i18n';
+import { pastThanksgiving } from '../lib/fun';
 
 export type WhatsNewId = 'in-cinemas' | 'new-to-stream' | 'airing-week' | 'upcoming';
 export const WHATS_NEW: readonly WhatsNewId[] = ['in-cinemas', 'new-to-stream', 'airing-week', 'upcoming'];
@@ -51,15 +52,16 @@ export interface SeasonalList {
 
 /**
  * The seasonal row's list for the date: Halloween in October, Thanksgiving in
- * November, Christmas in December, and the rest of the year films based on a
- * true story.
+ * November up to the day itself, then Christmas through December, and the
+ * rest of the year films based on a true story.
  */
 export function seasonalList(now: Date): SeasonalList {
   const month = now.getMonth();
   // TMDB keywords: 3335 "halloween", 4543 "thanksgiving", 207317 "christmas", 9672 "based on true story".
+  const christmas: SeasonalList = { id: 'christmas', keywords: '207317', title: 'pages.seasonal.christmas', sub: 'pages.seasonal.christmas-sub' };
   if (month === 9) return { id: 'halloween', keywords: '3335', title: 'pages.seasonal.halloween', sub: 'pages.seasonal.halloween-sub' };
-  if (month === 10) return { id: 'thanksgiving', keywords: '4543', title: 'pages.seasonal.thanksgiving', sub: 'pages.seasonal.thanksgiving-sub' };
-  if (month === 11) return { id: 'christmas', keywords: '207317', title: 'pages.seasonal.christmas', sub: 'pages.seasonal.christmas-sub' };
+  if (month === 10) return pastThanksgiving(now) ? christmas : { id: 'thanksgiving', keywords: '4543', title: 'pages.seasonal.thanksgiving', sub: 'pages.seasonal.thanksgiving-sub' };
+  if (month === 11) return christmas;
   return { id: 'true-story', keywords: '9672', title: 'pages.seasonal.true-story', sub: 'pages.seasonal.true-story-sub' };
 }
 

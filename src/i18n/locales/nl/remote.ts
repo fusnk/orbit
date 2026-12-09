@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Telefoon als afstandsbediening',
   'remote.settings.enabled': 'Telefoon als afstandsbediening',
-  'remote.settings.enabled-hint': 'Bedien Orbit vanuit de browser op je telefoon op hetzelfde wifi-netwerk: afspelen, pauzeren, spoelen, volume, ondertiteling, zoeken en pijlen om rond te gaan. Blijft aan tot je het uitzet of Orbit sluit.',
+  'remote.settings.enabled-hint': 'Bedien Orbit vanuit de browser van je telefoon op hetzelfde wifi, of kijk op de telefoon zelf: afspelen, pauzeren, spoelen, volume, ondertitels, zoeken en pijlen om te navigeren. Blijft aan, ook als Orbit opnieuw start, tot je het uitzet.',
   'remote.settings.scan': 'Scan met de camera van je telefoon om hem te koppelen.',
   'remote.settings.or-type': 'Of open {address} op je telefoon en vul deze code in:',
   'remote.settings.code': 'Koppelcode',

@@ -29,7 +29,10 @@ describe('seasonalList', () => {
     expect(seasonalList(new Date(2026, 11, 24)).id).toBe('christmas');
     // November was "Based on a true story": Thanksgiving was skipped.
     expect(seasonalList(new Date(2026, 10, 1)).id).toBe('thanksgiving');
-    expect(seasonalList(new Date(2026, 10, 30)).id).toBe('thanksgiving');
+    expect(seasonalList(new Date(2026, 10, 26)).id).toBe('thanksgiving');
+    // The day after Thanksgiving it's Christmas, not Thanksgiving to the end of November.
+    expect(seasonalList(new Date(2026, 10, 27)).id).toBe('christmas');
+    expect(seasonalList(new Date(2026, 10, 29)).id).toBe('christmas');
     expect(seasonalList(new Date(2026, 8, 30)).id).toBe('true-story');
     expect(seasonalList(new Date(2027, 0, 2)).id).toBe('true-story');
   });

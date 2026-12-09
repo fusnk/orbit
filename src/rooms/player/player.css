@@ -95,6 +95,18 @@ html.player-open .outlet {
   object-position: 50% 100%;
 }
 
+/* Room for a logo that's on its way, so it takes the name's place without moving what's under it (index.ts). */
+.player-loading-text .logo-room {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: clamp(72px, 11vh, 132px);
+}
+
+.player-loading-show.logo-room {
+  min-height: clamp(44px, 7vh, 80px);
+}
+
 /* Above an episode's title, the show's logo is smaller. */
 .player-loading-show .title-logo {
   max-height: clamp(44px, 7vh, 80px);
@@ -104,6 +116,38 @@ html.player-open .outlet {
   font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-accent-hi, var(--color-accent));
+}
+
+/* "Last time": the episode before, recalled after a while away (last-time.ts). Quieter than the
+   title above it, and set off from it by a hairline, so it reads as a reminder rather than a heading. */
+.player-loading-recap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: min(56ch, 100%);
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.player-loading-recap-label {
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: rgba(236, 232, 227, 0.8);
+}
+
+.player-loading-recap-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: var(--font-size-md);
+  line-height: 1.55;
+  color: #e6e1db;
+  text-wrap: pretty;
+  /* An English description in a right-to-left interface keeps its full stop at its end. */
+  unicode-bidi: plaintext;
 }
 
 .player-loading-note {
@@ -228,10 +272,12 @@ html.player-open .outlet {
   text-align: right;
 }
 
-/* Three columns: transport · title · extras, with the title truly centred. */
+/* Three columns: transport · title · extras, with the title truly centred while there's room.
+   When there isn't (a narrow window, the volume slider opened out), the buttons keep their width
+   and the title gives way, cut short, instead of running under Next episode and Episodes. */
 .player-bar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-4);
 }
@@ -422,14 +468,17 @@ html.player-open .outlet {
   appearance: none;
 }
 
-.quality-badge {
+/* The player's own (:where keeps the weight of the class alone, so layout.css's and .pictured's rules still win);
+   the title page's badges are styled apart (detail.css). */
+:where(.player) .quality-badge {
   padding: 3px 7px;
-  margin-right: var(--space-2);
+  margin-inline-end: var(--space-2);
   border-radius: 5px;
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.85);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 .quality-badge[hidden] {
@@ -496,6 +545,26 @@ html.player-open .outlet {
   width: 3px;
   margin-left: -1.5px;
   background: rgba(0, 0, 0, 0.7);
+}
+
+/* Saved moments (library/moments.ts): a small light dot on the bar each, under the knob. */
+.seek-moments {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.seek-moment {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--fraction, 0) * 100%);
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55);
 }
 
 .seek-knob {
@@ -573,35 +642,94 @@ html.player-open .outlet {
   gap: var(--space-2);
 }
 
+/* The source and Stream info share one capsule: what's playing, and what it is. */
+.source-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 42px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: rgba(20, 19, 18, 0.72);
+  backdrop-filter: blur(16px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
 .source-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 10px 0 14px;
+  gap: var(--space-2);
+  height: 100%;
+  min-width: 0;
+  max-width: 280px;
+  padding: 0 12px 0 16px;
   border: 0;
   border-radius: var(--radius-full);
-  background: rgba(20, 19, 18, 0.6);
-  backdrop-filter: blur(16px);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background: transparent;
   color: #fff;
-  font-size: var(--font-size-sm);
-  font-weight: 700;
+  text-align: start;
+  transition: background var(--duration-fast) var(--ease);
+}
+
+.source-chip-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
 }
 
 .source-chip-label {
-  font-weight: 600;
+  font-size: var(--font-size-2xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
   color: #cdc7c0;
 }
 
+.source-chip-name {
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .source-chip .icon {
+  flex: none;
   width: 14px;
   height: 14px;
+  color: #cdc7c0;
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.source-chip.open .icon {
+  transform: rotate(180deg);
 }
 
 .source-chip:hover,
 .source-chip.open {
-  background: rgba(40, 38, 36, 0.8);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* Stream info, after a hairline. */
+.source-group .player-button {
+  width: 36px;
+  height: 36px;
+}
+
+.source-group .player-button::before {
+  position: absolute;
+  inset-inline-start: -2px;
+  top: 25%;
+  width: 1px;
+  height: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  content: '';
+}
+
+.source-group .player-button .icon {
+  width: 18px;
+  height: 18px;
 }
 
 .player-button.open,
@@ -614,11 +742,11 @@ html.player-open .outlet {
 .player-panel {
   position: absolute;
   right: var(--space-6);
-  bottom: 124px;
+  bottom: var(--player-clear, 124px);
   display: flex;
   flex-direction: column;
   width: min(420px, calc(100% - 48px));
-  max-height: calc(100% - 220px);
+  max-height: calc(100% - var(--player-clear, 124px) - var(--player-top-clear, 88px) - var(--space-2));
   overflow: hidden;
   border-radius: 18px;
   /* Opaque, without a blur: the video is drawn natively under the page, so a backdrop blur has nothing to sample. */
@@ -719,6 +847,22 @@ html.player-open .outlet {
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: #958e87;
+}
+
+/* A resolution over its sources: "1080p", as written everywhere else, not "1080P". */
+.source-resolution .panel-heading {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* The size is what copies are compared by: it reads as a column, as bright as the release it sits across from. */
+.source-resolution .panel-row-trail,
+.player-panel-body > .panel-list .panel-row-trail {
+  min-width: 5.5ch;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: end;
 }
 
 .panel-list {
@@ -868,6 +1012,8 @@ html.player-open .outlet {
 }
 
 .panel-search {
+  /* A long list of languages squeezed the list, and an input gives up its height first: it was cut to a sliver. */
+  flex: none;
   margin: 4px 0;
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
@@ -942,12 +1088,12 @@ html.player-open .outlet {
   display: none;
 }
 
-/* ── Next Up (design: 360px card above the bar, right side) ──────────── */
+/* ── Next Up (above the bar, right side; its look is next-up-card.css) ── */
 
 .next-up {
   position: absolute;
   right: var(--space-6);
-  bottom: 124px;
+  bottom: var(--player-clear, 124px);
   display: grid;
   grid-template-columns: 128px minmax(0, 1fr);
   gap: 14px;
@@ -966,17 +1112,29 @@ html.player-open .outlet {
   display: none;
 }
 
-/* A panel and the card share the corner; the panel wins while open. */
-.player-panel:not([hidden]) ~ .next-up {
+/* A panel and the card share the corner; the panel wins while open. The end credits' takeover
+   sits to the left, clear of the panel, and stays. */
+.player-panel:not([hidden]) ~ .next-up:not(.takeover) {
   display: none;
+}
+
+/* The still, with the countdown drawn along its foot (next-up-timer). */
+.next-up-media {
+  position: relative;
+  align-self: start;
+  min-width: 0;
 }
 
 .next-up-art {
   position: relative;
+  display: block;
   aspect-ratio: 16 / 9;
   overflow: clip;
   border-radius: 10px;
-  background: #1c1a18;
+  /* No still (a film queued without a backdrop, say): a quiet frame, not a hole. */
+  background:
+    radial-gradient(120% 90% at 30% 20%, rgba(255, 255, 255, 0.07), transparent 60%),
+    #1c1a18;
 }
 
 .next-up-art .art {
@@ -985,6 +1143,40 @@ html.player-open .outlet {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Registered so it eases from one second to the next rather than stepping. */
+@property --next-up-left {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+.next-up {
+  transition: --next-up-left 1s linear;
+}
+
+.next-up-timer {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 0 0 10px 10px;
+  background: rgba(255, 255, 255, 0.18);
+  opacity: 0;
+  transition: opacity 300ms var(--ease);
+}
+
+.next-up-timer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  inline-size: calc(var(--next-up-left) * 100%);
+  background: var(--color-accent);
+}
+
+.next-up[data-counting] .next-up-timer {
+  opacity: 1;
 }
 
 .next-up-text {
@@ -996,38 +1188,86 @@ html.player-open .outlet {
 
 .next-up-label {
   font-size: var(--font-size-xs);
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: #958e87;
+  font-weight: 700;
+  color: rgba(236, 232, 227, 0.66);
+  font-variant-numeric: tabular-nums;
 }
 
 .next-up-title {
+  display: flex;
+  /* The episode's name first, its code under it (read in order: "S4 · E16, Did I Stutter?"). */
+  flex-direction: column-reverse;
+  gap: 2px;
+  min-width: 0;
+}
+
+.next-up-code {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: rgba(236, 232, 227, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.next-up-code[hidden] {
+  display: none;
+}
+
+.next-up-name {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-md);
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.25;
+  color: #f4f1ec;
+  overflow-wrap: anywhere;
 }
 
 .next-up-actions {
   display: flex;
-  gap: 6px;
-  margin-top: 2px;
+  /* Longer words ("Jetzt abspielen", "Abbrechen") go to a second row rather than out of the card. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 4px;
 }
 
 .next-up .button.small {
-  height: 30px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 14px;
   font-size: 12px;
+}
+
+.next-up .button.primary svg {
+  width: 14px;
+  height: 14px;
+  margin-inline-start: -3px;
+  fill: currentColor;
+  stroke: none;
+}
+
+/* Cancel: second to Play, so it's words on the card rather than a second pill. */
+.next-up .next-up-cancel {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: rgba(236, 232, 227, 0.72);
+}
+
+.next-up .next-up-cancel:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.next-up .next-up-cancel:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 /* End credits: mpv shrinks the picture into the top-right corner
    (player_set_corner) and the card fills the space to its left. */
 .next-up.takeover {
-  --takeover-top: max(10vh, calc(88px * var(--ps, 1) + var(--space-2)));
+  --takeover-top: max(10vh, calc(var(--player-top-clear, 88px * var(--ps, 1)) + var(--space-2)));
   left: 5vw;
   right: auto;
   /* In line with the picture's top, unless the top bar reaches lower (large or TV controls, a short window). */
@@ -1051,9 +1291,13 @@ html.player-open .outlet {
   font-size: var(--font-size-sm);
 }
 
-.next-up.takeover .next-up-title {
+.next-up.takeover .next-up-name {
   font-size: clamp(20px, 2.2vw, 30px);
   font-weight: 700;
+}
+
+.next-up.takeover .next-up-code {
+  font-size: var(--font-size-sm);
 }
 
 .next-up.takeover .button.small {
@@ -1158,7 +1402,7 @@ html.player-open .outlet {
 .skip-segment {
   position: absolute;
   right: var(--space-6);
-  bottom: 124px;
+  bottom: var(--player-clear, 124px);
   height: var(--control-compact);
   padding: 0 var(--space-5);
   border: 0;
@@ -1172,7 +1416,7 @@ html.player-open .outlet {
   animation: panel-in 250ms var(--ease);
 }
 
-.skip-segment:hover {
+.skip-segment:hover:not(:has(.skip-dismiss:hover)) {
   background: var(--color-light);
   color: var(--color-on-light);
 }
@@ -1184,6 +1428,48 @@ html.player-open .outlet {
 .skip-segment[hidden],
 .player-panel:not([hidden]) ~ .skip-segment {
   display: none;
+}
+
+/* Its icon in front of the words, and the ✕ just past its end: the pill moves in by the ✕'s room, so the
+   pair ends where the pill alone did (in Arc, with the bar's last button). */
+.skip-segment:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-right: calc(var(--space-8) + var(--space-2));
+}
+
+.skip-segment > .icon {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+}
+
+.skip-dismiss {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + var(--space-2));
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-full);
+  background: rgb(20 19 18 / 0.72);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.2);
+  color: rgb(255 255 255 / 0.85);
+  transform: translateY(-50%);
+  transition: background var(--duration-fast, 160ms) var(--ease);
+  cursor: pointer;
+}
+
+.skip-dismiss:hover {
+  background: rgb(255 255 255 / 0.22);
+  color: #fff;
+}
+
+.skip-dismiss .icon {
+  width: var(--space-4);
+  height: var(--space-4);
 }
 
 /* A small tag after a row's name, e.g. "SDH" on subtitles that describe sounds. */
@@ -1203,12 +1489,24 @@ html.player-open .outlet {
 /* A small heading inside a panel (e.g. Speed / Sleep timer). */
 .panel-label {
   display: block;
+  /* In line with the chips under it (their row's 8px), as a section heading is. */
   margin: var(--space-2) 0 var(--space-2);
+  padding-inline: 8px;
   color: var(--color-text-faint);
   font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
+}
+
+/* Inside a section (Subtitle style → Colour, Background, Outline) a label is one of its settings, written as
+   "Subtitle size" beside it is, not a second heading in capitals under the first. */
+.panel-section .panel-label {
+  margin-block: var(--space-3) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 /* ── Timing steppers (Audio & subtitles panel) ────────────────────────── */
@@ -1280,6 +1578,11 @@ button.panel-stepper-value:focus-visible {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
 }
 
+/* On a chosen (white) chip a white dot vanished: a dark ring there instead. */
+.colour-chip[aria-pressed='true'] .colour-dot {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
 .panel-hex {
   width: 9ch;
   min-width: 0;
@@ -1309,113 +1612,12 @@ button.panel-stepper-value:focus-visible {
   border-top: 0;
 }
 
-/* ── Pause screen: what's playing, a few seconds into a pause ─────────── */
-
-.pause-info {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: 0 8vw;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.55) 55%, rgba(0, 0, 0, 0.25) 100%);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition:
-    opacity 600ms var(--ease),
-    visibility 0s 600ms;
-}
-
 /* Right to left, a title or track name from an addon is often English: each
    takes its own direction from its first letters (so brackets and full stops
    stay put), and is still aligned to the right. */
 .player :is(.panel-row-label, .panel-row-detail, .hub-row-value, .next-up-title, .pause-info-title, .pause-info-episode, .pause-info-summary):dir(rtl) {
   unicode-bidi: plaintext;
   text-align: right;
-}
-
-/* Darkest where the text sits: on the right when reading right to left. */
-.pause-info:dir(rtl) {
-  background: linear-gradient(to left, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.55) 55%, rgba(0, 0, 0, 0.25) 100%);
-}
-
-.player.pause-info-on .pause-info {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity 600ms var(--ease);
-}
-
-.player.pause-info-on .player-top,
-.player.pause-info-on .player-bottom,
-.player.pause-info-on .skip-segment {
-  opacity: 0;
-}
-
-.pause-info .eyebrow {
-  color: #cdc7c0;
-}
-
-.pause-info-title {
-  max-width: 820px;
-  font-size: clamp(32px, 4vw, 56px);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
-}
-
-.pause-info-title .title-logo {
-  max-width: min(520px, 100%);
-  max-height: clamp(80px, 12vh, 160px);
-  object-position: 0 100%;
-}
-
-:root[dir='rtl'] .pause-info-title .title-logo {
-  object-position: 100% 100%;
-}
-
-.pause-info-episode {
-  font-size: var(--font-size-lg);
-  font-weight: 700;
-}
-
-.pause-info-summary[hidden] {
-  display: none;
-}
-
-.pause-info-summary {
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  max-width: 640px;
-  margin: 0;
-  overflow: hidden;
-  color: #cdc7c0;
-  line-height: 1.5;
-}
-
-/* The age rating, then the time left; hidden while it has neither. */
-.pause-info-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.pause-info-line:not(:has(.cert, .pause-info-genres, .pause-info-left)) {
-  display: none;
-}
-
-.pause-info-genres,
-.pause-info-ends {
-  font-size: var(--font-size-sm);
-  color: #d6d0ca;
-}
-
-.pause-info-left {
-  font-size: var(--font-size-sm);
-  font-weight: 700;
-  color: var(--color-accent-hi, var(--color-accent));
 }
 
 /* ── Live TV: no seek bar or jumps, a Live badge by the name ──────────── */
@@ -1425,16 +1627,182 @@ button.panel-stepper-value:focus-visible {
   display: none;
 }
 
+/* Its text in the colour the accent is read in (accent.ts): white was lost on light accents. */
 .live-badge {
   margin-right: 8px;
   padding: 2px 7px;
   border-radius: 4px;
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-accent-contrast);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
+}
+
+/* ── Live TV: what's on, where the timeline would be (live-strip.ts) ── */
+
+.player-live-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  font-size: 13px;
+  color: #e6e1db;
+  /* More words than a timeline's two times, over a picture that may be bright: each keeps a shadow of its own,
+     as with no controls background (layout.css), whatever the layout's shade. */
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+/* The default bar's shade runs darker and higher for a channel: the programme line sits above the buttons. */
+.player.live[data-layout='orbit'][data-controls-bg='gradient'] .player-bottom {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0.62) 55%, rgba(0, 0, 0, 0.2) 85%, transparent);
+}
+
+.player:not(.live) .player-live-strip,
+.player-live-strip[hidden] {
+  display: none;
+}
+
+.live-strip-now {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+}
+
+.live-strip-label {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--color-accent-hi, var(--color-accent));
+}
+
+.live-strip-title,
+.live-strip-next {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.live-strip-title {
+  font-weight: 600;
+  color: #fff;
+}
+
+/* As tall as the seek bar it stands in for, but not one: nothing here can be dragged. */
+.live-strip-track {
+  flex: 1 1 120px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.live-strip-fill {
+  display: block;
+  width: calc(var(--fraction, 0) * 100%);
+  height: 100%;
+  background: var(--color-accent);
+}
+
+.live-strip-times {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-strip-next {
+  flex: 0 1 auto;
+  max-width: 28%;
+  color: rgba(230, 225, 219, 0.82);
+}
+
+.live-strip-next[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .live-strip-next {
+    display: none;
+  }
+}
+
+/* Tuning in, or getting a dropped channel back: the channel, what's on, and what the player is doing. */
+.live-tune {
+  gap: var(--space-3);
+}
+
+.live-tune-logo {
+  width: 96px;
+  height: 96px;
+  margin-block-end: var(--space-1);
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.06);
+  object-fit: contain;
+}
+
+.live-tune-logo.live-initial {
+  display: grid;
+  place-items: center;
+  font-size: 38px;
+  font-weight: 700;
+  color: #e6e1db;
+}
+
+.live-tune-now {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  font-size: var(--font-size-md);
+  color: #e6e1db;
+}
+
+.live-tune-now[hidden] {
+  display: none;
+}
+
+.live-tune-programme {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.live-tune-now .live-progress {
+  flex: none;
+  width: 64px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.live-tune-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.live-tune-status .spinner {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-width: 2px;
+}
+
+.live-tune-status .player-loading-note {
+  font-variant-numeric: tabular-nums;
+}
+
+.player-loading.failed .live-tune-status {
+  display: none;
 }
 
 /* ── Picture in picture: just the video, with a few controls on hover ── */

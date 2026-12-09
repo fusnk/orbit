@@ -15,10 +15,10 @@ import { toast } from '../../components/toast';
 import { t, tn } from '../../i18n';
 import { h } from '../../lib/dom';
 import { activeProfileId } from '../../library/profiles';
-import { checkStremioAccount, noteStremioAccount, setSyncEnabled, stremioSyncState, syncEnabled, syncNow } from '../../library/stremio-sync';
+import { checkStremioAccount, noteStremioAccount, setSyncEnabled, stremioSignedOut, stremioSyncState, syncEnabled, syncNow } from '../../library/stremio-sync';
 import { row } from './playback';
 import { errorText } from '../../components/state-message';
-import { isAndroid } from '../../lib/platform';
+import { isAndroid, isMac } from '../../lib/platform';
 import { maskEmail } from '../../lib/mask-email';
 
 interface Offered {
@@ -86,10 +86,14 @@ export function stremioSection({ heading = true }: { heading?: boolean } = {}): 
     signOut.addEventListener('click', () => {
       void invoke('stremio_logout')
         .then(() => {
+          const hadFocus = control.contains(document.activeElement);
+          stremioSignedOut();
           message.textContent = t('integrations.stremio.signed-out');
           importArea.replaceChildren();
           showSync(false);
           showSignedOut();
+          // Sign out replaced itself: focus goes on to Sign in rather than the page.
+          if (hadFocus) control.querySelector<HTMLElement>('button')?.focus();
         })
         .catch((err: unknown) => (message.textContent = errorText(err, { service: 'stremio', action: true })));
     });
@@ -102,17 +106,21 @@ export function stremioSection({ heading = true }: { heading?: boolean } = {}): 
   function showSignedOut(): void {
     const browser = h('button', { class: 'button primary' }, t('integrations.stremio.sign-in-browser'));
     // Flags rather than `disabled` while waiting: disabling the focused button would drop focus to the page.
-    let waiting = false;
+    // `opening` only while the browser is being opened: once it is, pressing again starts a new sign-in
+    // (the tab may have been closed, and Rust drops the one it replaces).
+    let opening = false;
     browser.addEventListener('click', () => {
-      if (waiting) return;
-      waiting = awaitingBrowser = true;
+      if (opening) return;
+      opening = awaitingBrowser = true;
       browser.setAttribute('aria-busy', 'true');
       message.textContent = t('integrations.stremio.finish-in-browser');
-      void invoke('stremio_browser_login').catch((err: unknown) => {
-        message.textContent = errorText(err, { service: 'stremio', action: true });
-        waiting = awaitingBrowser = false;
-        browser.removeAttribute('aria-busy');
-      });
+      void invoke('stremio_browser_login')
+        .catch((err: unknown) => {
+          message.textContent = errorText(err, { service: 'stremio', action: true });
+          awaitingBrowser = false;
+          browser.removeAttribute('aria-busy');
+        })
+        .finally(() => (opening = false));
     });
     const withPassword = h('button', { class: 'button' }, t('integrations.stremio.use-password'));
     withPassword.addEventListener('click', showPasswordForm);
@@ -227,7 +235,7 @@ export function stremioSection({ heading = true }: { heading?: boolean } = {}): 
     'div',
     { class: 'stremio-section' },
     heading ? h('h3', { class: 'settings-subheading' }, 'Stremio') : '',
-    row(t('integrations.stremio.account'), t(isAndroid ? 'integrations.stremio.account-hint-android' : 'integrations.stremio.account-hint'), control),
+    row(t('integrations.stremio.account'), t(isAndroid ? 'integrations.stremio.account-hint-android' : isMac ? 'integrations.stremio.account-hint-mac' : 'integrations.stremio.account-hint'), control),
     syncArea,
     message,
     importArea,

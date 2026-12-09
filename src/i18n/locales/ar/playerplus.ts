@@ -74,6 +74,8 @@ export const playerplus: Catalog<typeof source> = {
   'playerplus.keys.number-jump-keys': '0 – 9',
   'playerplus.keys.hold-boost': 'التشغيل بسرعة 2× أثناء الضغط',
   'playerplus.keys.hold-boost-keys': 'اضغط مطولًا على {key}',
+  'playerplus.keys.channel-previous': 'القناة السابقة',
+  'playerplus.keys.channel-next': 'القناة التالية',
 
   'playerplus.lock.action': 'قفل عناصر التحكم',
   'playerplus.lock.unlock': 'فتح القفل',

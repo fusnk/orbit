@@ -20,7 +20,7 @@ import { ACTION_IDS, firstKey, type ActionId } from '../../lib/keymap';
 import { ACTION_LABELS } from '../../rooms/settings/shortcuts';
 import { CATEGORIES, resolvePlace } from '../../rooms/settings/categories';
 import type { StudioPlace } from '../../rooms/studio';
-import { isAndroid } from '../../lib/platform';
+import { isAndroid, isMac } from '../../lib/platform';
 
 export interface SettingsCategory {
   id: string;
@@ -80,21 +80,18 @@ const SPECS: Record<string, Spec[]> = {
     ['settings.advanced.diagnostics', 'settings.advanced.diagnostics-hint', '.diagnostics-section'],
     ['onboard.settings.again', 'onboard.settings.again-hint'],
     ['integrations.import.heading', 'integrations.import.from-hint', '.import-section'],
+    ['integrations.export.heading', 'integrations.export.to-hint', '.export-section'],
     ['settings.general.profiles', 'settings.general.profiles-hint'],
     // The version, licences and updates (the update rows only show in builds that update themselves).
     ['settingshome.about.heading', 'settingshome.updates.label', '.about-section'],
   ],
   appearance: [
     ['looks.heading', 'looks.hint', 'heading'],
-    ['looks.name.orbit', 'looks.orbit-hint', '.looks-section'],
+    ['looks.name.arc', 'orbitlook.look-hint', '.looks-section'],
     ['looks.name.crimson', 'looks.crimson-hint', '.looks-section'],
-    ['looks.name.marquee', 'lookstyles.marquee-hint', '.looks-section'],
     ['looks.name.premiere', 'lookstyles.premiere-hint', '.looks-section'],
     ['looks.name.glass', 'lookstyles.glass-hint', '.looks-section'],
-    ['looks.name.aurora', 'lookstyles.aurora-hint', '.looks-section'],
-    ['looks.name.couch', 'lookstyles.couch-hint', '.looks-section'],
     ['looks.name.afterglow', 'lookstyles.afterglow-hint', '.looks-section'],
-    ['looks.name.arc', 'orbitlook.look-hint', '.looks-section'],
     ['looks.restore', 'lookstyles.restore-hint', '.looks-restore'],
     ['studio.title', 'studio.open-hint'],
     ['settings.themes.theme', 'settings.themes.theme-hint'],
@@ -112,6 +109,7 @@ const SPECS: Record<string, Spec[]> = {
     ['settings.appearance.hero-overlap', 'settings.appearance.hero-overlap-hint'],
     ['settings.appearance.hero-count', 'settings.appearance.hero-count-hint', null, 'A'],
     ['settings.appearance.wallpaper', 'settings.appearance.wallpaper-hint'],
+    ['settings.appearance.backdrop', 'settings.appearance.backdrop-hint'],
     ['showcase.setting.label', 'showcase.setting.hint'],
     ['settings.appearance.detail-background', 'settings.appearance.detail-background-hint', null, 'A'],
     ['settings.library.logos', 'settings.library.logos-hint'],
@@ -133,6 +131,7 @@ const SPECS: Record<string, Spec[]> = {
     ['fun.settings.quips', 'fun.settings.quips-hint', null, 'A'],
     ['fun.settings.hints', 'fun.settings.hints-hint', null, 'A'],
     ['fun.settings.seasonal', 'fun.settings.seasonal-hint', null, 'A'],
+    ['fun.settings.snow', 'fun.settings.snow-hint', null, 'A'],
     ['funlangs.setting', 'funlangs.setting-hint', null, 'A'],
     ['ambient.settings.after', 'ambient.settings.after-hint'],
     ['ambient.settings.source', 'ambient.settings.source-hint', null, 'A'],
@@ -160,6 +159,7 @@ const SPECS: Record<string, Spec[]> = {
     ['homerows.hero-next', 'homerows.hero-next-hint', null, 'A'],
     ['homerows.greeting.label', 'homerows.greeting.hint', null, 'A'],
     ['homerows.tags.label', 'homerows.tags.hint', null, 'A'],
+    ['blocked.settings.heading', 'blocked.settings.intro', '.blocked-section'],
   ],
   playback: [
     ['settingslayout.chapter.starting', null, 'heading'],
@@ -226,6 +226,7 @@ const SPECS: Record<string, Spec[]> = {
     ['settings.playback.pause-minimized', 'settings.playback.pause-minimized-hint', null, 'A'],
     ['settings.playback.keep-fullscreen', 'settings.playback.keep-fullscreen-hint', null, 'A'],
     ['playerplus.settings.grayscale', 'playerplus.settings.grayscale-hint', null, 'A'],
+    ['settings.player.content-advisory', 'settings.player.content-advisory-hint', null, 'A'],
     ['settings.video.previews', 'settings.video.previews-hint', null, 'A'],
     ['settings.player.rewind', 'settings.player.rewind-hint', null, 'A'],
     ['local.external.heading', 'local.external.player-hint', '.external-player-section', 'A'],
@@ -233,6 +234,7 @@ const SPECS: Record<string, Spec[]> = {
   subtitles: [
     ['settingslayout.chapter.subtitle-text', null, 'heading'],
     ['settings.subtitles.subtitle-language', 'settings.subtitles.subtitle-language-hint'],
+    ['settings.subtitles.addon', 'settings.subtitles.addon-hint', null, 'A'],
     ['settings.subtitles.forced', 'settings.subtitles.forced-hint', null, 'A'],
     ['settings.subtitles.auto-sync', 'settings.subtitles.auto-sync-hint', null, 'A'],
     ['subs.settings.strip-sdh', 'subs.settings.strip-sdh-hint'],
@@ -292,18 +294,21 @@ const SPECS: Record<string, Spec[]> = {
     ['integrations.providers.heading', null, 'heading'],
     // Its row is labelled plain "TMDB" (a name, not a message), so it's found by its class.
     ['integrations.tmdb.field-label', 'integrations.tmdb.hint', '.tmdb-row'],
+    ['titles.settings.taglines', 'titles.settings.taglines-hint'],
     ['integrations.streaming.heading', 'integrations.streaming.country-hint', '.streaming-section'],
     ['integrations.stremio.account', 'integrations.stremio.account-hint', '.stremio-section'],
     ['integrations.stremio.sync', 'integrations.stremio.sync-hint'],
     ['integrations.anilist.account', 'integrations.anilist.hint', '.anilist-section'],
-    // Both labelled "Server": their intros carry the names people type (Jellyfin, Plex).
-    ['jellyfin.settings.server-label', 'jellyfin.settings.intro', '.jellyfin-section'],
-    ['plex.settings.server-label', 'plex.settings.intro', '.plex-section'],
+    ['integrations.simkl.account', 'integrations.simkl.hint', '.simkl-section'],
+    // Named as their sections are headed (Jellyfin, Plex): their rows both say "Server", which listed two alike.
+    ['jellyfin.rows.kind', 'jellyfin.settings.intro', '.jellyfin-section'],
+    ['plex.rows.kind', 'plex.settings.intro', '.plex-section'],
     ['cloud.settings.heading', 'cloud.settings.intro', '.debrid-section'],
     ['integrations.letterboxd.profile', 'integrations.letterboxd.profile-hint', '.letterboxd-section'],
     ['integrations.discord.show', 'integrations.discord.show-hint', '.discord-section'],
     ['integrations.discord.hide-title', 'integrations.discord.hide-title-hint', null, 'A'],
     ['integrations.discord.poster', 'integrations.discord.poster-hint', null, 'A'],
+    ['integrations.discord.channel-logo', 'integrations.discord.channel-logo-hint', null, 'A'],
     ['integrations.discord.time', 'integrations.discord.time-hint', null, 'A'],
     ['integrations.discord.while-paused', 'integrations.discord.while-paused-hint', null, 'A'],
     ['integrations.discord.while-browsing', 'integrations.discord.while-browsing-hint', null, 'A'],
@@ -328,6 +333,8 @@ const SPECS: Record<string, Spec[]> = {
 
 /** Rows Android doesn't show (general.ts, settings/index.ts, integrations.ts, subtitles.ts): the window's, Discord's, external players' and the sound output. */
 const ANDROID_HIDDEN = /^(settings\.general\.(window|close)|integrations\.discord\.|local\.external\.|settings\.player\.rewind|audiodevice\.)/;
+/** Rows a Mac doesn't show (video.ts): its player shows HDR films in normal colours, so HDR output doesn't apply. */
+const MAC_HIDDEN = /^settings\.video\.hdr/;
 
 export const SETTINGS_ENTRIES: readonly SettingsEntry[] = Object.entries(SPECS)
   .flatMap(([where, specs]) => {
@@ -335,7 +342,7 @@ export const SETTINGS_ENTRIES: readonly SettingsEntry[] = Object.entries(SPECS)
     return specs.map(([label, hint, find, advanced, studio]) => ({ id: `${category}/${label}`, category, ...(tab ? { tab } : {}), label, ...(hint ? { hint } : {}), find: find ?? 'row', advanced: advanced === 'A', ...(studio ? { studio } : {}) }));
   })
   // Only what this platform's Settings shows.
-  .filter((entry) => SETTINGS_CATEGORIES.some((c) => c.id === entry.category) && !(isAndroid && ANDROID_HIDDEN.test(entry.label)));
+  .filter((entry) => SETTINGS_CATEGORIES.some((c) => c.id === entry.category) && !(isAndroid && ANDROID_HIDDEN.test(entry.label)) && !(isMac && MAC_HIDDEN.test(entry.label)));
 
 /** The rows `category` folds in its simple view. */
 export const advancedEntries = (category: string): SettingsEntry[] => SETTINGS_ENTRIES.filter((e) => e.category === category && e.advanced);

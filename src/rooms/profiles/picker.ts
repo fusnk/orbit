@@ -5,8 +5,10 @@
  * overlay from the title-bar avatar. Switching to another profile reloads
  * the window so every page starts over with that profile's library and history.
  */
+import { displayYear } from '../../catalog/titles';
 import { invoke } from '@tauri-apps/api/core';
 import { isBackKey, onBack } from '../../app/back';
+import { windowCaption } from '../../app/titlebar';
 import { icon } from '../../components/icons';
 import { pushLayer } from '../../components/layers';
 import { toast } from '../../components/toast';
@@ -38,6 +40,7 @@ import './parental.css';
 import { errorText } from '../../components/state-message';
 import { switchProfile } from '../../app/profile-switch';
 import { leaveThemeStudio, themeStudioUnsaved } from '../studio';
+import { arm, confirmed } from '../../lib/confirm-press';
 
 /** A TMDB picture in the character browser; one that doesn't load leaves its frame bare, not a broken-image icon. */
 function lazyPicture(src: string): HTMLImageElement {
@@ -135,9 +138,14 @@ export function handleProfileEditorEscape(event: Pick<KeyboardEvent, 'key' | 'ta
 function chooser(initialProfiles: Profile[], options: ChooserOptions): HTMLElement {
   let profiles = initialProfiles;
   let managing = options.manage === true;
+  /** A press is switching profiles (see the tiles). */
+  let switching = false;
   let cancelEditor: (() => void) | null = null;
   const body = h('div', { class: 'who-body' });
-  const screen = h('div', { class: 'who', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('titles.profiles.who') }, h('div', { class: 'who-glow', 'aria-hidden': 'true' }), body);
+  // The window's own buttons (the title bar's are under this screen), in its corner: only as wide as they are, so what
+  // scrolls under the top of the screen can still be clicked.
+  const top = h('div', { class: 'who-top' }, windowCaption());
+  const screen = h('div', { class: 'who', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('titles.profiles.who') }, h('div', { class: 'who-glow', 'aria-hidden': 'true' }), top, body);
 
   screen.addEventListener('keydown', (event) => { if (cancelEditor) handleProfileEditorEscape(event, cancelEditor); });
 
@@ -171,9 +179,13 @@ function chooser(initialProfiles: Profile[], options: ChooserOptions): HTMLEleme
         h('span', { class: 'who-name' }, profile.name),
       );
       tile.addEventListener('click', () => {
+        // A switch waits for what's still being saved (up to a few seconds): another press meanwhile would start a
+        // second one, and whichever ended last would win.
+        if (switching) return;
         if (managing) return showEditor(profile);
         // The profile in use is already unlocked.
         if (profile.id === options.current) return options.onChosen(profile.id);
+        switching = true;
         failed.textContent = '';
         void (options.beforeSwitch?.() ?? Promise.resolve(true))
           .then((go) => {
@@ -182,23 +194,29 @@ function chooser(initialProfiles: Profile[], options: ChooserOptions): HTMLEleme
             return (options.select ?? selectProfile)(profile.id).then(() => options.onChosen(profile.id));
           })
           // Said here rather than the press doing nothing (the keychain couldn't be read, say).
-          .catch((err: unknown) => (failed.textContent = errorText(err)));
+          .catch((err: unknown) => (failed.textContent = errorText(err)))
+          .finally(() => (switching = false));
       });
       return tile;
     });
     const add = h('button', { class: 'who-tile who-tile-add', 'data-focus-id': 'add' }, h('span', { class: 'who-avatar' }, h('span', { class: 'avatar large add' }, icon('plus'))), h('span', { class: 'who-name' }, t('titles.profiles.add')));
-    add.addEventListener('click', () => showEditor(null));
+    add.addEventListener('click', () => switching || showEditor(null));
     tiles.push(add);
 
-    const edit = h('button', { class: managing ? 'button large glass' : 'who-manage', 'data-focus-id': 'manage' }, managing ? t('titles.common.done') : t('titles.profiles.manage'));
+    // A quiet link under the profiles when it's alone; beside Cancel, the same kind of button as Cancel
+    // (a bare link next to a filled button read as two unequal things).
+    const paired = !managing && !!options.onCancel;
+    const edit = h('button', { class: managing || paired ? 'button large glass' : 'who-manage', 'data-focus-id': 'manage' }, managing ? t('titles.common.done') : t('titles.profiles.manage'));
     edit.addEventListener('click', () => {
+      if (switching) return;
       managing = !managing;
       showGrid('manage');
     });
     const actions = h('div', { class: 'who-actions' }, edit);
     if (options.onCancel && !managing) {
       const cancel = h('button', { class: 'button large glass' }, t('titles.common.cancel'));
-      cancel.addEventListener('click', () => options.onCancel?.());
+      // Not mid-switch: the switch would still go ahead once what's being saved is.
+      cancel.addEventListener('click', () => switching || options.onCancel?.());
       actions.append(cancel);
     }
     const heading = managing ? t('titles.profiles.manage') : t('titles.profiles.who');
@@ -471,7 +489,7 @@ function chooser(initialProfiles: Profile[], options: ChooserOptions): HTMLEleme
             { class: 'character-title' },
             h('span', { class: 'character-title-poster' }, hit.poster ? lazyPicture(hit.poster) : ''),
             h('span', { class: 'character-title-name', dir: 'auto' }, hit.name),
-            hit.year ? h('span', { class: 'character-title-year' }, hit.year) : '',
+            hit.year ? h('span', { class: 'character-title-year' }, displayYear(hit.year)) : '',
           );
           button.addEventListener('click', () => void showCast(hit, hits));
           return button;
@@ -534,7 +552,9 @@ function chooser(initialProfiles: Profile[], options: ChooserOptions): HTMLEleme
     // Shown for every profile: a parent can set a child's limit even when the child has a PIN (Rust checks who may).
     if (profile) sections.push(limitSection(profile, profiles, { pinField, changed: () => options.onChanged?.() }));
     if (profile && !locked && profiles.length > 1) sections.push(addonsSection(profile));
-    if (profile && !locked && profiles.length > 1) sections.push(deleteSection(profile));
+    // A limited profile can go even when the child gave it a PIN: a parent's PIN deletes it (Rust's `may_delete`),
+    // so a forgotten PIN doesn't leave a profile nobody can remove.
+    if (profile && (!locked || profile.contentLimit.level !== 'off') && profiles.length > 1) sections.push(deleteSection(profile));
     sections.push(message, parentPin, h('div', { class: 'who-actions' }, locked ? '' : saveButton, cancel));
     body.replaceChildren(...sections);
     drawPreview();
@@ -659,11 +679,13 @@ function chooser(initialProfiles: Profile[], options: ChooserOptions): HTMLEleme
     const parentPin = h('div');
     button.addEventListener('click', () => {
       if (!button.dataset.armed) {
-        button.dataset.armed = 'true';
+        arm(button);
         button.textContent = t('titles.profiles.delete-named', { name: profile.name });
         note.hidden = false;
         return;
       }
+      // The second press of a double-click isn't a second look.
+      if (!confirmed(button)) return;
       void deleteProfile(profile.id)
         .catch(deletedAnyway)
         .then(() => reload())

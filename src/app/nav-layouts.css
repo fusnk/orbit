@@ -4,9 +4,26 @@
    window's drag region stay as they are. Sides are logical: "start" is the
    left in left-to-right languages and the right in Arabic. */
 
-/* The top bar shows Search's icon only; the other layouts show every page's. */
+/* The cinematic bar, Arc and Crimson's text links show Search's icon only;
+   the top pill and the other layouts show every page's, beside its name. */
 .nav-item:not([data-room='search']) > .icon {
   display: none;
+}
+
+:root[data-nav='top']:not([data-theme-style='crimson']) .nav-item > .icon {
+  display: block;
+  flex: none;
+}
+
+/* The moon (and the hover ring) centred under the name, not under icon and name together:
+   moved past the icon and the gap after it (styles.css). Not with icons only, nor under Search's. */
+:root[data-nav='top']:not([data-theme-style='crimson']) .nav:not(.compact) .nav-indicator::after,
+:root[data-nav='top']:not([data-theme-style='crimson']) .nav:not(.compact) .nav-item:not([data-room='search'])::after {
+  inset-inline-start: 21px;
+}
+
+:root[data-nav='top']:not([data-theme-style='crimson']) .nav:has(.nav-item[data-room='search'].active) .nav-indicator::after {
+  inset-inline-start: 0;
 }
 
 /* In the top bar (and cinematic) Search is a round icon button. Its name stays
@@ -38,11 +55,6 @@
 :root:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='dock']) .nav-item[data-room='search'] > .icon {
   width: 15px;
   height: 15px;
-}
-
-/* The round button's accent line would be wider than its icon. */
-:root:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='dock']) .nav:has(.nav-item[data-room='search'].active) .nav-indicator::after {
-  width: 10px;
 }
 
 /* A window too narrow for the whole bar: the pill scrolls rather than
@@ -95,7 +107,7 @@
    still the header's own), the caption buttons stay in the end corner, and
    nav.ts measures the indicator within the nav, so it doesn't notice. */
 
-:root[data-nav-align='start']:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='dock']) .titlebar {
+:root[data-nav-align='start']:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='dock'], [data-nav='arc']) .titlebar {
   grid-template-columns: max-content minmax(0, auto) minmax(max-content, 1fr);
 }
 
@@ -189,8 +201,15 @@
   height: 20px;
 }
 
-/* The indicator takes each layout's item shape; in the vertical ones its
-   accent line stands at the start edge. */
+/* The indicator takes each layout's item shape, a box that a touch of the
+   accent tints and edges (the pill's moon would get lost beside a column of
+   icons); in the vertical ones its accent line stands at the start edge. No
+   more specific than styles.css's, so the Looks' own still win. */
+:where(:root:is([data-nav='sidebar'], [data-nav='rail'])) .nav-indicator {
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-overlay));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+
 :root[data-nav='sidebar'] .nav-indicator {
   border-radius: var(--radius-md);
 }
@@ -205,6 +224,7 @@
   width: 2px;
   height: 16px;
   margin: auto 0;
+  border-radius: 1px;
 }
 
 /* Icons only: the name stays for screen readers (and in the tooltip). */
@@ -229,8 +249,8 @@
    title bar it belongs to. */
 
 :root[data-nav='dock'] {
-  /* The pill (34px items in 5px of padding) and its gap from the edge, plus a little air. */
-  --nav-pill-room: 68px;
+  /* The pill (nav.ts measures it: 44px, 34px items in 5px of padding) and its gap from the edge, plus a little air. */
+  --nav-pill-room: calc(var(--nav-pill-h, 44px) + var(--space-4) + var(--space-2));
 }
 
 :root[data-nav='dock'] .nav {
@@ -251,9 +271,11 @@
 }
 
 /* Scrolled, the page eases out under the pill instead of being sliced off by
-   the see-through title bar right above it. */
+   the see-through title bar right above it. It's gone down to the pill's
+   middle and comes back below it: faded evenly from the bar's top, text beside
+   the pill (half a heading) still read between it and the window's buttons. */
 :root[data-nav='dock'][data-nav-place^='top'] .outlet.scrolled {
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--nav-pill-room));
+  mask-image: linear-gradient(to bottom, transparent calc(var(--nav-pill-room) / 2), #000 calc(var(--nav-pill-room) + var(--space-4)));
 }
 
 /* Glass (a tinted pill at the top): thinner, brighter glass with a lit rim and
@@ -337,6 +359,11 @@
   background: color-mix(in srgb, var(--base-text) 12%, transparent);
 }
 
+/* Focus drawn inside the button, as on the pill's items: the usual ring round it reached past the capsule's edge. */
+:root[data-nav='dock'][data-nav-place^='top'][data-tint='on']:not([data-effects='reduced'], [data-theme='light']) .titlebar-tools > :is(.profile-button, .alerts-button, .settings-button):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
 /* Quick settings open on the Settings page: the pill's raised glass chip. */
 :root[data-nav='dock'][data-nav-place^='top'][data-tint='on']:not([data-effects='reduced'], [data-theme='light']) .titlebar-tools > .settings-button.active {
   background: linear-gradient(
@@ -357,7 +384,7 @@
 :root[data-nav='dock'][data-nav-place^='top'][data-tint='on']:not([data-effects='reduced'], [data-theme='light']) .titlebar-tools > .profile-button .avatar {
   width: 22px;
   height: 22px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 /* The avatar's own hover ring would double the capsule's hover. */
@@ -365,10 +392,10 @@
   box-shadow: none;
 }
 
-:root[data-nav='dock'][data-nav-place^='top'][data-tint='on']:not([data-effects='reduced'], [data-theme='light']) .titlebar-tools .alerts-badge {
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  box-shadow: 0 0 0 2px var(--color-glass);
+:root[data-nav='dock'][data-nav-place^='top'][data-tint='on']:not([data-effects='reduced'], [data-theme='light']) .titlebar-tools > .alerts-button.has-unread {
+  display: flex;
+  width: auto;
+  padding-inline: 8px 6px;
 }
 
 :root[data-nav='dock']:is([data-nav-place='top-start'], [data-nav-place='bottom-start']) .nav {
@@ -427,15 +454,25 @@
 }
 
 /* Art that already runs under the title bar (Home's cinematic banner, the
-   Showcase title page) runs under the pill too, as it does under the bar. */
-:root[data-nav='dock'][data-nav-place^='top'][data-hero='cinematic'] .outlet:has(> .home.view-shown),
-:root[data-nav='dock'][data-nav-place^='top'] .outlet:has(> .detail.showcase) {
+   Showcase title page) runs under the pill too, as it does under the bar. Not
+   the panel title page's: its art is in a sheet that starts under the bar
+   (panel.css), so it keeps the page's room for the pill above the sheet; room
+   inside the sheet left an empty band over the picture and pushed Play off a
+   short window. (The bare [data-view] keeps these level with Glass's own top
+   padding, glass.css, which they follow: they weighed that much asking with
+   :has(), see app/page-state.ts.) */
+:root[data-nav='dock'][data-nav-place^='top'][data-hero='cinematic'][data-view~='home'][data-view] .outlet,
+:root[data-nav='dock'][data-nav-place^='top'][data-view~='detail'][data-view~='showcase'][data-view]:not([data-view~='panel']) .outlet {
   padding-block-start: 0;
 }
 
-/* Their text keeps clear of the pill, though: on a short window it reaches the top. */
-:root[data-nav='dock'][data-nav-place^='top'][data-hero='cinematic'] .outlet > .home .hero,
-:root[data-nav='dock'][data-nav-place^='top'] .outlet > .detail.showcase .detail-hero {
+/* Their text keeps clear of the pill, though: on a short window it reaches the top. (Home's banner takes
+   its top room as --hero-top, which Up next beside it follows too: home.css.) */
+:root[data-nav='dock'][data-nav-place^='top'][data-hero='cinematic'] .outlet > .home .hero {
+  --hero-top: calc(var(--header-height) + var(--nav-pill-room));
+}
+
+:root[data-nav='dock'][data-nav-place^='top'] .outlet > .detail.showcase:not(.panel) .detail-hero {
   padding-block-start: calc(var(--header-height) + var(--nav-pill-room));
 }
 
@@ -445,8 +482,11 @@
   margin-block-start: calc(var(--nav-pill-room) - var(--space-2));
 }
 
-/* While either banner shows (main.ts puts the update banner right after the offline one). */
-:root[data-nav='dock'][data-nav-place^='top'] #app:not(:has(> .offline-banner[hidden] + .update-banner[hidden])) > .outlet {
+/* While either banner shows (main.ts puts the update banner right after the offline one). Downloads' own offline
+   note stands in for the offline banner (downloads.css), so there the page keeps its room. So does the panel title
+   page: there the banner floats over the page (styles.css) and takes no room of its own. */
+:root[data-nav='dock'][data-nav-place^='top']:not([data-view~='panel']) #app > .update-banner:not([hidden]) ~ .outlet,
+:root[data-nav='dock'][data-nav-place^='top']:not([data-view~='panel'], [data-view~='offline-note']) #app > .offline-banner:not(.update-banner, [hidden]) ~ .outlet {
   padding-block-start: 0;
   mask-image: none;
 }
@@ -465,12 +505,20 @@
 }
 
 /* Home's cinematic banner already starts under the bar. */
-:root[data-nav='cinematic'][data-hero='cinematic'] .outlet:has(> .home.view-shown) {
+:root[data-nav='cinematic'][data-hero='cinematic'][data-view~='home'] .outlet {
   padding-block-start: 0;
 }
 
+/* Without one (Home couldn't load its rows), the page keeps its room under the bar. */
+:root[data-nav='cinematic'][data-hero='cinematic'][data-view~='home'][data-view-hero='empty'] .outlet {
+  padding-block-start: var(--header-height);
+}
+
+/* Scrolled, the page is gone under the floating bar (its links fade then): with no fade at all, the bottoms of the
+   cards scrolled past showed in a strip above a sticky filter bar, the avatar and bell sitting on them. It comes back
+   at the bar's edge, so a sticky bar just below it stays whole. */
 :root[data-nav='cinematic'] .outlet.scrolled {
-  mask-image: none;
+  mask-image: linear-gradient(180deg, transparent 0, transparent calc(var(--header-height) + var(--space-1)), #000 calc(var(--header-height) + var(--space-2)));
 }
 
 :root[data-nav='cinematic'] .titlebar :is(.nav, .titlebar-start) {
@@ -479,225 +527,47 @@
 
 /* Scrolled: the nav and wordmark fade until the pointer or focus comes back
    to the bar (window buttons and Settings stay put). */
-:root[data-nav='cinematic'] #app:has(> .outlet.scrolled) > .titlebar:not(:hover, :focus-within) :is(.nav, .titlebar-start) {
+:root[data-scrolled][data-nav='cinematic'] #app > .titlebar:not(:hover, :focus-within) :is(.nav, .titlebar-start) {
   opacity: 0;
 }
 
-/* ── Arc bar (the Orbit Arc Look) ──────────────────────────────────────
-   Plain links just after the wordmark, the current page marked by an arc
-   cut from the logo's ring rather than a filled pill. The bar is clear over
-   the page (and over art that runs under it), and turns solid with a
-   hairline once the page scrolls. Back keeps its place before the wordmark
-   (styles.css), so the links never shift. Avatar, bell and Quick settings
-   sit together in one capsule at the end. Everything else (Search's round
-   button, icons-only when narrow) is the top bar's, above. */
+/* The Orbit Arc Look's bar is a component of its own (arc-bar.ts, arc-bar.css). */
 
-:root[data-nav='arc'] {
-  /* The arc's glide: 280 ms, and none with Reduce motion (it zeroes the drawer duration). */
-  --arc-glide: calc(var(--duration-drawer) * 1.12);
-  --arc-ease: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-:root[data-nav='arc'] .titlebar {
-  grid-template-columns: max-content minmax(0, auto) minmax(max-content, 1fr);
-  transition:
-    background-color var(--duration-enter) var(--ease),
-    box-shadow var(--duration-enter) var(--ease);
-}
-
-:root[data-nav='arc'] #app:has(> .outlet.scrolled) > .titlebar {
-  background-color: color-mix(in srgb, var(--color-bg) 94%, transparent);
-  box-shadow: inset 0 -1px 0 var(--color-border);
-}
-
-/* The bar is solid once scrolled, so rows needn't fade out before reaching it. */
-:root[data-nav='arc'] .outlet.scrolled {
-  mask-image: none;
-}
-
-:root[data-nav='arc'] .titlebar-start > .back-button {
-  border-color: transparent;
-  background: transparent;
-}
-
-:root[data-nav='arc'] .titlebar-start > .back-button:hover {
-  background: var(--color-surface);
-}
-
-:root[data-nav='arc'] .titlebar .nav {
-  gap: 2px;
-  margin-inline-start: var(--space-6);
-  padding: 0;
-  background: none;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-:root[data-nav='arc'] .nav-item {
-  height: 40px;
-  padding: 0 var(--space-3);
-  color: color-mix(in srgb, var(--color-text) 64%, transparent);
-  font-size: var(--font-size-md);
-  font-weight: 500;
-}
-
-:root[data-nav='arc'] .nav-item:not(.active):is(:hover, :focus-visible) {
-  background: transparent;
-  color: var(--color-text);
-}
-
-:root[data-nav='arc'] .nav-item.active {
-  color: var(--color-text);
-}
-
-/* Search: a bare icon like the bar's other icons, lit on hover. */
-:root[data-nav='arc'] .nav-item[data-room='search'] {
-  width: 40px;
-}
-
-:root[data-nav='arc'] .nav-item[data-room='search']:not(.active) {
-  background: transparent;
-}
-
-:root[data-nav='arc'] .nav-item[data-room='search']:not(.active):is(:hover, :focus-visible) {
-  background: var(--color-surface);
-}
-
-:root[data-nav='arc'] .nav-item[data-room='search'] > .icon,
-:root[data-nav='arc'] .nav.compact .nav-item > .icon {
-  width: 17px;
-  height: 17px;
-  stroke-width: 2.1;
-}
-
-:root[data-nav='arc'] .nav.compact .nav-item {
-  width: 40px;
-}
-
-/* The indicator carries no fill: only its arc shows, a slice of the logo's
-   ring (thick in the middle, thinning to nothing at its ends). */
-:root[data-nav='arc'] .nav-indicator {
-  background: none;
-  box-shadow: none;
-  transition:
-    transform var(--arc-glide) var(--arc-ease),
-    width var(--arc-glide) var(--arc-ease),
-    height var(--arc-glide) var(--arc-ease),
-    opacity var(--duration-fast) var(--ease);
-}
-
-:root[data-nav='arc'] .nav-indicator::after,
-:root[data-nav='arc'] .nav:has(.nav-item[data-room='search'].active) .nav-indicator::after {
-  bottom: 1px;
-  width: 24px;
-  height: 7px;
-  border-block-end: 2.5px solid var(--color-accent);
-  border-radius: 0 0 50% 50% / 0 0 100% 100%;
-  background: none;
-}
-
-:root[data-nav='arc'] .nav:has(.nav-item[data-room='search'].active) .nav-indicator::after {
-  width: 18px;
-}
-
-/* On light themes the links are dark: over art that runs under the bar
-   (Home's cinematic banner, the Showcase title page) they turn light until
-   the page scrolls, as the wordmark does (home.css, showcase.css). */
-:root[data-nav='arc'][data-theme='light'][data-hero='cinematic'] #app:has(> .outlet > .home.view-shown):not(:has(> .outlet.scrolled)) > .titlebar .nav,
-:root[data-nav='arc'][data-theme='light'] #app:has(> .outlet > .detail.showcase):not(:has(> .outlet.scrolled)) > .titlebar .nav {
-  --color-text: #f4f2ef;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
-}
-
-/* ── The end group: avatar (with the profile's name when there's room), bell and Quick settings ── */
-
-:root[data-nav='arc'] .titlebar-tools {
-  display: flex;
-  align-items: center;
-  align-self: center;
-  gap: 2px;
-  /* Its buttons' height, not the whole bar's (styles.css), so it floats off the window's top edge. */
-  height: auto;
-  margin-inline-end: var(--space-3);
-  padding: 4px;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-glass) 72%, transparent);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
-  /* It floats over banner art: the blur keeps its icons readable on bright frames. */
-  backdrop-filter: blur(20px) saturate(1.3);
-}
-
-:root[data-effects='reduced'][data-nav='arc'] .titlebar-tools {
-  background: var(--color-glass);
-  backdrop-filter: none;
-}
-
-:root[data-nav='arc'] .titlebar-tools > :is(.profile-button, .alerts-button, .settings-button) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 36px;
-  margin: 0;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--color-text);
-  transition: background var(--duration-fast) var(--ease);
-}
-
-:root[data-nav='arc'] .titlebar-tools > :is(.alerts-button, .settings-button) {
-  width: 38px;
-}
-
-:root[data-nav='arc'] .titlebar-tools > :is(.alerts-button, .settings-button)[hidden] {
-  display: none;
-}
-
-:root[data-nav='arc'] .titlebar-tools > :is(.profile-button, .alerts-button, .settings-button):hover,
-:root[data-nav='arc'] .titlebar-tools > .settings-button.active {
-  background: color-mix(in srgb, var(--color-text) 12%, transparent);
-}
-
-:root[data-nav='arc'] .titlebar-tools > :is(.alerts-button, .settings-button) .icon {
-  width: 19px;
-  height: 19px;
-}
-
-:root[data-nav='arc'] .titlebar-tools > .profile-button {
-  gap: var(--space-2);
-  padding: 2px;
-}
-
-:root[data-nav='arc'] .titlebar-tools > .profile-button .avatar {
-  width: 32px;
-  height: 32px;
-}
-
-/* The avatar's own hover ring would double the group's hover. */
-:root[data-nav='arc'] .titlebar-tools > .profile-button:hover .avatar {
-  box-shadow: none;
-}
-
-/* The badge sits on the bell's shoulder, ringed in the group's colour. */
-:root[data-nav='arc'] .titlebar-tools .alerts-badge {
-  inset-block-start: 1px;
-  inset-inline-end: 1px;
-  box-shadow: 0 0 0 2px var(--color-glass);
-}
-
-@media (min-width: 1280px) {
-  :root[data-nav='arc'] .titlebar-tools > .profile-button {
-    padding-inline-end: var(--space-3);
+/* The pill in the middle at the top sits in the title bar's own row, between the wordmark and the buttons,
+   instead of a row of its own under it (that strip was wasted under an empty bar). The bar around it stays
+   the drag region. At the top's start or end it would cover the wordmark or the buttons, so those keep the row,
+   as does a window too narrow for the pill between the wordmark and the buttons. */
+@media (min-width: 1600px) {
+  :root[data-nav='dock'][data-nav-place='top'] .nav {
+    inset-block-start: calc((var(--header-height) - var(--nav-pill-h, 44px)) / 2);
   }
 
-  :root[data-nav='arc'] .titlebar-tools .profile-name {
-    display: block;
-    max-width: 14ch;
-    overflow: hidden;
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    unicode-bidi: plaintext;
+  :root[data-nav='dock'][data-nav-place='top'] .outlet {
+    padding-block-start: 0;
+    scroll-padding-block-start: 0;
+  }
+
+  /* Scrolled, the page eases out under the title row (pill, wordmark, buttons) instead of being sliced by it. */
+  :root[data-nav='dock'][data-nav-place='top'] .outlet.scrolled {
+    mask-image: linear-gradient(to bottom, transparent calc(var(--header-height) * 0.4), #000 calc(var(--header-height) + var(--space-3)));
+  }
+
+  :root[data-nav='dock'][data-nav-place='top'][data-hero='cinematic'] .outlet > .home .hero {
+    --hero-top: var(--header-height);
+  }
+
+  :root[data-nav='dock'][data-nav-place='top'] .outlet > .detail.showcase:not(.panel) .detail-hero {
+    padding-block-start: var(--header-height);
+  }
+
+  :root[data-nav='dock'][data-nav-place='top'] #app > .offline-banner {
+    margin-block-start: 0;
+  }
+
+  /* The avatar, bell and Quick settings capsule stays in the row too, beside the window's buttons, rather than
+     dropping level with a pill that's no longer below (it would land on the banner). */
+  :root[data-nav='dock'][data-nav-place='top']:not([data-nav-place='top-end'])[data-tint='on']:not([data-effects='reduced'], [data-theme='light']) .titlebar-tools {
+    position: static;
+    margin-inline-end: var(--space-2);
   }
 }

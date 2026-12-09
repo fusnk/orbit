@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
-import { arcIndexOf, arcsFor, ratingHeat, seasonRatings, storyArcs } from './episode-extras';
+import { arcIndexOf, arcsFor, ratingHeat, ratingStrip, seasonRatings, storyArcs } from './episode-extras';
 import type { Season } from './titles';
 
 const episode = (number: number) => ({ id: `tt1:1:${number}`, number, title: `Episode ${number}` });
@@ -42,6 +42,17 @@ describe('episode extras', () => {
     expect(await seasonRatings({ id: 'tt1', type: 'movie' }, 1)).toBeNull();
     expect(await storyArcs({ id: 'kitsu:1', type: 'series' })).toBeNull();
     expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it('rates the episodes of a show the TMDB addon names by TMDB id, and finds its arcs, by its IMDb id', async () => {
+    const found = [{ imdbId: 'tt0388629', kind: 'series', name: 'One Piece', poster: null, background: null, year: null, overview: null }];
+    invoke.mockImplementation((cmd: string, args?: { imdbId?: string }) =>
+      Promise.resolve(
+        cmd === 'tmdb_title_by_id' ? found : args?.imdbId !== 'tt0388629' ? null : cmd === 'tmdb_season_ratings' ? [{ episode: 1, rating: 8.4, votes: 90 }] : [{ name: 'Romance Dawn', episodes: [{ season: 1, episode: 1 }] }],
+      ),
+    );
+    expect((await seasonRatings({ id: 'tmdb:37854', type: 'series' }, 1))?.get(1)).toEqual({ rating: 8.4, votes: 90 });
+    expect(await storyArcs({ id: 'tmdb:37854', type: 'series' })).toEqual([{ name: 'Romance Dawn', episodes: [{ season: 1, episode: 1 }] }]);
   });
 
   it('refuses ratings out of range', async () => {
@@ -90,5 +101,21 @@ describe('episode extras', () => {
       ['Romance Dawn', ['1x1', '1x2', '2x1']],
       ['Orange Town', ['2x2', '3x1', '3x2']],
     ]);
+  });
+});
+
+describe("a season's ratings strip", () => {
+  it('needs three rated episodes', () => {
+    expect(ratingStrip([8, undefined, 7])).toBeNull();
+    expect(ratingStrip([])).toBeNull();
+    expect(ratingStrip([8, 7, 9])).not.toBeNull();
+  });
+
+  it('scales 5–10 to the bar, keeps a sliver below that, and leaves unrated episodes empty', () => {
+    expect(ratingStrip([10, 7.5, 5, 2, undefined])!.heights).toEqual([1, 0.5, 0.08, 0.08, null]);
+  });
+
+  it('marks the best episode, and every one tied for it', () => {
+    expect([...ratingStrip([8.1, 9.2, 7, 9.2])!.best]).toEqual([1, 3]);
   });
 });

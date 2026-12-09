@@ -12,11 +12,12 @@
  */
 import { t } from '../../i18n';
 import type { RoomContext } from '../../app/router';
-import { regionName, regionShortName, streamingRegion } from '../../catalog/streaming';
+import { pickedServices, regionName, regionShortName, streamingRegion } from '../../catalog/streaming';
 import { streamingCatalog, streamingServices, tmdbSourcePage, type StreamingService } from '../../catalog/tmdb';
 import type { CatalogRef, Title } from '../../catalog/titles';
 import { rail } from '../../components/cards';
-import { icon, type IconName } from '../../components/icons';
+import { icon } from '../../components/icons';
+import { scrollFade } from '../../components/scroll-fade';
 import { serviceLogo } from '../../components/service-logo';
 import { h } from '../../lib/dom';
 import { appearance, ROW_STYLE_CHANGED } from '../../theme/appearance';
@@ -27,18 +28,6 @@ import { runtimeMinutes } from './moods';
 import { catalogGenres, loadCatalogGenre, moodPool, moodTitles, styledRail } from './row-render';
 import type { TitleActions } from './sections';
 
-const CHIP_ICONS: Record<ChipId, IconName> = {
-  action: 'bolt',
-  funny: 'smile',
-  'feel-good': 'sun',
-  edge: 'pulse',
-  scare: 'ghost',
-  'mind-bending': 'spiral',
-  romance: 'heart',
-  short: 'clock',
-  greats: 'star',
-  country: 'globe',
-};
 
 /** Titles a chip's row shows at most (a catalog page, or TMDB's first page). */
 const CHIP_TITLES = 20;
@@ -108,11 +97,14 @@ export async function moodChips(refs: readonly CatalogRef[], tmdb: boolean): Pro
  */
 export function moodChipsRow(options: { refs: () => readonly CatalogRef[]; tmdb: boolean; actions: TitleActions; signal?: AbortSignal }): HTMLElement & { refresh(): void } {
   const title = t('homerows.chips.title');
-  const group = h('div', {
-    class: 'chips mood-chips',
-    role: 'group',
-    'aria-label': title,
-  });
+  // Fades at an edge with more chips beyond it, like the rows below, rather than cutting a chip mid-word.
+  const group = scrollFade(
+    h('div', {
+      class: 'chips mood-chips',
+      role: 'group',
+      'aria-label': title,
+    }),
+  );
   const results = h('div', { class: 'mood-chips-results' });
   const section = h('section', { class: 'rail mood-chips-row' }, h('div', { class: 'rail-header' }, h('div', { class: 'rail-titles' }, h('h2', { class: 'rail-heading' }, title), h('span', { class: 'rail-source' }, t('homerows.chips.hint')))), group, results);
   let picked: ChipId | null = null;
@@ -143,7 +135,9 @@ export function moodChipsRow(options: { refs: () => readonly CatalogRef[]; tmdb:
             'data-focus-id': `mood-chip:${chip}`,
             ...(country ? { title: label, 'aria-label': label } : {}),
           },
-          icon(CHIP_ICONS[chip]),
+          // Moods are words (a stock icon in every pill read as generated); the country chip keeps its globe, as its
+          // text is only a country's short name.
+          country ? icon('globe') : '',
           h('span', {}, country ? regionShortName(region) : label),
         );
         button.addEventListener('click', () => {
@@ -202,18 +196,20 @@ export function onlyOnRow(actions: TitleActions, ctx: RoomContext, signal?: Abor
     results.replaceChildren(row);
   };
 
-  /** The region the services shown are for, and which listing is the latest asked for. */
-  let shownRegion: string | null = null;
+  /** The region and picked services the tiles shown are for, and which listing is the latest asked for. */
+  let shownFor: string | null = null;
   let fills = 0;
   const fill = () => {
     const run = ++fills;
-    void streamingRegion()
-      .then(async (region) => {
-        // Picking services (which also says the streaming settings changed) doesn't change this row.
-        if (region === shownRegion) return;
-        const services = (await streamingServices(region)) ?? [];
+    void Promise.all([streamingRegion(), pickedServices().catch(() => [] as string[])])
+      .then(async ([region, mine]) => {
+        const key = `${region}|${mine.join(',')}`;
+        if (key === shownFor) return;
+        // The services picked in Settings already have "Your services" and a "Popular on …" row each: offered
+        // here too, "Only on Netflix" repeated "Popular on Netflix" title for title. This row is for the others.
+        const services = ((await streamingServices(region)) ?? []).filter((service) => !mine.includes(service.key));
         if (run !== fills) return;
-        shownRegion = region;
+        shownFor = key;
         const tiles = services.map((service) => {
           const tile = h(
             'button',

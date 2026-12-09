@@ -75,6 +75,8 @@ export const playerplus: Catalog<typeof source> = {
   'playerplus.keys.number-jump-keys': '0 – 9',
   'playerplus.keys.hold-boost': 'Putar 2× selama ditahan',
   'playerplus.keys.hold-boost-keys': 'Tahan {key}',
+  'playerplus.keys.channel-previous': 'Saluran sebelumnya',
+  'playerplus.keys.channel-next': 'Saluran berikutnya',
 
   // Lock
   'playerplus.lock.action': 'Kunci kontrol',

@@ -226,7 +226,7 @@ fn poll(app: &AppHandle, session: u64, load: u64) {
         }
         if let Some(code) = &snapshot.error {
             // The page decides what's next (another source, or a message); a new open polls anew.
-            emit(PlayerEvent::Error { message: code.clone() });
+            emit(PlayerEvent::Error { message: code.clone(), http_status: None });
             break;
         }
         if snapshot.ready && !ready {

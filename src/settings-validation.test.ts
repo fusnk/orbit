@@ -43,6 +43,10 @@ describe('settings readers fall back on junk', () => {
     expect(defaults.rowStyle).toBe('poster');
     expect(parseAppearance({ rowStyle: 'landscape' }).rowStyle).toBe('landscape');
     for (const odd of ['top10', 'portrait', 'square', 1]) expect(parseAppearance({ rowStyle: odd }).rowStyle).toBe('poster');
+    // The Settings backdrop is on unless switched off; anything but `false` keeps it.
+    expect(parseAppearance(null).settingsBackdrop).toBe(true);
+    expect(parseAppearance({ settingsBackdrop: false }).settingsBackdrop).toBe(false);
+    for (const odd of ['off', 0, null]) expect(parseAppearance({ settingsBackdrop: odd }).settingsBackdrop).toBe(true);
   });
 
   it('subtitle style', () => {

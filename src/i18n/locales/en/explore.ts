@@ -155,6 +155,9 @@ export const explore = {
   'explore.filters.released': 'Released',
   'explore.filters.any-time': 'Any time',
   'explore.filters.decade': '{decade}s',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'Since {year}',
+  'explore.filters.years-until': 'Up to {year}',
   'explore.filters.year': 'Year',
   'explore.filters.any-year': 'Any year',
   'explore.filters.certification': 'Age rating',
@@ -170,4 +173,8 @@ export const explore = {
   'explore.filters.reset': 'Clear filters',
   'explore.filters.empty': 'Nothing matches these filters',
   'explore.filters.empty-detail': 'Try loosening or clearing some of them.',
+  'explore.for-you.title': 'We think you’ll love this',
+  'explore.platforms.title': 'Browse by platform',
+  'explore.themes.label': 'Themed rows, part {n}',
+  'explore.talked-about.title': 'Everyone’s talking about this',
 };

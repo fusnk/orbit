@@ -91,6 +91,12 @@ export function openTonight(ctx: RoomContext): void {
     return group;
   }
 
+  const unwatched = createSwitch(t('insights.surprise.unwatched'), choice.unwatchedOnly, (on) => {
+    choice.unwatchedOnly = on;
+    refresh(true);
+  });
+  // Its name at the start and the switch at the end, as in Surprise me.
+  unwatched.classList.add('wide');
   const field = (label: string, control: HTMLElement) => h('div', { class: 'surprise-field' }, h('span', { class: 'surprise-label' }, label), control);
 
   const content = h(
@@ -100,10 +106,7 @@ export function openTonight(ctx: RoomContext): void {
     h('p', { class: 'tonight-intro muted' }, t('tonight.intro')),
     field(t('tonight.time'), segments()),
     field(t('tonight.mood'), moodChips()),
-    createSwitch(t('insights.surprise.unwatched'), choice.unwatchedOnly, (on) => {
-      choice.unwatchedOnly = on;
-      refresh(true);
-    }),
+    unwatched,
     live,
     picks,
   );

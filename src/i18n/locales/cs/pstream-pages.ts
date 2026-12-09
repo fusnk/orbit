@@ -8,6 +8,7 @@ export const pstreamPages: Catalog<typeof source> = {
   'pages.open.imdb': 'Otevřít na IMDb',
   'pages.open.tmdb': 'Otevřít na TMDB',
   'pages.open.letterboxd': 'Otevřít na Letterboxd',
+  'pages.open.on': 'Otevřít na…',
   'pages.undo': 'Vrátit',
   'pages.shortcut.save-card': 'Uložit vybraný titul do Mé knihovny',
   'pages.cards.actions': 'Rychlé akce na kartách',

@@ -160,6 +160,7 @@ describe('simple view (advanced rows)', () => {
         'fun.settings.quips',
         'fun.settings.hints',
         'fun.settings.seasonal',
+        'fun.settings.snow',
         'funlangs.setting',
         'ambient.settings.source',
         'ambient.settings.clock',
@@ -209,11 +210,12 @@ describe('simple view (advanced rows)', () => {
         'settings.playback.pause-minimized',
         'settings.playback.keep-fullscreen',
         'playerplus.settings.grayscale',
+        'settings.player.content-advisory',
         'settings.video.previews',
         'settings.player.rewind',
         'local.external.heading',
       ],
-      subtitles: ['settings.subtitles.forced', 'settings.subtitles.auto-sync', 'subs.settings.keep-lyrics', 'playertools.caps.setting', 'subs.style.opacity', 'subs.style.box-colour', 'subs.style.box-opacity', 'settings.subtitles.outline', 'subs.style.outline-colour', 'settings.subtitles.bold'],
+      subtitles: ['settings.subtitles.addon', 'settings.subtitles.forced', 'settings.subtitles.auto-sync', 'subs.settings.keep-lyrics', 'playertools.caps.setting', 'subs.style.opacity', 'subs.style.box-colour', 'subs.style.box-opacity', 'settings.subtitles.outline', 'subs.style.outline-colour', 'settings.subtitles.bold'],
       'picture-sound': ['settings.video.picture', 'settings.video.hwdec', 'settings.video.hdr', 'settings.video.hdr-subtitles', 'settings.video.smooth-motion', 'settings.subtitles.passthrough', 'settings.subtitles.avoid'],
       addons: [
         'settings.playback.source-fails',
@@ -232,6 +234,7 @@ describe('simple view (advanced rows)', () => {
       accounts: [
         'integrations.discord.hide-title',
         'integrations.discord.poster',
+        'integrations.discord.channel-logo',
         'integrations.discord.time',
         'integrations.discord.while-paused',
         'integrations.discord.while-browsing',
@@ -274,6 +277,19 @@ describe('simple view (advanced rows)', () => {
         expect(labels.filter((label, i) => labels.indexOf(label) !== i), `${language}: ${c.id}`).toEqual([]);
       }
     }
+  });
+
+  it('lists no two entries of a category under the same name (the palette shows them side by side, same place)', () => {
+    // Jellyfin's and Plex's both said "Server · Settings · Accounts & Services".
+    const twice: string[] = [];
+    for (const [language, catalog] of Object.entries(CATALOGS)) {
+      const named = (key: MessageKey) => (catalog as Partial<Record<string, string>>)[key] ?? en[key];
+      for (const c of CATEGORIES) {
+        const labels = SETTINGS_ENTRIES.filter((e) => e.category === c.id).map((e) => `${e.tab ?? ''}/${named(e.label)}`);
+        twice.push(...labels.filter((label, i) => labels.indexOf(label) !== i).map((label) => `${language}: ${c.id}${label}`));
+      }
+    }
+    expect(twice).toEqual([]);
   });
 });
 

@@ -31,7 +31,7 @@ const SIGNED_IN_EVENT: &str = "stremio://signed-in";
 /// What `call` answers when Stremio has ended the session (src/library/stremio-sync.ts knows it too).
 const SESSION_ENDED: &str = "err.stremio.session-ended";
 
-fn key_entry(profile: &str) -> String {
+pub(crate) fn key_entry(profile: &str) -> String {
     format!("stremio-auth.{profile}")
 }
 
@@ -90,7 +90,7 @@ async fn call(method: &str, body: Value) -> Result<Value, String> {
             Some("Session does not exist") => SESSION_ENDED.into(),
             // Stremio's other messages are English and technical: logged, not shown.
             Some(m) => {
-                eprintln!("stremio: {method} refused: {}", m.chars().take(200).collect::<String>());
+                crate::diagnostics::warn(&format!("stremio: {method} refused: {}", m.chars().take(200).collect::<String>()));
                 "err.stremio.refused".into()
             }
             None => "err.stremio.refused".into(),
@@ -416,12 +416,50 @@ fn new_item(p: &WatchPatch, now: &str) -> Value {
     })
 }
 
-/// `item` with Orbit's watch state written into it; other fields kept.
+/// Whether Stremio's own state was watched later than `last_watched` (ms): on another
+/// device, after Orbit's change was made but before it went out (sent late, after a
+/// while offline). Both are UTC times ("…Z"), compared to the second; one in another
+/// form counts as older, as before.
+fn watched_later_there(state: &Value, last_watched: i64) -> bool {
+    let ours = rfc3339(last_watched);
+    state
+        .get("lastWatched")
+        .and_then(Value::as_str)
+        // Plain ASCII up to the seconds: other text from the server could split a character at
+        // byte 19 (a panic) or sort above any real time (Orbit's change never going in).
+        .filter(|theirs| theirs.len() >= 20 && theirs.ends_with('Z') && theirs.as_bytes()[10] == b'T' && theirs.as_bytes()[..19].is_ascii())
+        .is_some_and(|theirs| matches!((theirs.get(..19), ours.get(..19)), (Some(a), Some(b)) if a > b))
+}
+
+/// `item` with Orbit's watch state written into it; other fields kept. Where it was
+/// watched later on another device, only the watched-episodes field can still go in.
 fn apply_patch(mut item: Value, p: &WatchPatch, now: &str) -> Value {
     if !item.get("state").is_some_and(Value::is_object) {
         item["state"] = json!({});
     }
     let state = &mut item["state"];
+    let played = !watched_later_there(state, p.last_watched);
+    if played {
+        write_progress(state, p);
+    }
+    // Only over the field the page merged with: one changed since (marks made
+    // on another device in between) is kept, and the page's marks go next time.
+    if let Some(field) = &p.watched_field
+        && state.get("watched").and_then(Value::as_str) == p.watched_base.as_deref()
+    {
+        state["watched"] = json!(field);
+    }
+    // Taken out of the library there, then played here: back in Stremio's Continue Watching, as
+    // playing it in Stremio does (stremio-core shows `!removed || temp`), still out of the library.
+    if played && p.time_offset > 0 && item.get("removed").and_then(Value::as_bool) == Some(true) {
+        item["temp"] = json!(true);
+    }
+    item["_mtime"] = json!(now);
+    item
+}
+
+/// Orbit's position, episode and watched mark, into Stremio's state.
+fn write_progress(state: &mut Value, p: &WatchPatch) {
     state["lastWatched"] = json!(rfc3339(p.last_watched));
     state["timeOffset"] = json!(p.time_offset);
     if p.duration > 0 {
@@ -441,15 +479,6 @@ fn apply_patch(mut item: Value, p: &WatchPatch, now: &str) -> Value {
         }
         _ => {}
     }
-    // Only over the field the page merged with: one changed since (marks made
-    // on another device in between) is kept, and the page's marks go next time.
-    if let Some(field) = &p.watched_field
-        && state.get("watched").and_then(Value::as_str) == p.watched_base.as_deref()
-    {
-        state["watched"] = json!(field);
-    }
-    item["_mtime"] = json!(now);
-    item
 }
 
 /// The patches fit to send, and how many weren't. A bad one is left out
@@ -464,14 +493,14 @@ fn sendable(patches: &[WatchPatch]) -> (Vec<&WatchPatch>, usize) {
 /// Stremio's watched-episodes field for some series (None: it has none), for
 /// the page to add its marks to before a push, so none made elsewhere are lost.
 #[tauri::command]
-pub async fn stremio_library_watched(active: State<'_, ActiveProfile>, ids: Vec<String>) -> Result<HashMap<String, Option<String>>, String> {
+pub async fn stremio_library_watched(active: State<'_, ActiveProfile>, ids: Vec<String>, profile: Option<String>) -> Result<HashMap<String, Option<String>>, String> {
     if ids.len() > MAX_PUSH {
         return Err("too many changes".into());
     }
     for id in &ids {
         crate::library::check_id(id)?;
     }
-    let key = auth_key(&active)?.ok_or("err.stremio.sign-in-first")?;
+    let key = auth_key_for(&active.id_for(profile.as_deref())?)?.ok_or("err.stremio.sign-in-first")?;
     let current = call("datastoreGet", json!({ "authKey": key, "collection": LIBRARY, "ids": ids, "all": false })).await?;
     Ok(watched_fields(&current, &ids))
 }
@@ -496,12 +525,14 @@ fn watched_fields(current: &Value, ids: &[String]) -> HashMap<String, Option<Str
 /// Writes Orbit's watch state for some titles into the account's library;
 /// returns how many were left out as invalid (not worth sending again).
 #[tauri::command]
-pub async fn stremio_library_push(active: State<'_, ActiveProfile>, patches: Vec<WatchPatch>) -> Result<usize, String> {
+/// `profile` is whose changes they are: refused once another profile is active,
+/// so a push still going during a profile switch can't write into its account.
+pub async fn stremio_library_push(active: State<'_, ActiveProfile>, patches: Vec<WatchPatch>, profile: Option<String>) -> Result<usize, String> {
     if patches.len() > MAX_PUSH {
         return Err("too many changes".into());
     }
     // Asked first, so a signed-out profile hears so even when nothing is fit to send.
-    let key = auth_key(&active)?.ok_or("err.stremio.sign-in-first")?;
+    let key = auth_key_for(&active.id_for(profile.as_deref())?)?.ok_or("err.stremio.sign-in-first")?;
     let (patches, skipped) = sendable(&patches);
     if patches.is_empty() {
         return Ok(skipped);
@@ -586,6 +617,26 @@ mod tests {
     }
 
     #[test]
+    fn keeps_progress_made_on_another_device_after_orbits_change() {
+        // Orbit's change is from 2025-10-03T09:41:07Z, sent late; the phone watched further at 10:05.
+        let item = json!({ "_id": "tt1", "state": { "lastWatched": "2025-10-03T10:05:00.000Z", "timeOffset": 2_400_000, "video_id": "tt1", "timesWatched": 0 } });
+        let out = apply_patch(item, &patch(Some(true)), "now");
+        assert_eq!(out["state"]["timeOffset"], 2_400_000);
+        assert_eq!(out["state"]["lastWatched"], "2025-10-03T10:05:00.000Z");
+        assert_eq!(out["state"]["timesWatched"], 0);
+        // Watched there earlier (or in a form that can't be compared): Orbit's goes in, as before.
+        // Text that isn't plain ASCII (bad data from the server) is one too: not a crash, and not "later".
+        for theirs in ["2025-10-03T09:00:00.000Z", "2025-10-03T09:41:07Z", "2025-10-03T12:05:00+02:00", "garbage", "2025-10-03T09:41:0\u{e9}.000Z", "2025-\u{e9}-03T09:41:07.000Z"] {
+            let item = json!({ "_id": "tt1", "state": { "lastWatched": theirs, "timeOffset": 5 } });
+            assert_eq!(apply_patch(item, &patch(None), "now")["state"]["timeOffset"], 600_000, "{theirs}");
+        }
+        // Its watched-episodes field still goes in over the one it was merged with.
+        let merged = WatchPatch { watched_field: Some("tt1:1:2:eJyTBQAABAAE".into()), watched_base: Some("tt1:1:1:eJxjBAAAAgAC".into()), ..patch(None) };
+        let item = json!({ "_id": "tt1", "state": { "lastWatched": "2025-10-03T10:05:00.000Z", "watched": "tt1:1:1:eJxjBAAAAgAC" } });
+        assert_eq!(apply_patch(item, &merged, "now")["state"]["watched"], "tt1:1:2:eJyTBQAABAAE");
+    }
+
+    #[test]
     fn writes_the_watched_field_only_over_the_one_it_was_merged_with() {
         let item = |field: Option<&str>| json!({ "_id": "tt1", "state": { "watched": field } });
         let merged = WatchPatch { watched_field: Some("tt1:1:2:eJyTBQAABAAE".into()), watched_base: Some("tt1:1:1:eJxjBAAAAgAC".into()), ..patch(None) };
@@ -608,6 +659,16 @@ mod tests {
         assert_eq!(fields.len(), 3);
         assert_eq!(fields["tt1"].as_deref(), Some("tt1:1:1:a"));
         assert_eq!((fields["tt2"].as_deref(), fields["tt3"].as_deref()), (None, None));
+    }
+
+    #[test]
+    fn played_here_after_leaving_the_library_there_shows_in_continue_watching() {
+        let removed = json!({ "_id": "tt1", "type": "movie", "removed": true, "temp": false, "state": {} });
+        let item = apply_patch(removed.clone(), &WatchPatch { time_offset: 600_000, ..patch(None) }, "now");
+        assert_eq!((item["removed"].as_bool(), item["temp"].as_bool()), (Some(true), Some(true)));
+        // Back at the start (taken out of Continue Watching here): it stays out.
+        let item = apply_patch(removed, &WatchPatch { time_offset: 0, ..patch(None) }, "now");
+        assert_eq!(item["temp"].as_bool(), Some(false));
     }
 
     #[test]

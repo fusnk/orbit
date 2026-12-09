@@ -91,12 +91,15 @@ export function errorText(err: unknown, options: { service?: ErrorService; fallb
 }
 
 /** Why a source didn't play (mpv's error text, or a failed open), in the person's words. */
-export function playbackText(reason: unknown): string {
+export function playbackText(reason: unknown, onDisk = false): string {
   const found = classify(reason);
   if (found.cause === 'signed-out' && found.service) return t(AUTH_TEXT[found.service]);
   const coded = codedText(reason);
   if (coded) return coded;
-  const failure = playbackFailure(reason, online());
+  // A file on this computer (a download, a file from this PC) didn't fail for want of a connection.
+  const failure = playbackFailure(reason, onDisk || online());
+  // The stream's server asked Orbit to slow down (its status comes from mpv's log, see failover.ts `withHttpStatus`).
+  if (failure === 'loading-failed' && /\(HTTP (?:429|503)\)$/.test(typeof reason === 'string' ? reason : '')) return t('states.cause.busy');
   if (failure === 'offline') return t('states.cause.offline');
   // Orbit's own sentences (a torrent that found no video, say) say more than "stopped working".
   const sentence = failure === 'failed' && language() === 'en' ? safeSentence(reason) : null;

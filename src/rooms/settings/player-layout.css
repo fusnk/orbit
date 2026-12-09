@@ -454,18 +454,18 @@
 
 /* Cinema: volume top start, plain glyphs in the middle, and at the bottom the
    title over a thin line, three small icons at its end, two outlined pills under it. */
-.pl-mini[data-layout='cinema'] :is(.pl-vol, .pl-play, .pl-skip, .pl-badges, .pl-time) {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) :is(.pl-vol, .pl-play, .pl-skip, .pl-badges, .pl-time) {
   display: none;
 }
 
 /* Top start: the volume as a slim line (drawn by the Back part, which Cinema doesn't show). */
-.pl-mini[data-layout='cinema'] .pl-back {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-back {
   width: calc(14 * var(--u) * var(--s));
   height: calc(0.9 * var(--u) * var(--s));
   border-radius: var(--u);
 }
 
-.pl-mini[data-layout='cinema'] .pl-center {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-center {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -475,7 +475,7 @@
   translate: -50% -50%;
 }
 
-.pl-mini[data-layout='cinema'] .pl-c-play {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-c-play {
   width: calc(6 * var(--u) * var(--s));
   height: calc(6 * var(--u) * var(--s));
   border-radius: 0;
@@ -484,61 +484,223 @@
   clip-path: polygon(15% 5%, 95% 50%, 15% 95%);
 }
 
-.pl-mini[data-layout='cinema'] .pl-c-skip {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-c-skip {
   width: calc(4.4 * var(--u) * var(--s));
   height: calc(4.4 * var(--u) * var(--s));
   background: none;
   box-shadow: inset 0 0 0 calc(0.5 * var(--u)) rgba(255, 255, 255, 0.9);
 }
 
-.pl-mini[data-layout='cinema'] .pl-bottom {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-bottom {
   gap: calc(1.6 * var(--u));
   padding: calc(10 * var(--u)) calc(12 * var(--u)) calc(4 * var(--u));
 }
 
-.pl-mini[data-layout='cinema'] .pl-row {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-row {
   order: -1;
   gap: calc(1.4 * var(--u));
 }
 
-.pl-mini[data-layout='cinema'] .pl-name {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-name {
   width: calc(30 * var(--u) * var(--s));
   height: calc(2.4 * var(--u) * var(--s));
   margin: 0 auto 0 0;
 }
 
-.pl-mini[data-layout='cinema'] .pl-btn {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-btn {
   width: calc(2.4 * var(--u) * var(--s));
   height: calc(2.4 * var(--u) * var(--s));
 }
 
-.pl-mini[data-layout='cinema'] .pl-seek {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-seek {
   height: calc(0.8 * var(--u) * var(--s));
 }
 
-.pl-mini[data-layout='cinema'] .pl-fill {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-fill {
   background: #fff;
 }
 
-.pl-mini[data-layout='cinema'] .pl-row2 {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-row2 {
   display: flex;
   gap: calc(1.4 * var(--u));
   margin-top: calc(0.6 * var(--u));
 }
 
-.pl-mini[data-layout='cinema'] .pl-pill {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-pill {
   width: calc(9 * var(--u) * var(--s));
   height: calc(3.2 * var(--u) * var(--s));
   background: none;
   box-shadow: inset 0 0 0 calc(0.4 * var(--u)) rgba(255, 255, 255, 0.85);
 }
 
-.pl-mini[data-layout='cinema'] .pl-pill:first-child {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-pill:first-child {
   background: #fff;
 }
 
-.pl-mini[data-layout='cinema'] .pl-pill:last-child {
+.pl-mini:is([data-layout='cinema'], [data-layout='stage']) .pl-pill:last-child {
   display: none;
+}
+
+/* Stage: Cinema's drawing, with the accent's fill, a filled Next pill and the third pill (Source, Info). */
+.pl-mini[data-layout='stage'] .pl-fill,
+.pl-mini[data-layout='stage'] .pl-pill:first-child {
+  background: var(--color-accent);
+  box-shadow: none;
+}
+
+.pl-mini[data-layout='stage'] .pl-pill:last-child {
+  display: block;
+}
+
+/* Bar: one row under the timeline, the title in the middle, picture in picture at the top's end. */
+.pl-mini[data-layout='bar'] .pl-badges {
+  display: none;
+}
+
+.pl-mini:is([data-layout='bar'], [data-layout='pills']) .pl-chip {
+  width: calc(3.2 * var(--u) * var(--s));
+  margin-left: auto;
+  height: calc(3.2 * var(--u) * var(--s));
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+/* Pills: no shade; the buttons in light pills (each button's halo joins its neighbours'), grouped as in the player. */
+.pl-mini[data-layout='pills'] :is(.pl-top, .pl-bottom) {
+  background: none;
+}
+
+.pl-mini[data-layout='pills'] .pl-title {
+  display: block;
+  width: calc(20 * var(--u) * var(--s));
+  margin-right: auto;
+}
+
+.pl-mini[data-layout='pills'] :is(.pl-back, .pl-chip, .pl-play, .pl-skip, .pl-vol, .pl-next, .pl-btn, .pl-time) {
+  box-shadow: 0 0 0 calc(1.6 * var(--u)) rgba(255, 255, 255, 0.2);
+}
+
+.pl-mini[data-layout='pills'] :is(.pl-play, .pl-next) {
+  clip-path: none;
+  width: calc(3.2 * var(--u) * var(--s));
+  height: calc(3.2 * var(--u) * var(--s));
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.pl-mini[data-layout='pills'] .pl-row {
+  gap: calc(3 * var(--u));
+  padding: 0 calc(1.6 * var(--u)) calc(1.6 * var(--u));
+}
+
+.pl-mini[data-layout='pills'] :is(.pl-name, .pl-badges) {
+  display: none;
+}
+
+.pl-mini[data-layout='pills'] .pl-skip:nth-child(2) {
+  order: 1;
+}
+
+.pl-mini[data-layout='pills'] .pl-play {
+  order: 2;
+}
+
+.pl-mini[data-layout='pills'] .pl-skip:nth-child(3) {
+  order: 3;
+}
+
+.pl-mini[data-layout='pills'] .pl-next {
+  order: 4;
+}
+
+.pl-mini[data-layout='pills'] .pl-vol {
+  order: 5;
+  margin-left: calc(3.6 * var(--u));
+}
+
+.pl-mini[data-layout='pills'] .pl-time {
+  display: block;
+  order: 6;
+}
+
+.pl-mini[data-layout='pills'] .pl-btn {
+  order: 7;
+}
+
+.pl-mini[data-layout='pills'] .pl-btn:nth-child(9) {
+  margin-left: auto;
+}
+
+/* Reel: a big title at the top; play in the accent before the timeline; the season's episodes peeking in at the foot. */
+.pl-mini[data-layout='reel'] .pl-title {
+  display: block;
+  width: calc(36 * var(--u) * var(--s));
+  height: calc(3.4 * var(--u) * var(--s));
+}
+
+.pl-mini[data-layout='reel'] .pl-back {
+  width: calc(2.4 * var(--u) * var(--s));
+  height: calc(2.4 * var(--u) * var(--s));
+}
+
+.pl-mini[data-layout='reel'] .pl-chip {
+  display: none;
+}
+
+.pl-mini[data-layout='reel'] .pl-bottom {
+  padding-bottom: 0;
+}
+
+.pl-mini[data-layout='reel'] .pl-seek {
+  margin-left: calc(7 * var(--u) * var(--s));
+}
+
+.pl-mini[data-layout='reel'] .pl-seek::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(-7 * var(--u) * var(--s));
+  width: calc(3.6 * var(--u) * var(--s));
+  height: calc(3.6 * var(--u) * var(--s));
+  translate: 0 -50%;
+  background: var(--color-accent);
+  clip-path: polygon(15% 5%, 95% 50%, 15% 95%);
+}
+
+.pl-mini[data-layout='reel'] :is(.pl-play, .pl-skip, .pl-badges, .pl-next) {
+  display: none;
+}
+
+.pl-mini[data-layout='reel'] .pl-name {
+  width: calc(16 * var(--u) * var(--s));
+  height: calc(1.6 * var(--u) * var(--s));
+  margin: 0 auto 0 0;
+  opacity: 0.7;
+}
+
+.pl-mini[data-layout='reel'] .pl-vol {
+  order: 1;
+}
+
+.pl-mini[data-layout='reel'] .pl-btn {
+  order: 2;
+}
+
+.pl-mini[data-layout='reel'] .pl-row2 {
+  display: flex;
+  gap: calc(3 * var(--u));
+  margin-bottom: calc(-6 * var(--u) * var(--s));
+}
+
+.pl-mini[data-layout='reel'] .pl-pill {
+  width: calc(30 * var(--u) * var(--s));
+  height: calc(11 * var(--u) * var(--s));
+  border-radius: calc(1.2 * var(--u));
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.pl-mini[data-layout='reel'] .pl-pill:nth-child(2) {
+  box-shadow: inset 0 0 0 calc(0.6 * var(--u)) var(--color-accent);
 }
 
 /* TV: oversized round buttons, then a row of labelled ones. */

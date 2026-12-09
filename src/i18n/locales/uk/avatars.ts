@@ -83,6 +83,6 @@ export const avatars: Catalog<typeof source> = {
   'profile.stats.watchlist': 'Буду дивитися',
   'profile.stats.watching': 'Дивлюся',
   'profile.stats.completed': 'Переглянуто',
-  'profile.stats.hours': 'Годин перегляду',
+  'profile.stats.hours': 'Годин',
   'profile.stats.open-named': 'Відкрити «{tab}» у «Моїй бібліотеці»',
 };

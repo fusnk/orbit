@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALENDAR_FILTER, type CalendarFilter } from './release-calendar';
-import { chipUntil, comingSoon, dayOffset, upcomingCount, featuredRelease, isOut, premiere, radarReleases, shortUntil, upcomingGroups, weekColumns, whenLine, type RadarRank, type RadarRelease } from './release-radar';
+import { chipUntil, comingSoon, dayOffset, fromToday, upcomingCount, featuredRelease, isOut, premiere, radarReleases, shortUntil, upcomingGroups, weekColumns, whenLine, type RadarRank, type RadarRelease } from './release-radar';
 
 const today = new Date(2026, 9, 6);
 const day = (offset: number) => new Date(2026, 9, 6 + offset);
@@ -16,6 +16,13 @@ describe('day offsets', () => {
     expect(dayOffset(today, day(-2))).toBe(-2);
     // Late October has a 25-hour day in much of Europe; still 30 days.
     expect(dayOffset(today, day(30))).toBe(30);
+  });
+});
+
+describe('the releases from today on', () => {
+  it('drops past ones and keeps the order, so a long past cannot crowd out what is coming', () => {
+    const past = Array.from({ length: 3000 }, (_, i) => film(`old${i}`, -3000 + i));
+    expect(ids(fromToday([...past, film('today', 0), episode('soon', 2)], today))).toEqual(['today', 'soon']);
   });
 });
 

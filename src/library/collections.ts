@@ -313,4 +313,4 @@ export const removeFromCollection = (collectionId: string, titleId: string) => c
 export const importCollections = (drafts: readonly (CollectionDraft & { titles?: readonly Title[] })[]) =>
   change(() => invoke<number>('collection_import', { collections: drafts.map((d) => ({ ...toInput(d), items: (d.titles ?? []).map((t) => ({ titleId: t.id, title: snapshot(t) })) })) }));
 /** Saves an export where the person picks (Downloads suggested); resolves to its path, or `null` if cancelled. */
-export const saveExport = (text: string) => withDialog('collection_export_save', { text });
+export const saveExport = (text: string) => withDialog('collection_export_save', { text, utcOffset: new Date().getTimezoneOffset() });

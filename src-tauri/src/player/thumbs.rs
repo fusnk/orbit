@@ -5,14 +5,14 @@
 //! on a blocking thread, one preview at a time; the page coalesces requests.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use tauri::{AppHandle, Manager, State};
 
 use super::mpv::{Mpv, event};
-use super::{LIBMPV, STREAM_HARDENING, check_stream_url};
+use super::{STREAM_HARDENING, check_stream_url, set_required};
 
 const WIDTH: u32 = 288;
 const WAIT_LOADED: Duration = Duration::from_secs(15);
@@ -26,6 +26,34 @@ struct Thumbnailer {
     loaded: bool,
     /// The start that made it (see `Thumbs`): a later start or stop ends its waits.
     run: u64,
+    /// Counted until the mpv above has closed (fields drop in order).
+    _open: Open,
+}
+
+/// How many preview mpvs are open (see `running`).
+static OPEN: AtomicUsize = AtomicUsize::new(0);
+
+/// One preview mpv, counted while it's open.
+struct Open;
+
+impl Open {
+    fn new() -> Self {
+        OPEN.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        OPEN.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Whether a preview mpv is open. FFmpeg's log goes to the first mpv in the process, the player's
+/// (see real_mpv_tests.rs), so the player's log then also has the preview mpv's lines: an HTTP
+/// status there may be the answer to the preview's own requests for the stream.
+pub(super) fn running() -> bool {
+    OPEN.load(Ordering::SeqCst) > 0
 }
 
 impl Drop for Thumbnailer {
@@ -93,16 +121,19 @@ pub async fn thumbs_start(app: AppHandle, thumbs: State<'_, Thumbs>, url: String
     let mut name = [0u8; 8];
     getrandom::fill(&mut name).map_err(|e| e.to_string())?;
     let out = dir.join(format!("{}.raw", name.iter().map(|b| format!("{b:02x}")).collect::<String>()));
-    let library = app.path().resource_dir().map_err(|e| e.to_string())?.join(LIBMPV);
+    let library = super::libmpv(&app)?;
     let preview = (WIDTH, preview_height(width, height));
     let (slot, latest) = (thumbs.0.clone(), thumbs.1.clone());
     let run = latest.fetch_add(1, Ordering::SeqCst) + 1;
+    // The same way out as the playing stream, or a link tied to one connection shows only its error (see same_route.rs).
+    let proxy = if super::same_route::wanted(&url) { super::same_route::proxy().await } else { None };
     tauri::async_runtime::spawn_blocking(move || {
         let mut slot = slot.lock().map_err(|_| "previews unavailable")?;
         if latest.load(Ordering::SeqCst) != run {
             return Err("previews stopped".to_string());
         }
         *slot = None;
+        let open = Open::new();
         let mpv = Mpv::load(&library)?;
         let out_text = out.to_str().ok_or("unusable cache path")?;
         let scale = format!("scale=w={}:h={},format=fmt=bgra", preview.0, preview.1);
@@ -130,14 +161,17 @@ pub async fn thumbs_start(app: AppHandle, thumbs: State<'_, Thumbs>, url: String
         // The same hardening as the player: no mpv config or scripts, no
         // yt-dlp, and a remote playlist may not reach local files.
         for (name, value) in STREAM_HARDENING.iter().copied().chain(options) {
-            mpv.set_option(name, value).map_err(|e| format!("preview option {name}: {e}"))?;
+            set_required(&mpv, name, value).map_err(|e| format!("preview option {name}: {e}"))?;
+        }
+        if let Some(proxy) = &proxy {
+            mpv.set_option("http-proxy", proxy).map_err(|e| format!("preview option http-proxy: {e}"))?;
         }
         for name in ["osc", "load-stats-overlay", "load-osd-console", "load-auto-profiles"] {
             let _ = mpv.set_option(name, "no");
         }
         mpv.initialize()?;
         mpv.command(&["loadfile", &url])?;
-        *slot = Some(Thumbnailer { mpv, out, width: preview.0, height: preview.1, loaded: false, run });
+        *slot = Some(Thumbnailer { mpv, out, width: preview.0, height: preview.1, loaded: false, run, _open: open });
         Ok::<_, String>(preview)
     })
     .await
@@ -212,6 +246,15 @@ pub async fn thumbs_stop(thumbs: State<'_, Thumbs>) -> Result<(), String> {
 mod tests {
     use super::{Waited, event, preview_height, wait_for};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_preview_mpv_counts_as_running_until_it_closes() {
+        assert!(!super::running());
+        let open = super::Open::new();
+        assert!(super::running());
+        drop(open);
+        assert!(!super::running());
+    }
 
     #[test]
     fn a_stream_that_wont_open_is_not_waited_out() {

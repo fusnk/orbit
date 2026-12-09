@@ -12,6 +12,7 @@
 import type { RoomContext } from '../../app/router';
 import { reportError } from '../../app/errors';
 import { LETTERBOXD_CHANGED, letterboxdProfile } from '../../catalog/letterboxd';
+import { shownNow } from '../../catalog/parental';
 import { icon } from '../../components/icons';
 import { locale, t } from '../../i18n';
 import { h } from '../../lib/dom';
@@ -49,11 +50,13 @@ export function createProfileHeader(ctx: RoomContext): { element: HTMLElement; r
 
   /** Counts from what's already loaded (My Library's own sums: library/stats for the hours), each a link to its view. */
   function drawTiles(): void {
+    // What the profile's content limit lets it see, as My Library counts it: a Kids profile said "10 Watchlist" over a library showing 1.
+    const redraw = () => element.isConnected && drawTiles();
     const counts: { label: string; value: number; tab: LibraryTab }[] = [
-      { label: t('profile.stats.watchlist'), value: libraryEntries().length, tab: 'all' },
-      { label: t('profile.stats.watching'), value: continueWatching().length, tab: 'continue' },
-      { label: t('profile.stats.completed'), value: watchedTitles().length, tab: 'watched' },
-      { label: t('profile.stats.hours'), value: hoursOf(computeStats(watchHistory(), 'all').minutes), tab: 'stats' },
+      { label: t('profile.stats.watchlist'), value: shownNow(libraryEntries(), (e) => e.title, redraw).length, tab: 'all' },
+      { label: t('profile.stats.watching'), value: shownNow(continueWatching(), (e) => e.title, redraw).length, tab: 'continue' },
+      { label: t('profile.stats.completed'), value: shownNow(watchedTitles(), (w) => w.title, redraw).length, tab: 'watched' },
+      { label: t('profile.stats.hours'), value: hoursOf(computeStats(watchHistory({ kept: true }), 'all').minutes), tab: 'stats' },
     ];
     stats.replaceChildren(
       ...counts.map((stat) => {
@@ -87,8 +90,27 @@ export function createProfileHeader(ctx: RoomContext): { element: HTMLElement; r
     .catch((err: unknown) => reportError('Could not show the profile in Settings', err, 'warn'));
 
   for (const type of [STREMIO_SYNC_CHANGED, JELLYFIN_CHANGED, PLEX_CHANGED, CLOUD_CHANGED, LETTERBOXD_CHANGED]) document.addEventListener(type, () => void refresh());
-  onLibraryChange(drawTiles);
-  onWatchChange(drawTiles);
+  // Four counts in a row where they fit; two by two where the card is too narrow for their names (Glass's slimmer
+  // sidebar, a long language), rather than the last one running past the card's edge or a name being cut. Measured as a row each time
+  // the card's width changes, or the counts are redrawn (their names and numbers set how wide the row is).
+  let fittedWidth = -1;
+  function fitStats(): void {
+    const width = stats.clientWidth;
+    if (!width || width === fittedWidth) return;
+    fittedWidth = width;
+    stats.classList.remove('two-rows');
+    // Past the card's edge, or a name cut short in its column (hyphenated onto a third line).
+    const cut = [...stats.querySelectorAll<HTMLElement>('.settings-stat-label')].some((l) => l.scrollHeight > l.clientHeight + 1 || l.scrollWidth > l.clientWidth + 1);
+    stats.classList.toggle('two-rows', cut || stats.scrollWidth > width + 1);
+  }
+  new ResizeObserver(fitStats).observe(stats);
+  const drawAndFit = (): void => {
+    drawTiles();
+    fittedWidth = -1;
+    fitStats();
+  };
+  onLibraryChange(drawAndFit);
+  onWatchChange(drawAndFit);
   void refresh();
   return { element, refresh: () => void refresh() };
 }

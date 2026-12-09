@@ -157,6 +157,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'יציאה',
   'explore.filters.any-time': 'בכל זמן',
   'explore.filters.decade': 'שנות ה-{decade}',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'מאז {year}',
+  'explore.filters.years-until': 'עד {year}',
   'explore.filters.year': 'שנה',
   'explore.filters.any-year': 'כל שנה',
   'explore.filters.certification': 'סיווג גיל',
@@ -172,4 +175,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'ניקוי המסננים',
   'explore.filters.empty': 'אין תוצאות למסננים האלה',
   'explore.filters.empty-detail': 'אפשר לנסות לרכך או לנקות חלק מהם.',
+  'explore.for-you.title': 'נראה לנו שתאהבו את זה',
+  'explore.platforms.title': 'עיון לפי פלטפורמה',
+  'explore.themes.label': 'שורות לפי נושא, חלק {n}',
+  'explore.talked-about.title': 'כולם מדברים על זה',
 };

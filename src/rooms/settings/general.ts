@@ -13,7 +13,7 @@ import { funPrefs } from '../../app/fun-settings';
 import { clockChoice, setClock } from '../../lib/clock';
 import { h } from '../../lib/dom';
 import { settings } from '../../lib/ipc';
-import { isAndroid } from '../../lib/platform';
+import { isAndroid, isMac } from '../../lib/platform';
 import { createSwitch } from '../../components/switch';
 import { toast } from '../../components/toast';
 import { alertPrefs, setAlertPrefs, type AlertScope } from '../../library/alerts';
@@ -23,10 +23,11 @@ import { openProfileSwitcher } from '../profiles/picker';
 import { leaveThemeStudio } from '../studio';
 import { aboutSection } from './about';
 import { backupRows, diagnosticsSection } from './advanced';
+import { signInsCard } from './sign-ins';
 import { comfortRows } from './appearance';
 import { showDependents } from './dependent-rows';
 import { disclosure } from './disclosure';
-import { importSection } from './import';
+import { exportSection, importSection } from './import';
 import { connectSection } from './connect';
 import { remoteSection } from './remote';
 import { openOnboarding } from '../../app/onboarding/flow';
@@ -38,11 +39,19 @@ import './general.css';
 export const GENERAL_SETTINGS = {
   /** 'home' (default) or 'library'. */
   openTo: 'general.open-to',
-  /** 'quit' (default) or 'tray'; read by the Rust shell when the window closes. */
+  /** 'quit' or 'tray' (`parseClose`); read by the Rust shell when the window closes. */
   close: 'general.close',
   /** A `WindowMode` ('maximized' by default); read by the Rust shell as it creates the window. */
   window: 'general.window',
 } as const;
+
+/** What closing the window does out of the box: on a Mac Orbit stays in the menu bar, as Mac apps do (tray.rs). */
+export const CLOSE_DEFAULT = isMac ? 'tray' : 'quit';
+
+/** What closing the window does: the platform's default unless the other choice was picked. */
+export function parseClose(raw: unknown): 'quit' | 'tray' {
+  return raw === 'tray' || (isMac && raw !== 'quit') ? 'tray' : 'quit';
+}
 
 /** Each language by its own name; System shows which one it means. A dropdown, since the list keeps growing. */
 function languageLabel(choice: LanguageChoice): string {
@@ -106,12 +115,14 @@ export function generalPanel(): HTMLElement {
     const [windowRow, closeRow] = isAndroid ? [] : windowRows(windowMode, close);
     const alerts = alertsRows();
     panel.replaceChildren(
+      // Only there after a backup from another computer was restored (or this one's data was copied here).
+      signInsCard((category, section) => void import('./index').then(({ showSettingsAt }) => showSettingsAt(category, section))),
       openToSection(openTo === 'library' ? 'library' : 'home'),
       group(
         'settingsgeneral.everyday',
         row(
           t('settings.general.language'),
-          t(isAndroid ? 'settings.general.language-hint-android' : 'settings.general.language-hint'),
+          t(isAndroid ? 'settings.general.language-hint-android' : isMac ? 'settings.general.language-hint-mac' : 'settings.general.language-hint'),
           languagePicker(),
         ),
         ...(closeRow ? [closeRow] : []),
@@ -129,6 +140,7 @@ export function generalPanel(): HTMLElement {
         setupAgainRow(),
         // After the help rows: it starts with its own Import heading.
         importSection(),
+        exportSection(),
         ...profilesSection(),
         aboutSection(),
       ]),
@@ -226,14 +238,14 @@ function windowRows(windowMode: unknown, close: unknown): HTMLElement[] {
     ),
     row(
       t('settings.general.close'),
-      t('settings.general.close-hint'),
+      t(isMac ? 'settings.general.close-hint-mac' : 'settings.general.close-hint'),
       choices(
         t('settings.general.close'),
         [
           ['quit', t('settings.general.close-quit')],
-          ['tray', t('settings.general.close-tray')],
+          ['tray', t(isMac ? 'settings.general.close-tray-mac' : 'settings.general.close-tray')],
         ] as const,
-        close === 'tray' ? 'tray' : 'quit',
+        parseClose(close),
         (v) => save(GENERAL_SETTINGS.close, v),
       ),
     ),

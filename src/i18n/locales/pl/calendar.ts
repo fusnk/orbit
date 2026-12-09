@@ -18,7 +18,7 @@ export const calendar: Catalog<typeof source> = {
   'calendar.films.error': 'Nie udało się wczytać dat premier filmów.',
   // My Library → Release Radar.
   'radar.eyebrow': 'Radar premier',
-  'radar.heading': 'Twoja następna obsesja startuje za',
+  'radar.heading': 'Twoja następna obsesja już wkrótce',
   'radar.subtitle': 'Nowe odcinki i filmy dzień po dniu: od obserwowanych seriali po to, o czym wszyscy będą mówić.',
   'radar.scope.label': 'Pokazywane premiery',
   'radar.scope.for-you': 'Dla Ciebie',

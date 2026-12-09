@@ -276,6 +276,8 @@ fn season_of(text: &str) -> Season {
             Some(b't') if s.get(r + 1) == Some(&b'o') => Some(r + 2),
             _ => None,
         };
+        // Space before the joiner: "Season 2 - 05", not "Season 1-3".
+        let spaced = r > k;
         if let Some(mut r) = joined {
             while s.get(r) == Some(&b' ') {
                 r += 1;
@@ -286,7 +288,10 @@ fn season_of(text: &str) -> Season {
                 }
                 r += 1;
             }
-            ranged |= s.get(r).is_some_and(u8::is_ascii_digit);
+            // "Season 2 - 05" (spaced, then a padded or two-digit number) is anime's season 2, episode 5, as "S2 - 05" is:
+            // read as seasons 2 to 5, the season was lost and the largest file of the pack played.
+            let episode_like = worded && spaced && (s.get(r) == Some(&b'0') || s.get(r + 1).is_some_and(u8::is_ascii_digit));
+            ranged |= !episode_like && s.get(r).is_some_and(u8::is_ascii_digit);
         }
     }
     found.sort_unstable();
@@ -408,6 +413,16 @@ mod tests {
 
     fn files(names: &[(&str, u64)]) -> Vec<(String, u64)> {
         names.iter().map(|(name, len)| ((*name).to_string(), *len)).collect()
+    }
+
+    #[test]
+    fn a_worded_season_then_a_spaced_episode_number_is_that_season() {
+        // "Show Season 2 - 05": anime's season 2, episode 5, not seasons 2 to 5.
+        let pack = files(&[("Show Season 2 - 01.mkv", 900), ("Show Season 2 - 05.mkv", 950), ("Show Season 2 - 10.mkv", 990)]);
+        assert_eq!(pick_file(&pack, None, Some(Wanted { season: 2, episode: 5, absolute: Some(17) }), "Show Season 2"), Ok(1));
+        // A range written as one still is.
+        assert!(matches!(season_of("Show Season 1-3"), Season::Several));
+        assert!(matches!(season_of("Show Seasons 1 to 3"), Season::Several));
     }
 
     #[test]

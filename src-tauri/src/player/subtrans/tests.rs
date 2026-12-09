@@ -238,6 +238,35 @@ fn a_refused_key_stops_everything_and_never_shows_in_the_error() {
     assert_eq!(block_on(ask(false, closed).batch(0..2)), Err(Some(Fail::Unreachable)));
 }
 
+/// Gemini answers a wrong or expired key with 400 INVALID_ARGUMENT, reason API_KEY_INVALID (its real answer
+/// on 12-09, below), not 401 or 403. Any other 400 there stays a refused request.
+#[test]
+fn geminis_answer_to_a_wrong_key_is_a_refused_key() {
+    let bad_key = r#"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com","metadata":{"service":"generativelanguage.googleapis.com"}},{"@type":"type.googleapis.com/google.rpc.LocalizedMessage","locale":"en-US","message":"API key not valid. Please pass a valid API key."}]}}"#;
+    let server = mock(vec![(400, bad_key.into()), (200, gemini_answer(GOOD))]);
+    assert_eq!(block_on(ask(true, server.port).batch(0..2)), Err(Some(Fail::Denied)));
+    assert_eq!(server.seen.lock().unwrap().len(), 1, "asked once");
+    let server = mock(vec![(400, bad_key.into())]);
+    assert_eq!(block_on(provider::models(&Endpoint::mock(true, server.port), Some(&Key::new(KEY.into())))), Err(Fail::Denied));
+    // Google sends it in chunks, with no length.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read_request(&mut stream);
+        let reply = format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{bad_key}\r\n0\r\n\r\n", bad_key.len());
+        let _ = stream.write_all(reply.as_bytes());
+    });
+    assert_eq!(block_on(provider::models(&Endpoint::mock(true, port), Some(&Key::new(KEY.into())))), Err(Fail::Denied));
+
+    let bad_request = r#"{"error":{"code":400,"message":"Invalid JSON payload received.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.BadRequest","fieldViolations":[{"description":"Invalid JSON payload received."}]}]}}"#;
+    let server = mock(vec![(400, bad_request.into())]);
+    assert_eq!(block_on(provider::models(&Endpoint::mock(true, server.port), Some(&Key::new(KEY.into())))), Err(Fail::Rejected));
+    // OpenAI's shape isn't read this way.
+    let server = mock(vec![(400, bad_key.into())]);
+    assert_eq!(block_on(provider::models(&Endpoint::mock(false, server.port), Some(&Key::new(KEY.into())))), Err(Fail::Rejected));
+}
+
 #[test]
 fn a_run_cancelled_before_the_first_batches_sends_nothing() {
     let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));

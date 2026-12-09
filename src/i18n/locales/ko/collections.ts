@@ -123,7 +123,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': '컬렉션 파일 붙여넣기',
   'collections.import.read': '읽기',
   'collections.import.choose': '파일 선택…',
-  'collections.import.too-large': '파일이 너무 커요(컬렉션 파일은 2MB 미만이에요).',
+  'collections.import.too-large': '파일이 너무 커요(컬렉션 파일은 8MB 미만이에요).',
   'collections.import.not-json': 'Orbit이 읽을 수 있는 컬렉션 파일이 아니에요.',
   'collections.import.not-collections': '이 파일에는 컬렉션이 없어요.',
   'collections.import.found.one': '이 파일에 컬렉션이 {count}개 있어요. 추가할 항목을 고르세요.',

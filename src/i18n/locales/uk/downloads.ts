@@ -84,6 +84,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'Системне сховище ключів заблоковане, тому збережене посилання не відкрити.',
   'downloads.error.storage': 'Orbit не зміг зберегти відомості про завантаження.',
   'downloads.error.not-found': 'Цього завантаження більше немає.',
+  'downloads.error.cloud-gone': 'Цього файлу більше немає у вашому debrid-акаунті.',
   'downloads.error.missing': 'Файл переміщено або видалено. Повторіть, щоб завантажити його знову.',
   'downloads.error.invalid': 'Це не можна завантажити.',
   'downloads.error.unknown': 'Завантаження несподівано зупинилося. Спробуйте ще раз.',

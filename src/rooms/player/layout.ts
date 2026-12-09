@@ -8,10 +8,15 @@
  *
  * Not 'player.look': that key is already the picture's look (adjustments.ts).
  */
+import { icon } from '../../components/icons';
+import { titleHeading } from '../../components/title-logo';
+import { episodeKey, type Episode } from '../../catalog/titles';
+import { episodeName, hiddenFor } from '../../library/spoilers';
+import { episodeState, onWatchChange } from '../../library/watch';
 import * as v from 'valibot';
 import { displayYear, type Title } from '../../catalog/titles';
 import { locale, t } from '../../i18n';
-import { episodeLine } from './format';
+import { episodeLine, formatTime } from './format';
 import { h } from '../../lib/dom';
 import { settings } from '../../lib/ipc';
 import { languageKey, languageName, UNKNOWN_LANGUAGE } from '../../lib/languages';
@@ -22,10 +27,12 @@ import { PANEL_TITLES, upNextName } from './panels';
 import { clockTime, finishTime } from './time-readout';
 import type { TrackInfo } from './tracks';
 import './layout.css';
+import './stage.css';
+import './styles.css';
 
 export const PLAYER_LAYOUT_KEY = 'player.layout';
 
-export const PRESETS = ['orbit', 'minimal', 'streaming', 'theater', 'cinema', 'compact', 'floating', 'tv', 'arc'] as const;
+export const PRESETS = ['orbit', 'minimal', 'streaming', 'theater', 'cinema', 'compact', 'floating', 'tv', 'arc', 'stage', 'bar', 'pills', 'reel'] as const;
 export const SIZES = ['compact', 'standard', 'large'] as const;
 export const BACKGROUNDS = ['none', 'gradient', 'blur'] as const;
 export const TIMELINES = ['line', 'accent', 'chapters'] as const;
@@ -60,8 +67,8 @@ export function withControlScale(layout: PlayerLayout, scale: number): PlayerLay
   return next;
 }
 
-/** Today's player: Orbit with every switch as it always was. */
-export const DEFAULT_LAYOUT: PlayerLayout = { preset: 'orbit', size: 'standard', background: 'gradient', timeline: 'line', title: true, badges: true, next: true, chapters: true, clock: false };
+/** A new install's player: Orbit Arc's (theme/looks.ts), every switch as Orbit's always was. */
+export const DEFAULT_LAYOUT: PlayerLayout = { preset: 'stage', size: 'standard', background: 'gradient', timeline: 'line', title: true, badges: true, next: true, chapters: true, clock: false };
 
 /** What picking a preset sets; the switches can then be changed on top. The clock is left alone. */
 const PRESET_DEFAULTS: Record<Preset, Omit<PlayerLayout, 'preset' | 'clock'>> = {
@@ -75,7 +82,15 @@ const PRESET_DEFAULTS: Record<Preset, Omit<PlayerLayout, 'preset' | 'clock'>> = 
   floating: { size: 'standard', background: 'blur', timeline: 'accent', title: true, badges: true, next: true, chapters: true },
   tv: { size: 'standard', background: 'gradient', timeline: 'accent', title: true, badges: true, next: true, chapters: true },
   arc: { size: 'standard', background: 'gradient', timeline: 'line', title: true, badges: true, next: true, chapters: true },
+  stage: { size: 'standard', background: 'gradient', timeline: 'line', title: true, badges: true, next: true, chapters: true },
+  bar: { size: 'standard', background: 'gradient', timeline: 'line', title: true, badges: true, next: true, chapters: true },
+  pills: { size: 'standard', background: 'gradient', timeline: 'chapters', title: true, badges: true, next: true, chapters: true },
+  reel: { size: 'standard', background: 'gradient', timeline: 'line', title: true, badges: true, next: true, chapters: true },
 };
+
+/** The players that move the controls into places of their own (stage.css, styles.css), rather than only restyling the bar. */
+type MovedPreset = 'stage' | 'bar' | 'pills' | 'reel';
+const MOVED: readonly Preset[] = ['stage', 'bar', 'pills', 'reel'];
 
 // Field by field: a bad value falls back on its own, the rest are kept.
 const LayoutSchema = v.object({
@@ -179,6 +194,18 @@ function outerWidth(el: HTMLElement): number {
   return el.offsetWidth + (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0);
 }
 
+/** What the bars draw, for the room they take (layout.css's --player-clear and --player-top-clear). */
+const BOTTOM_CONTROLS = 'button, .seek, .player-time, .player-name';
+const TOP_CONTROLS = 'button, .player-name, .layout-badges, .source-group';
+
+/**
+ * The boxes of what's laid out of `selector` in `bar`. Hidden but laid out counts: the bars are hidden
+ * until the file plays, and what a preset hides (Streaming's name) still takes its place in the bar.
+ */
+function laidOutBoxes(bar: HTMLElement, selector: string): DOMRect[] {
+  return [...bar.querySelectorAll<HTMLElement>(selector)].filter((el) => el.offsetWidth > 0).map((el) => el.getBoundingClientRect());
+}
+
 /** The width a row of the bar needs for what's in it, the volume slider open. */
 function rowWidth(row: HTMLElement, mute: HTMLElement): number {
   const items = [...row.children].filter((el): el is HTMLElement => el instanceof HTMLElement && inRow(el));
@@ -199,6 +226,28 @@ export interface LayoutHost {
   labelled: { episodes: HTMLElement; tracks: HTMLElement; speed: HTMLElement; queue: HTMLElement };
   /** Buttons Compact's single bar leaves out (picture in picture keeps its I shortcut). */
   secondary: HTMLElement[];
+  /**
+   * What Stage moves (stage.css): the volume to the top's start, `window` (picture in picture, full screen) to its
+   * end, and `pills` (Next, Episodes, Source, Stream info) to a row under the timeline. `info` gets a word there.
+   */
+  stage: { volume: HTMLElement; window: HTMLElement[]; pills: HTMLElement[]; info: HTMLElement };
+  /**
+   * What Bar, Pills and Reel move (styles.css): Back and Close, the transport, the window's buttons, and the
+   * buttons that stay on their bars. `chapter` names the chapter playing and opens Chapters; Reel's row of
+   * episodes plays one as the Episodes panel does, and its "Up next" label opens that panel.
+   */
+  styles: {
+    back: HTMLElement;
+    close: HTMLElement;
+    pip: HTMLElement;
+    fullscreen: HTMLElement;
+    subtitles: HTMLElement;
+    hub: HTMLElement;
+    chapterName(): string;
+    openChapters(): void;
+    openEpisodes(): void;
+    playEpisode(season: number, episode: Episode): void;
+  };
   request(): { title: Title; episode?: EpisodeRef | undefined; live?: boolean | undefined; source: { addon: string } };
   /** What plays next (the queue's first item, or the next episode). */
   upNext(): UpNext | undefined;
@@ -224,6 +273,185 @@ export function createPlayerLayout(host: LayoutHost) {
   host.nextButton.append(h('span', { class: 'layout-label layout-next', 'aria-hidden': 'true' }, h('span', { class: 'layout-next-eyebrow' }, t('playerlook.next.label')), nextName));
 
   for (const el of host.secondary) el.classList.add('layout-secondary');
+
+  // Stage's row of pills under the timeline. Its buttons are moved there (and the volume and window buttons
+  // to the top) only while Stage is on, so Tab goes through them in the order they're seen; a mark keeps each
+  // one's place in the other layouts' bars, where it goes back.
+  const pills = h('div', { class: 'stage-pills' });
+  host.labelled.speed.classList.add('stage-speed');
+  host.labelled.tracks.classList.add('stage-more');
+  host.bottom.append(pills);
+  host.stage.info.append(h('span', { class: 'stage-label', 'aria-hidden': 'true' }, t('playerlook.cinema.info')));
+  const homes = new Map<HTMLElement, Comment>();
+  function moveTo(el: HTMLElement, parent: Element, before: Node | null = null): void {
+    if (!homes.has(el)) {
+      const mark = document.createComment('');
+      el.before(mark);
+      homes.set(el, mark);
+    }
+    parent.insertBefore(el, before);
+  }
+  /** Buttons a player names differently, with their own name and tooltip to go back to. */
+  const relabelled = new Map<HTMLElement, { label: string; tip: string | undefined }>();
+  function relabel(el: HTMLElement, words: string): void {
+    if (!relabelled.has(el)) relabelled.set(el, { label: el.getAttribute('aria-label') ?? '', tip: el.dataset.tooltipLabel });
+    el.setAttribute('aria-label', words);
+    if (el.dataset.tooltipLabel !== undefined) el.dataset.tooltipLabel = words;
+  }
+  /** Which moved player's places the controls are in now (null: their own). */
+  let placed: MovedPreset | null = null;
+  function place(preset: Preset): void {
+    const want = MOVED.includes(preset) ? (preset as MovedPreset) : null;
+    if (want === placed) return;
+    for (const [el, mark] of homes) mark.replaceWith(el);
+    homes.clear();
+    for (const [el, { label, tip }] of relabelled) {
+      el.setAttribute('aria-label', label);
+      if (tip !== undefined) el.dataset.tooltipLabel = tip;
+    }
+    relabelled.clear();
+    for (const el of styleParts) el.remove();
+    placed = null;
+    if (want === 'stage') placeStage();
+    else if (want) placeStyle(want);
+    if (homes.size || want === 'bar') placed = want;
+  }
+  function placeStage(): void {
+    const topEnd = host.top.querySelector('.player-top-end');
+    if (homes.size || !topEnd) return;
+    // After Back (hidden in Stage: Close at the other end does it).
+    moveTo(host.stage.volume, host.top, host.top.firstElementChild?.nextSibling ?? null);
+    for (const el of host.stage.window) moveTo(el, topEnd, topEnd.querySelector('.cinema-close'));
+    for (const el of host.stage.pills) moveTo(el, pills);
+    // The timeline after the transport and the title's buttons, as they're seen from the top down.
+    const seekRow = host.bottom.querySelector<HTMLElement>(':scope > .player-seek-row');
+    if (seekRow) moveTo(seekRow, host.bottom, pills);
+  }
+
+  // Bar, Pills and Reel's own parts (styles.css), hidden in the other players.
+  // Hidden until a chapter plays; named for what it opens too.
+  const chapter = h('button', { class: 'player-button style-chapter', type: 'button', hidden: true }, h('span', { class: 'style-chapter-name' }), icon('chevronRight'));
+  chapter.addEventListener('click', () => host.styles.openChapters());
+  const duration = h('span', { class: 'style-duration', 'aria-hidden': 'true' });
+  const group = (name: string) => h('div', { class: `style-group style-group-${name}` });
+  const pillsBar = h('div', { class: 'style-pills' }, h('div', { class: 'style-pills-start' }, group('transport'), group('sound'), group('chapter')), group('end'));
+  const season = h('button', { class: 'reel-season', type: 'button' }, h('span', { class: 'reel-season-eyebrow' }, t('titles.detail.up-next')), h('span', { class: 'reel-season-name' }));
+  season.addEventListener('click', () => host.styles.openEpisodes());
+  const reelLine = h('div', { class: 'reel-line' });
+  const reelUnder = h('div', { class: 'reel-under' }, season, h('div', { class: 'reel-end' }));
+  const reelCards = h('div', { class: 'reel-cards', role: 'group', 'aria-label': t('player.panel.episodes') });
+  // In the bar only while their player is on, so the other players' bars are as they were.
+  const styleParts = [pillsBar, reelLine, reelUnder, reelCards];
+
+  /** Bar, Pills or Reel: each control moved to its place, in the order Tab goes through them. */
+  function placeStyle(preset: Exclude<MovedPreset, 'stage'>): void {
+    const topEnd = host.top.querySelector('.player-top-end');
+    const start = host.bottom.querySelector<HTMLElement>('.player-bar-start');
+    const seekRow = host.bottom.querySelector<HTMLElement>('.player-seek-row');
+    const elapsed = host.bottom.querySelector<HTMLElement>('.cinema-elapsed');
+    if (!topEnd || !start || !seekRow || !elapsed) return;
+    const { back, close, pip, fullscreen, subtitles, hub } = host.styles;
+    const [toggle, skipBack, skipAhead] = ['.large', '.skip-back', '.skip-ahead'].map((selector) => start.querySelector<HTMLElement>(`:scope > ${selector}`)!);
+    if (preset === 'bar') {
+      // Subtitles opens Audio beside Subtitles here (index.ts), and says so.
+      relabel(subtitles, PANEL_TITLES.languages);
+      // Picture in picture at the top's end; Speed before ⋯, as they're seen; the rest stays in the bar, restyled.
+      moveTo(pip, topEnd, close);
+      moveTo(host.labelled.speed, hub.parentElement!, hub);
+      return;
+    }
+    if (preset === 'pills') {
+      moveTo(host.name, host.top, back.nextSibling);
+      moveTo(pip, topEnd, close);
+      const [transport, sound, chapterGroup, end] = [...pillsBar.querySelectorAll<HTMLElement>('.style-group')];
+      for (const el of [skipBack, toggle, skipAhead, host.nextButton]) if (el) moveTo(el, transport!);
+      host.bottom.append(pillsBar);
+      moveTo(host.stage.volume, sound!);
+      moveTo(elapsed, sound!);
+      sound!.append(duration);
+      chapterGroup!.append(chapter);
+      for (const el of [host.labelled.episodes, subtitles, hub, fullscreen]) moveTo(el, end!);
+      return;
+    }
+    // Reel: Close and the title at the top's start; play, the timeline and the time on one line; under it the
+    // season (Up next) and the volume, settings and window buttons; the episodes along the foot.
+    host.bottom.append(reelLine, reelUnder, reelCards);
+    moveTo(close, host.top, back);
+    moveTo(host.name, host.top, back);
+    if (toggle) moveTo(toggle, reelLine);
+    moveTo(seekRow, reelLine);
+    moveTo(elapsed, reelLine);
+    reelLine.append(duration);
+    const end = reelUnder.querySelector('.reel-end')!;
+    // Next first (Peacock's ⏭ beside the volume), then the sound, ⚙ and the window's buttons.
+    for (const el of [host.nextButton, host.stage.volume, hub, pip, fullscreen]) moveTo(el, end);
+  }
+
+  /**
+   * Reel's row of the playing season's episodes (spoilers hidden as in the Episodes panel); none for a film.
+   * `keepScroll`: only what's watched changed, so the row stays where the person scrolled it (rather than
+   * going back to the playing episode at every progress save).
+   */
+  function renderReel(keepScroll = false): void {
+    const { title, episode } = host.request();
+    const shown = episode && !host.request().live ? title.seasons?.find((s) => s.number === episode.season) : undefined;
+    reelUnder.toggleAttribute('data-empty', !shown);
+    const seasonName = !shown ? '' : shown.number === 0 ? t('player.episodes.specials') : t('player.episodes.season', { number: String(shown.number) });
+    season.querySelector('.reel-season-name')!.textContent = seasonName;
+    // What it opens, after the words it shows.
+    season.setAttribute('aria-label', `${t('titles.detail.up-next')} ${seasonName} · ${PANEL_TITLES.episodes}`);
+    // Drawn again (a list filled in late, a tick elsewhere): focus stays on the card it was on.
+    const focused = reelCards.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.focusId : undefined;
+    const scrolled = reelCards.scrollLeft;
+    reelCards.replaceChildren(
+      ...(shown?.episodes ?? []).map((ep) => {
+        const playing = ep.number === episode?.episode.number;
+        const state = episodeState(title, shown!.number, ep);
+        const hide = playing ? hiddenFor('in-progress') : hiddenFor(state.kind);
+        const still = h('span', { class: `reel-still${hide.thumbnail ? ' spoiler-art' : ''}` });
+        if (ep.thumbnail) {
+          const img = h('img', { src: ep.thumbnail, alt: '', loading: 'lazy', decoding: 'async' });
+          img.addEventListener('error', () => img.remove(), { once: true });
+          still.append(img);
+        }
+        // "E3 · The Visitor"; a hidden or missing name says "Episode 3" alone.
+        const name = episodeName(ep.number, ep.title, hide.title).trim();
+        const label = hide.title || !name ? t('player.episodes.episode', { number: String(ep.number) }) : `${t('titles.detail.episode-number', { number: String(ep.number) })} · ${name}`;
+        const card = h(
+          'button',
+          { class: 'reel-card', type: 'button', 'aria-current': playing ? 'true' : 'false', 'data-focus-id': `reel-${episodeKey(title.seasons, shown!.number, ep)}` },
+          still,
+          h('span', { class: 'reel-card-name' }, label),
+        );
+        card.addEventListener('click', () => {
+          if (!playing) host.styles.playEpisode(shown!.number, ep);
+        });
+        return card;
+      }),
+    );
+    if (focused) reelCards.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    if (keepScroll) reelCards.scrollLeft = scrolled;
+    else if (!focused) showPlayingCard();
+  }
+
+  // Marked watched here or elsewhere: Reel's row shows it (and what it now hides or shows as a spoiler).
+  const stopWatching = onWatchChange(() => {
+    if (placed === 'reel') renderReel(true);
+  });
+
+  /** The playing episode's card in view along the row, with the one before it showing (the row alone scrolls). */
+  function showPlayingCard(): void {
+    const current = reelCards.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!current || !reelCards.clientWidth) return;
+    const row = reelCards.getBoundingClientRect();
+    const card = current.getBoundingClientRect();
+    const before = current.previousElementSibling?.getBoundingClientRect();
+    const style = getComputedStyle(reelCards);
+    const rtl = style.direction === 'rtl';
+    // How far the start of the previous card (or this one, the first) sits past where the row's cards start.
+    const lead = rtl ? row.right - parseFloat(style.paddingRight) - (before ?? card).right : (before ?? card).left - row.left - parseFloat(style.paddingLeft);
+    reelCards.scrollLeft += rtl ? -lead : lead;
+  }
 
   // The quality badge and the language badges, as one group (TV moves it under the title).
   const languages = h('span', { class: 'layout-languages', hidden: true });
@@ -302,10 +530,34 @@ export function createPlayerLayout(host: LayoutHost) {
     clockText.textContent = ends ? `${clock(now / 1000)} · ${ends}` : clock(now / 1000);
   }
 
+  // The room the bars really take, for Next Up, Skip, the channel card and the panels (layout.css): a bar
+  // grown past its preset's room (a larger size, a theme's own buttons) pushes them up and the panels
+  // shorter, instead of running under them. Measured, as the bars follow the window, the size and the preset.
+  const room = new ResizeObserver(measureRoom);
+  function measureRoom(): void {
+    const view = host.view.getBoundingClientRect();
+    if (!view.height) return;
+    // What a preset moves off the bar (Streaming's and Cinema's centred transport) is above the bar's box.
+    const barTop = host.bottom.getBoundingClientRect().top - 0.5;
+    const tops = laidOutBoxes(host.bottom, BOTTOM_CONTROLS).map((r) => r.top).filter((top) => top >= barTop);
+    // A bar drawn on a plate (the Blur background) takes its whole box: Cinema's and Arc's plates reach well above
+    // their controls, and Skip sat half on the plate's edge.
+    if (tops.length && getComputedStyle(host.bottom).backgroundColor !== 'rgba(0, 0, 0, 0)') tops.push(barTop + 0.5);
+    if (tops.length) host.view.style.setProperty('--player-controls-room', `${view.bottom - Math.min(...tops)}px`);
+    const ends = laidOutBoxes(host.top, TOP_CONTROLS).map((r) => r.bottom);
+    host.view.style.setProperty('--player-top-room', `${Math.max(host.top.getBoundingClientRect().bottom, ...ends) - view.top}px`);
+  }
+  for (const el of [host.view, host.top, host.bottom, bar, host.name]) if (el) room.observe(el, { box: 'border-box' });
+
   let layoutChanges = 0;
   function apply(layout: PlayerLayout): void {
     layoutChanges++;
+    const was = placed;
+    place(layout.preset);
     applyLayoutAttributes(host.view, layout);
+    measureRoom();
+    // Switched to Reel: its row laid out (Reel's CSS now applies), the playing episode's card in view.
+    if (placed === 'reel' && was !== 'reel') showPlayingCard();
     if (layout.clock === clockOn) return;
     clockOn = layout.clock;
     window.clearInterval(clockTimer);
@@ -326,6 +578,12 @@ export function createPlayerLayout(host: LayoutHost) {
   });
 
   return {
+    /**
+     * Stage's row of pills under the timeline (Next episode, Episodes, Source, Info). It's outside the bar, so the
+     * player's keys must be told it's controls: otherwise an arrow on a pill seeked or changed the volume instead of
+     * moving on, and a remote or controller that reached Next episode could never leave it.
+     */
+    pills,
     /** The title, episode or what follows changed. */
     renderRequest(): void {
       hasEnd = false;
@@ -334,21 +592,34 @@ export function createPlayerLayout(host: LayoutHost) {
       const meta = [episode ? episodeLine(episode.season, episode.episode.number, episode.episode.title) : '', displayYear(title.year) ?? '', title.runtime ?? ''].filter(Boolean).join(' · ');
       const summary = episode?.episode.overview ?? title.description;
       info.replaceChildren(
-        h('span', { class: 'layout-info-title' }, title.name),
+        // Its logo in place of the name, when it has one (a channel keeps its name).
+        host.request().live ? h('span', { class: 'layout-info-title' }, title.name) : titleHeading('span', 'layout-info-title', title),
         meta ? h('span', { class: 'layout-info-meta' }, meta) : '',
         summary ? h('p', { class: 'layout-info-summary' }, summary) : '',
       );
       // Arc's title block ends with where it plays from (the top's Source button still switches it).
       host.name.append(h('span', { class: 'layout-source', 'aria-hidden': 'true' }, host.request().source.addon));
+      renderReel();
       startedAt = 0;
     },
     /** What plays next changed (e.g. the queue). */
     renderNext,
+    /** The show's episode list arrived after it started (a card's stored copy): Reel's row is drawn again. */
+    episodesChanged: () => renderReel(),
     /** After each status: Streaming's title block shows while paused and for a moment after starting. */
     render(): void {
       if (host.started() && !startedAt) startedAt = Date.now();
       // The end time appears as soon as the length is known, not at the next 15-second tick.
       if (clockOn && !hasEnd && host.status().duration) tickClock();
+      // Pills' and Reel's "10:00 / 1:00:00", and Pills' chapter.
+      const length = host.status().duration;
+      duration.textContent = length ? `/ ${formatTime(length)}` : '';
+      const chapterNow = host.styles.chapterName();
+      chapter.hidden = !chapterNow;
+      if (chapter.firstElementChild!.textContent !== chapterNow) {
+        chapter.firstElementChild!.textContent = chapterNow;
+        chapter.setAttribute('aria-label', `${chapterNow} · ${PANEL_TITLES.chapters}`);
+      }
       host.view.classList.toggle('layout-info-on', host.started() && (host.status().paused || Date.now() - startedAt < INFO_AT_START_MS));
     },
     setTracks(tracks: readonly TrackInfo[]): void {
@@ -363,8 +634,10 @@ export function createPlayerLayout(host: LayoutHost) {
       engagedTimer = window.setTimeout(() => host.view.classList.remove('engaged'), ENGAGED_MS);
     },
     dispose(): void {
+      stopWatching();
       fit.disconnect();
       fitInfo.disconnect();
+      room.disconnect();
       listeners.delete(apply);
       window.clearTimeout(engagedTimer);
       window.clearInterval(clockTimer);

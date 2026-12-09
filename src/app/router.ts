@@ -2,8 +2,10 @@ import type { ActionId } from '../lib/keymap';
 import { closeLayers } from '../components/layers';
 import { reducedMotion } from '../theme/appearance';
 import { pageError, reportError } from './errors';
-import { SHOWN_VIEW } from '../lib/shown';
+import { isShown, KEPT_VIEW_SELECTOR, SHOWN_VIEW } from '../lib/shown';
 import { closestOnScreen, onScreen } from './spatial';
+import { clearStaleSelection } from './stale-selection';
+import { showView } from './page-state';
 
 export interface RoomContext {
   /** Pushes a view (e.g. a title's detail page) on top of the current page. */
@@ -58,6 +60,8 @@ interface Location {
 export interface RouteState {
   room: string;
   canGoBack: boolean;
+  /** A view pushed on the page's own (a title page opened from Home), not the page itself. */
+  pushed: boolean;
   /** The view now shown; it may carry `data-hue` for the ambient glow. */
   view: HTMLElement;
 }
@@ -78,6 +82,52 @@ export function findAgain(view: HTMLElement, focus: HTMLElement): HTMLElement | 
   for (const scope of scopes) within = within.querySelector<HTMLElement>(`[data-focus-scope="${CSS.escape(scope)}"]`) ?? within;
   const selector = `[data-focus-id="${CSS.escape(id)}"]`;
   return within.querySelector<HTMLElement>(selector) ?? view.querySelector<HTMLElement>(selector);
+}
+
+/** Can take focus by Tab: what the arrows' list (spatial.ts) starts from, less what only the arrows stop on. */
+const TABBABLE = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keeps focus out of the pages kept hidden in the outlet (`Room.keep`). They're out of the mouse's reach and the
+ * arrows skip them, but Tab and code could still reach their buttons, which aren't `inert` (that cost a restyle
+ * of the whole page on every page change): Tab goes on past the page the way it was going, and anything else
+ * that lands there (a redraw putting focus back on a card it drew) is undone, focus going back where it was.
+ */
+function keepFocusOut(outlet: HTMLElement): { scrolled: () => void } {
+  /** Tab's own move, in this task: the focus it lands goes on along the page; anything else is put back. */
+  let tabbing: 'forward' | 'back' | null = null;
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
+      tabbing = event.shiftKey ? 'back' : 'forward';
+      setTimeout(() => (tabbing = null));
+    },
+    true,
+  );
+  // Focus on something in a hidden page scrolls the outlet up to it (that page sits at its top) before it's
+  // heard: where the page shown was is put back. As of its last frame, which is where the person saw it.
+  let shownTop = outlet.scrollTop;
+  const scrolled = () => void (shownTop = outlet.scrollTop);
+  outlet.addEventListener('scroll', scrolled, { passive: true });
+  outlet.addEventListener('focusin', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const kept = target.closest<HTMLElement>(KEPT_VIEW_SELECTOR);
+    if (!kept) return;
+    if (outlet.scrollTop !== shownTop) outlet.scrollTop = shownTop;
+    const from = event.relatedTarget instanceof HTMLElement && event.relatedTarget.isConnected && isShown(event.relatedTarget) ? event.relatedTarget : null;
+    if (tabbing) {
+      const all = [...document.querySelectorAll<HTMLElement>(TABBABLE)].filter((el) => !(el as HTMLButtonElement).disabled && !el.closest('[inert], [hidden]') && isShown(el) && el.getClientRects().length > 0);
+      const after = (el: HTMLElement) => !!(kept.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const next = tabbing === 'forward' ? (all.find(after) ?? all[0]) : ([...all].reverse().find((el) => !after(el)) ?? all.at(-1));
+      if (next) return next.focus();
+    }
+    target.blur();
+    from?.focus({ preventScroll: true });
+  });
+  // Scrolled from code (the router putting a page back where it was): known now, not only once its scroll event comes.
+  return { scrolled };
 }
 
 const MAX_HISTORY = 30;
@@ -112,6 +162,7 @@ export const VIEW_DISCARDED = 'orbit:view-discarded';
  * their state and scroll position survive navigation.
  */
 export function createRouter(rooms: readonly Room[], outlet: HTMLElement, onChange: (state: RouteState) => void) {
+  const focusOut = keepFocusOut(outlet);
   const stacks = new Map<string, Entry[]>();
   const history: Location[] = [];
   let current: Location | null = null;
@@ -134,27 +185,35 @@ export function createRouter(rooms: readonly Room[], outlet: HTMLElement, onChan
     // `keep` pages' main views stay, hidden; anything else leaves the page (as the browser
     // pauses its media and forgets its layout then, it's drawn afresh if it comes back).
     const kept = new Set(rooms.filter((room) => room.keep).map((room) => stackOf(room.id)[0]?.view));
-    for (const child of [...outlet.children]) {
-      if (child === view) continue;
-      if (!kept.has(child as HTMLElement)) child.remove();
-      else if (child.classList.contains(SHOWN_VIEW)) {
-        // Hidden (styles.css), and out of reach of focus, clicks, arrows (spatial.ts skips `[inert]`) and screen readers.
-        child.classList.remove(SHOWN_VIEW);
-        (child as HTMLElement).inert = true;
-      }
-    }
-    // Focus left in a view just hidden stays there until the browser's next frame moves it to the body.
+    // Focus left in a view about to be hidden would stay there until the browser's next frame moves it to the body.
     // Until then the page shown would take it for focus the person put somewhere (a show's page, whose
     // Play takes focus once its episodes are in unless focus has moved on, kept none when they came at once).
     const left = document.activeElement;
     if (left instanceof HTMLElement && outlet.contains(left) && !view.contains(left)) left.blur();
+    // Search's field, say, in a view now off the page or hidden: the browser's selection it leaves (stale-selection.ts).
+    // Both before the views change: reading the selection makes the browser restyle the page, and then it's still clean
+    // (after the views had changed it restyled thousands of elements, a second time, in every page change's click).
+    clearStaleSelection();
+    for (const child of [...outlet.children]) {
+      if (child === view) continue;
+      if (!kept.has(child as HTMLElement)) child.remove();
+      else if (child.classList.contains(SHOWN_VIEW)) {
+        // Hidden and out of the mouse's reach (styles.css), of arrows (spatial.ts) and of Tab and stray focus
+        // (`keepFocusOut`), and screen readers skip it. Not `inert`: the browser restyled every element of the
+        // page for it, both ways, on every page change (thousands, on a long Discover grid or Home).
+        child.classList.remove(SHOWN_VIEW);
+        child.setAttribute('aria-hidden', 'true');
+      }
+    }
     view.classList.add(SHOWN_VIEW);
-    view.inert = false;
+    showView(view);
+    view.removeAttribute('aria-hidden');
     if (view.parentElement !== outlet) outlet.append(view);
     outlet.scrollTop = location.entry.scrollTop;
+    focusOut.scrolled();
     for (const [el, left, top] of location.entry.inner ?? []) el.scrollTo({ left, top, behavior: 'instant' });
     if (focus) location.entry.view.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
-    onChange({ room: location.room, canGoBack: history.length > 0 && !atHomeRoot(location), view: location.entry.view });
+    onChange({ room: location.room, canGoBack: history.length > 0 && !atHomeRoot(location), pushed: stackOf(location.room).indexOf(location.entry) > 0, view: location.entry.view });
     // Lets a kept view refresh what changed while it was away (e.g. watch progress).
     // After onChange, so whatever was just left (like the player) has saved its state.
     location.entry.view.dispatchEvent(new CustomEvent(VIEW_SHOWN));

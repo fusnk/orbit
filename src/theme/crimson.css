@@ -23,6 +23,14 @@
   gap: 2px;
 }
 
+:root[data-theme-style='crimson'] .rail-heading {
+  /* A clear step over the cards' names, not the same weight with a little more size: the page's sections read
+     as sections. (A Top 10 heading keeps its own, below.) */
+  font-size: calc(var(--font-size-heading) + 4px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
 :root[data-theme-style='crimson'] .rail-titles .rail-source {
   color: var(--color-text-muted);
 }
@@ -70,11 +78,11 @@
   color: color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
 
-:root[data-theme-style='crimson'] .ranked-frame::after {
-  content: attr(data-rank-badge);
-  position: absolute;
-  top: 0;
-  inset-inline-end: 0;
+/* Flush in the corner: out past the corner stack's padding, with the watched check under it (styles.css). */
+:root[data-theme-style='crimson'] .rank-badge {
+  display: block;
+  margin-block-start: calc(-1 * var(--space-2));
+  margin-inline-end: calc(-1 * var(--space-2));
   padding: 4px 7px 3px;
   border-end-start-radius: var(--radius-sm);
   background: var(--color-accent-strong);
@@ -191,11 +199,26 @@
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.7), transparent 50%);
 }
 
+/* A faint logo's deeper shade (styles.css `.logo-low`), in this Look's flat form. */
+:root[data-theme-style='crimson'] .landscape-card.logo-low .still-shade {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.55) 35%, transparent 70%);
+}
+
+/* Flush in the corner, the watched check and the score in a column beside it (the corner stack, styles.css). */
+:root[data-theme-style='crimson'] .landscape-card .corner-stack:has(> .top-ten-badge) {
+  grid-template-columns: auto auto;
+}
+
+:root[data-theme-style='crimson'] .landscape-card .corner-stack > :not(.top-ten-badge) {
+  grid-column: 1;
+}
+
 :root[data-theme-style='crimson'] .landscape-card .top-ten-badge {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  inset-inline-end: 0;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
+  margin-block-start: calc(-1 * var(--space-2));
+  margin-inline-end: calc(-1 * var(--space-2));
   display: grid;
   place-items: center;
   inline-size: 30px;
@@ -211,8 +234,9 @@
   word-spacing: 100vw; /* "TOP" over "10", as one word per line */
 }
 
-/* The watched check moves beside the badge (the other corner holds the corner badge). */
-:root[data-theme-style='crimson'] .landscape-card .frame:has(.top-ten-badge) .watched-mark {
+/* The card's quick buttons move beside the badge too (the other corner holds the corner badge): in its corner, the
+   badge hid the top one. The badge is 30px wide. */
+:root[data-theme-style='crimson'] .landscape-card .frame:has(.top-ten-badge) .card-quick-actions {
   inset-inline-end: calc(30px + var(--space-2));
 }
 
@@ -227,7 +251,7 @@
   transition: background-color var(--duration-enter) var(--ease);
 }
 
-:root[data-theme-style='crimson'][data-nav='top'] #app:has(> .outlet.scrolled) > .titlebar {
+:root[data-scrolled][data-theme-style='crimson'][data-nav='top'] #app > .titlebar {
   background-color: var(--color-bg);
 }
 
@@ -257,11 +281,11 @@
 /* Once the bar turns solid (the page's own colour), white only holds on a
    dark theme: a light one of the person's own (Theme Studio keeps the style)
    takes its text colour, and the highlight darkens instead of lightening. */
-:root[data-theme-style='crimson'][data-theme='light'][data-nav='top'] #app:has(> .outlet.scrolled) > .titlebar .nav-item.active {
+:root[data-scrolled][data-theme-style='crimson'][data-theme='light'][data-nav='top'] #app > .titlebar .nav-item.active {
   color: var(--color-text);
 }
 
-:root[data-theme-style='crimson'][data-theme='light'][data-nav='top'] #app:has(> .outlet.scrolled) > .titlebar .nav-indicator {
+:root[data-scrolled][data-theme-style='crimson'][data-theme='light'][data-nav='top'] #app > .titlebar .nav-indicator {
   background: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
 
@@ -281,17 +305,17 @@
 }
 
 /* ── Home's mood chips: small corners on a quiet rim, the picked one solid
-   red (the Controls rule above) with no rim of its own ── */
+   red (the Controls rule above) with no rim of its own. Home's only: Tonight
+   sizes its own to Time's height (tonight.css). ── */
 
 :root[data-theme-style='crimson'] .mood-chip {
-  height: 46px;
-  padding-inline: var(--space-5);
   border-radius: 4px;
   font-weight: 500;
 }
 
-:root[data-theme-style='crimson'] .mood-chip:not([aria-pressed='true']):hover {
-  background: color-mix(in srgb, var(--base-text) 6%, transparent);
+:root[data-theme-style='crimson'] .mood-chips .mood-chip {
+  height: 46px;
+  padding-inline: var(--space-5);
 }
 
 /* ── Title bar's end: avatar, bell and Quick settings as three round buttons
@@ -319,6 +343,12 @@
 
 :root[data-theme-style='crimson']:not([data-nav='arc']) .titlebar-tools > .settings-button {
   margin-inline-end: 10px;
+}
+
+/* With new episodes the ringed circle grows into a pill (alerts-bell.css). */
+:root[data-theme-style='crimson']:not([data-nav='arc']) .titlebar-tools > .alerts-button.has-unread {
+  width: auto;
+  padding-inline: 9px 7px;
 }
 
 :root[data-theme-style='crimson']:not([data-nav='arc']) .titlebar-tools > .profile-button .avatar {
@@ -380,4 +410,78 @@
 
 :root[data-theme-style='crimson'] .profile-button {
   border-radius: 28%;
+}
+
+/* ── Red for Play, the current page and progress only ──
+   Crimson used its red for a dozen things on one screen (a banner's rank, the greeting's full stop, the banner's
+   dot, "Next episode" and "New", the next episode's line, a chosen chip or tab, a pointed-at card's rim, Top 10
+   numbers), so nothing led. Here they're white, ivory or neutral; the red is left on Play, the page you're on and
+   how far you've watched. One block, so it's simple to take back out. */
+
+:root[data-theme-style='crimson'] :is(.hero-badge, .poster-badge, .still-badge, .landscape-card .top-ten-badge) {
+  background: rgb(20 20 20 / 0.78);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+  color: #fff;
+}
+
+:root[data-theme-style='crimson'] :is(.home-greeting-dot, .hero-dot[aria-current='true']) {
+  background: var(--color-text);
+}
+
+:root[data-theme-style='crimson'] :is(.continue-card:has(.still-badge) .card-sub, .calendar-ep, .status-tile[data-focus-id='status:episode'] .tile-line) {
+  color: var(--color-text);
+}
+
+:root[data-theme-style='crimson'] :is(.segment, .chip)[aria-pressed='true'],
+:root[data-theme-style='crimson'] .segment[aria-selected='true'] {
+  background: var(--color-light);
+  color: var(--color-on-light);
+}
+
+:root[data-theme-style='crimson'] .chip[aria-pressed='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-light) 88%, var(--color-bg));
+}
+
+:root[data-theme-style='crimson'] .card:is(:hover, :focus-visible) .frame {
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 0.85),
+    0 18px 30px -16px rgba(0, 0, 0, 0.9);
+}
+
+:root[data-theme-style='crimson'][data-effects='reduced'] .card:is(:hover, :focus-visible) .frame {
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.85);
+}
+
+:root[data-theme-style='crimson'] .rail-heading-top {
+  -webkit-text-stroke-color: var(--color-text);
+}
+
+:root[data-theme-style='crimson'] .rank::after {
+  color: color-mix(in srgb, var(--color-text) 30%, transparent);
+}
+
+/* The holiday row (app/fun.css) as a section, not a rounded tinted card round a row of cards: square posters
+   under a seasonal rule, the way Crimson's other sections read. */
+:root[data-theme-style='crimson'] .holiday-rail {
+  border-block-start: 2px solid color-mix(in oklab, var(--season-glyph) 55%, transparent);
+  border-radius: 0;
+  background: none;
+}
+
+/* Release Radar and Stats, by the same rule (red for Play, the page you're on and progress): a release's "in 3 days"
+   and "Out Saturday" are white, as the other badges and lines are, and Stats' episodes tile a raised tile rather
+   than a block of red. Today's outline on the Radar (where you are) and the charts' bars (how far) stay red. */
+:root[data-theme-style='crimson'] .radar-chip.accent {
+  background: var(--color-light);
+  color: var(--color-on-light);
+}
+
+:root[data-theme-style='crimson'] .radar-featured-when {
+  color: var(--color-text);
+}
+
+:root[data-theme-style='crimson'] .stats-tile.accent {
+  background: var(--color-panel-2);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  color: var(--color-text);
 }

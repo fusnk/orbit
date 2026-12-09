@@ -30,7 +30,22 @@ class FakeEl extends EventTarget {
     else delete this.attrs[name];
   }
   append(...nodes: (FakeEl | string)[]): void {
-    for (const node of nodes) if (typeof node !== 'string') this.children.push(node);
+    for (const node of nodes) {
+      if (typeof node === 'string') this.textContent += node;
+      else {
+        this.children.push(node);
+        this.textContent += node.textContent;
+      }
+    }
+  }
+  replaceChildren(...nodes: (FakeEl | string)[]): void {
+    this.children = [];
+    this.textContent = '';
+    this.append(...nodes);
+  }
+  /** Only the element itself (a click's target is the ✕ itself here). */
+  closest(selector: string): FakeEl | null {
+    return (this.attrs.class ?? '').split(' ').includes(selector.slice(1)) ? this : null;
   }
   click(): void {
     this.dispatchEvent(new Event('click'));
@@ -47,10 +62,13 @@ const lookups = new Map<string, Promise<unknown>>();
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn((cmd: string, args?: { imdbId?: string }) => {
     if (cmd === 'skip_segments') return lookups.get(args?.imdbId ?? '') ?? Promise.resolve([]);
+    // TMDB knows the TMDB addon's "tmdb:1399" as tt456.
+    if (cmd === 'tmdb_title_by_id') return Promise.resolve([{ imdbId: 'tt456', kind: 'series', name: 'Show', poster: null, background: null, year: null, overview: null }]);
     return Promise.resolve(null);
   }),
 }));
 vi.mock('../../components/toast', () => ({ toast: vi.fn() }));
+vi.mock('../../components/icons', () => ({ icon: (name: string) => Object.assign(new FakeEl('svg'), { attrs: { 'data-icon': name } }) }));
 vi.mock('../../i18n', () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key} ${JSON.stringify(vars)}` : key), locale: () => 'en' }));
 vi.mock('../../lib/dom', () => ({
   h: (tag: string, attrs: Record<string, string | boolean> = {}, ...children: (FakeEl | string)[]) => {
@@ -61,7 +79,7 @@ vi.mock('../../lib/dom', () => ({
   },
 }));
 vi.mock('../../lib/ipc', () => ({ settings: { get: async (key: string) => saved.get(key), set: async () => {} } }));
-vi.mock('../../lib/platform', () => ({ isAndroid: false }));
+vi.mock('../../lib/platform', () => ({ isAndroid: false, isMac: false }));
 vi.mock('../../theme/appearance', () => ({ reducedMotion: () => motion.reduced }));
 vi.mock('./learned-skips', async (importOriginal) => {
   const real = await importOriginal<typeof import('./learned-skips')>();
@@ -265,6 +283,65 @@ describe('pressing Skip', () => {
   });
 });
 
+describe('the pill', () => {
+  /** Clicks the ✕ inside the pill (the pill's own click handler sees it as the target). */
+  const dismissIn = (button: FakeEl) => {
+    const mark = button.children.find((child) => child.attrs.class === 'skip-dismiss');
+    expect(mark, 'a ✕ in the pill').toBeDefined();
+    button.dispatchEvent(Object.defineProperty(new Event('click'), 'target', { value: mark }));
+  };
+  const iconOf = (button: FakeEl) => button.children[0]?.attrs['data-icon'];
+
+  it('leads with ⏩ for a skip, ⟲ for the way back and ⏭ for the next episode', async () => {
+    const { button, at } = await setup({ next: 'Next episode' });
+    at(61);
+    expect(iconOf(button)).toBe('skipAhead');
+    button.click();
+    at(150);
+    expect(iconOf(button)).toBe('rewind');
+    at(1401);
+    expect(iconOf(button)).toBe('next');
+  });
+
+  it('✕ takes the offer away for that segment only: it plays on, and the next one is offered', async () => {
+    const { button, seeks, at } = await setup();
+    at(61);
+    dismissIn(button);
+    expect(button.hidden).toBe(true);
+    expect(seeks).toEqual([]);
+    at(80);
+    expect(button.hidden).toBe(true);
+    at(1401);
+    expect(button.hidden).toBe(false);
+  });
+
+  it('✕ during an automatic skip\'s countdown: nothing is skipped', async () => {
+    saved.set(AUTO_SKIP_DELAY_KEY, 3);
+    const { button, seeks, at } = await setup({ modes: MODES({ intro: 'auto' }) });
+    at(61);
+    dismissIn(button);
+    at(65);
+    at(70);
+    expect(seeks).toEqual([]);
+    expect(button.hidden).toBe(true);
+  });
+
+  it('a dismissed intro stays away on another source, and is offered again in the next episode', async () => {
+    const { skip, button, at } = await setup();
+    at(61);
+    dismissIn(button);
+    expect(button.hidden).toBe(true);
+    skip.newFile();
+    skip.setChapters(CHAPTERS);
+    at(61);
+    expect(button.hidden).toBe(true);
+    skip.newTitle(series('tt1'), episode(1, 2));
+    skip.setChapters(CHAPTERS);
+    at(61);
+    expect(button.hidden).toBe(false);
+  });
+});
+
 describe('skipping automatically', () => {
   it('skips once, saying what it skipped, and not again when mpv reports the same place', async () => {
     const { seeks, at } = await setup({ modes: MODES({ intro: 'auto' }) });
@@ -370,6 +447,13 @@ describe('times from TheIntroDB', () => {
     expect(invoke).toHaveBeenCalledWith('skip_segments', { imdbId: 'tt123', season: 2, episode: 5 });
   });
 
+  it('asks for a TMDB addon show ("tmdb:") by its IMDb id', async () => {
+    const { skip } = await setup({ lookup: true, chapters: false });
+    skip.newTitle(series('tmdb:1399'), episode(2, 5));
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('skip_segments', { imdbId: 'tt456', season: 2, episode: 5 }));
+    expect(invoke).toHaveBeenCalledWith('tmdb_title_by_id', { id: 1399, kind: 'series' });
+  });
+
   it('doesn’t ask for specials, or with the lookup off', async () => {
     const { skip } = await setup({ lookup: true, chapters: false });
     skip.newTitle(series('tt123'), episode(0, 1));
@@ -382,6 +466,33 @@ describe('times from TheIntroDB', () => {
     lookups.set('tt1', Promise.resolve([{ kind: 'intro', start: 30, end: 90 }]));
     const { skip, button, at } = await setup({ lookup: true, chapters: false });
     skip.newTitle(series('tt1'), episode(1, 1));
+    await vi.advanceTimersByTimeAsync(0);
+    at(40);
+    expect(button.hidden).toBe(false);
+  });
+
+  it('leaves out times too few submissions agree on, or from a cut of another length', async () => {
+    // The Office S5E4 (2026-11-14): "Intro" at 1:51 to 2:12 from 5 submissions agreeing at 0.45,
+    // while the file's opening titles were on screen at 1:03. The file runs 21:37; their cut, 21:48.
+    lookups.set('tt0386676', Promise.resolve([
+      { kind: 'intro', start: 111.321, end: 131.982, length: 1308, confidence: 0.4464298752796511, submissions: 5 },
+      { kind: 'credits', start: 1259.004, end: 1312, length: 1308, confidence: 0.49895, submissions: 3 },
+    ]));
+    // An agreed intro from a cut 40 s longer doesn't fit this file either.
+    lookups.set('tt2', Promise.resolve([{ kind: 'intro', start: 30, end: 90, length: 1337, confidence: 0.9, submissions: 12 }]));
+    // Agreed on, from this cut: used.
+    lookups.set('tt3', Promise.resolve([{ kind: 'intro', start: 30, end: 90, length: 1300, confidence: 0.82, submissions: 13 }]));
+    const { skip, pos, button, at } = await setup({ lookup: true, chapters: false });
+    pos.duration = 1296.98;
+    skip.newTitle(series('tt0386676'), episode(5, 4));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(skip.segments()).toEqual([]);
+    at(115);
+    expect(button.hidden).toBe(true);
+    skip.newTitle(series('tt2'), episode(1, 1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(skip.segments()).toEqual([]);
+    skip.newTitle(series('tt3'), episode(1, 1));
     await vi.advanceTimersByTimeAsync(0);
     at(40);
     expect(button.hidden).toBe(false);
@@ -450,5 +561,24 @@ describe('learned intros', () => {
     expect(learnt).toEqual([]);
     vi.advanceTimersByTime(3000);
     expect(learnt).toEqual([['tt9', { start: 45, end: 105 }]]);
+  });
+});
+
+describe('a recap right before the intro, both skipped automatically', () => {
+  it('skips the intro too as soon as the recap’s skip lands on it', async () => {
+    const { skip, seeks, at } = await setup({ modes: MODES({ intro: 'auto', recap: 'auto' }), chapters: false });
+    skip.setChapters([
+      { title: 'Cold open', time: 0 },
+      { title: 'Previously on', time: 5 },
+      { title: 'Opening', time: 60 },
+      { title: 'Part 1', time: 150 },
+      { title: 'End Credits', time: 1400 },
+    ]);
+    at(6);
+    expect(seeks).toEqual([60]);
+    // Landed on the intro's first second, with the way back to the recap on offer.
+    at(60);
+    at(61);
+    expect(seeks).toEqual([60, 150]);
   });
 });

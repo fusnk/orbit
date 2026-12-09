@@ -3,19 +3,27 @@
  * polled once a frame (only while the window shows and a pad is connected;
  * a few times a second while another app has focus),
  * and their presses become the keys the rest of Orbit already understands: the
- * D-pad and left stick are the arrow keys, A is Enter, B is Escape (Back) and
- * Y is the Menu key (the focused item's context menu).
+ * D-pad and left stick are the arrow keys, A is Enter, B is Escape (Back),
+ * Y is the Menu key (the focused item's context menu) and Start (Menu, ☰) is
+ * `Start`: the command palette, or play/pause in the player (main.ts, player/keys.ts).
  * Spatial navigation, Back, the player's shortcuts and ambient mode then work
  * the same with a controller as with a keyboard or a remote, through one path.
  */
 
-export type Key = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Escape' | 'ContextMenu';
+export type Key = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Enter' | 'Escape' | 'ContextMenu' | 'Start';
+
+/**
+ * Start's key: no keyboard has it, so nothing else sends it. Without it a controller had no way to the command
+ * palette (Ctrl+K), which is the way to everything that isn't on screen.
+ */
+export const START_KEY = 'Start';
 
 /** The "standard" mapping's button indexes (https://w3c.github.io/gamepad/#remapping). */
 const BUTTONS: readonly (readonly [number, Key])[] = [
   [0, 'Enter'],
   [1, 'Escape'],
   [3, 'ContextMenu'],
+  [9, 'Start'],
   [12, 'ArrowUp'],
   [13, 'ArrowDown'],
   [14, 'ArrowLeft'],
@@ -29,7 +37,7 @@ export const REPEAT_MS = 110;
 /** How often pads are read while the window doesn't have focus. */
 export const UNFOCUSED_POLL_MS = 250;
 
-const CODES: Record<Key, string> = { ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', Enter: 'Enter', Escape: 'Escape', ContextMenu: 'ContextMenu' };
+const CODES: Record<Key, string> = { ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight', Enter: 'Enter', Escape: 'Escape', ContextMenu: 'ContextMenu', Start: '' };
 
 /** The keys a pad is holding down. The stick counts along its stronger axis only, so a diagonal push moves one way. */
 export function heldKeys(pad: { buttons: readonly { pressed: boolean }[]; axes: readonly number[] }): Set<Key> {

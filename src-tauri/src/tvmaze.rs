@@ -4,8 +4,8 @@
 //! the air time instead of the date, and autoplay won't offer an episode
 //! before it has aired.
 //!
-//! Off unless Settings → General → Notifications → "Look up exact air times"
-//! is on (checked here as well as in the page). Asked from Rust so the WebView
+//! On unless Settings → General → Notifications → "Look up exact air times"
+//! is turned off (checked here as well as in the page). Asked from Rust so the WebView
 //! never talks to an outside host: the host is fixed, over https, redirects are
 //! off, answers are size-capped, time-limited and schema-checked, and only the
 //! show's IMDb or TheTVDB id is sent (TVmaze needs no key).
@@ -26,7 +26,7 @@ use tauri::State;
 use crate::db::Db;
 
 const HOST: &str = "api.tvmaze.com";
-/// Settings → "Look up exact air times" (src/catalog/air-times.ts); off unless it's `true`.
+/// Settings → "Look up exact air times" (src/catalog/air-times.ts); on unless it's `false`.
 pub(crate) const SETTING: &str = "alerts.air-times";
 /// A show's whole episode list; long-running shows stay well under this.
 const LIMIT: usize = 4 * 1024 * 1024;
@@ -50,6 +50,9 @@ pub struct AirTime {
     at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     day: Option<String>,
+    /// Whether TVmaze gives a time of day. A show that streams (no airtime)
+    /// gets a placeholder noon UTC: only its day means anything.
+    timed: bool,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +60,7 @@ struct RawEpisode {
     season: Option<i64>,
     number: Option<i64>,
     airdate: Option<String>,
+    airtime: Option<String>,
     airstamp: Option<String>,
 }
 
@@ -152,7 +156,8 @@ fn air_times(raw: Vec<RawEpisode>) -> Vec<AirTime> {
         .filter_map(|e| {
             let season = u32::try_from(e.season?).ok().filter(|s| *s <= 1000)?;
             let episode = u32::try_from(e.number?).ok().filter(|n| (1..=100_000).contains(n))?;
-            Some(AirTime { season, episode, at: parse_airstamp(e.airstamp.as_deref()?)?, day: air_date(e.airdate.as_deref()) })
+            let timed = e.airtime.as_deref().is_some_and(|t| !t.trim().is_empty());
+            Some(AirTime { season, episode, at: parse_airstamp(e.airstamp.as_deref()?)?, day: air_date(e.airdate.as_deref()), timed })
         })
         .take(MAX_EPISODES)
         .collect()
@@ -286,7 +291,7 @@ fn remember(id: &str, times: &[AirTime]) {
 /// `None` while the setting is off; an empty list when TVmaze doesn't know the show.
 #[tauri::command]
 pub async fn tvmaze_air_times(db: State<'_, Db>, id: String) -> Result<Option<Vec<AirTime>>, String> {
-    if db.setting(SETTING) != Some(Value::Bool(true)) {
+    if db.setting(SETTING) == Some(Value::Bool(false)) {
         return Ok(None);
     }
     let (param, value) = lookup_query(&id)?;
@@ -377,7 +382,7 @@ mod tests {
     #[test]
     fn keeps_only_complete_episodes() {
         let raw: Vec<RawEpisode> = serde_json::from_str(
-            r#"[{"id":1,"season":1,"number":1,"airdate":"2011-04-17","airstamp":"2011-04-18T01:00:00+00:00","name":"Winter Is Coming"},
+            r#"[{"id":1,"season":1,"number":1,"airdate":"2011-04-17","airtime":"21:00","airstamp":"2011-04-18T01:00:00+00:00","name":"Winter Is Coming"},
                 {"season":1,"number":null,"airstamp":"2011-04-25T01:00:00+00:00"},
                 {"season":1,"number":2,"airstamp":null},
                 {"season":-1,"number":3,"airstamp":"2011-04-25T01:00:00+00:00"},
@@ -388,7 +393,21 @@ mod tests {
         // The local air date comes along (to match episodes numbered differently by date), when it's well formed.
         assert_eq!(
             air_times(raw),
-            [AirTime { season: 1, episode: 1, at: 1_303_088_400_000, day: Some("2011-04-17".into()) }, AirTime { season: 2, episode: 2, at: 1_333_328_400_000, day: None }]
+            [
+                AirTime { season: 1, episode: 1, at: 1_303_088_400_000, day: Some("2011-04-17".into()), timed: true },
+                AirTime { season: 2, episode: 2, at: 1_333_328_400_000, day: None, timed: false }
+            ]
         );
+    }
+
+    #[test]
+    fn a_streaming_episode_without_a_time_of_day_says_so() {
+        // TVmaze lists a show that streams with its day and an empty airtime; the airstamp's noon UTC is a placeholder.
+        let raw: Vec<RawEpisode> = serde_json::from_str(
+            r#"[{"season":2,"number":3,"airdate":"2026-11-13","airtime":"","airstamp":"2026-11-13T12:00:00+00:00"},
+                {"season":2,"number":4,"airdate":"2026-11-20","airstamp":"2026-11-20T12:00:00+00:00"}]"#,
+        )
+        .unwrap();
+        assert!(air_times(raw).iter().all(|t| !t.timed));
     }
 }

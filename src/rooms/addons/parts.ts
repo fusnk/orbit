@@ -1,6 +1,7 @@
 import type { InstalledAddon, Manifest } from '../../addons/types';
 import { locale, t } from '../../i18n';
 import { h } from '../../lib/dom';
+import { fallbackHue } from '../../catalog/titles';
 
 type Attrs = Record<string, string | boolean>;
 
@@ -10,9 +11,17 @@ export function actionButton(label: string, onClick: () => void, attrs: Attrs = 
   return button;
 }
 
+/** An addon's initial: the first letter or digit of its name (not half of a leading emoji), else its first character. */
+export const addonInitial = (name: string): string => (name.match(/[\p{L}\p{N}]/u)?.[0] ?? Array.from(name)[0] ?? '').toLocaleUpperCase(locale());
+
+/** The hue an addon without a logo is tinted with: from its name, so the same addon keeps its colour. */
+export const addonHue = (name: string): number => fallbackHue(name.toLowerCase());
+
 /** Remote logos load without a referrer and fall back to an initial if they fail. */
 export function addonLogo(name: string, logo: string | undefined): HTMLElement {
-  const fallback = h('div', { class: 'addon-logo fallback', 'aria-hidden': 'true' }, name.slice(0, 1).toLocaleUpperCase(locale()));
+  const fallback = h('div', { class: 'addon-logo fallback', 'aria-hidden': 'true' }, addonInitial(name));
+  // CSSOM, not a style attribute: the CSP forbids inline styles.
+  fallback.style.setProperty('--addon-hue', String(addonHue(name)));
   if (!logo) return fallback;
   const img = h('img', { class: 'addon-logo', src: logo, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
   img.addEventListener('error', () => img.replaceWith(fallback));

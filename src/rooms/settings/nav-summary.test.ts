@@ -70,10 +70,10 @@ describe('Settings sidebar summaries', () => {
   });
 
   it('count every account the Accounts page connects, AniList included', () => {
-    const none = { stremio: false, jellyfin: false, plex: false, cloud: [], letterboxd: false, anilist: false };
+    const none = { stremio: false, jellyfin: false, plex: false, cloud: [], letterboxd: false, anilist: false, simkl: false };
     expect(connectedServices(none)).toEqual([]);
     expect(connectedServices({ ...none, anilist: true })).toEqual(['AniList']);
-    expect(connectedServices({ stremio: true, jellyfin: true, plex: true, cloud: ['TorBox'], letterboxd: true, anilist: true })).toEqual(['Stremio', 'AniList', 'Jellyfin', 'Plex', 'TorBox', 'Letterboxd']);
+    expect(connectedServices({ stremio: true, jellyfin: true, plex: true, cloud: ['TorBox'], letterboxd: true, anilist: true, simkl: true })).toEqual(['Stremio', 'AniList', 'Simkl', 'Jellyfin', 'Plex', 'TorBox', 'Letterboxd']);
   });
 
   it('count downloads done and in progress', () => {

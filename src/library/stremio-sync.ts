@@ -37,8 +37,8 @@ import { settings } from '../lib/ipc';
 import { isLocalId } from '../lib/local-media';
 import { isJellyfinId } from './jellyfin';
 import { isPlexId } from './plex';
-import { profileSetting } from './profiles';
-import { historyClearedAt, importWatch, isResumable, MIN_RESUME_SECONDS, onWatchSaved, watchHistoryRead, watchLoadError, watchPrefs, watchRecord, type NextEpisode, type Progress } from './watch';
+import { activeProfileId, profileSetting } from './profiles';
+import { historyClearedAt, importWatch, isResumable, latestRow, MIN_RESUME_SECONDS, onWatchSaved, watchHistoryRead, watchLoadError, watchPrefs, watchRecord, type NextEpisode, type Progress } from './watch';
 import { decodeWatched, encodeWatched, readWatched, videoOrder } from './watched-bitfield';
 
 export const SYNC_KEY = 'stremio.sync';
@@ -81,8 +81,12 @@ const ListingSchema = v.object({ removed: v.fallback(v.boolean(), false), temp: 
  * but isn't shown (stremio-core: `!removed || temp`) until it's played again, so it counts as at the start.
  */
 function asListed(item: StremioItem, raw: unknown): StremioItem {
+  return takenOut(raw) ? { ...item, state: { ...item.state, timeOffset: 0 } } : item;
+}
+
+function takenOut(raw: unknown): boolean {
   const listing = v.safeParse(ListingSchema, raw);
-  return listing.success && listing.output.removed && !listing.output.temp ? { ...item, state: { ...item.state, timeOffset: 0 } } : item;
+  return listing.success && listing.output.removed && !listing.output.temp;
 }
 
 let enabled = true;
@@ -98,6 +102,12 @@ const pending = new Map<string, Title>();
  * would wipe that mark in Stremio (its timesWatched and flaggedWatched).
  */
 const unmarked = new Set<string>();
+/**
+ * Marks a kept id (see `rememberPending`) as unmarked here: that is only known while it waits, and
+ * without it a film marked unwatched offline was sent after a restart as "no change", so Stremio
+ * kept it watched for good.
+ */
+const UNMARKED_TAG = '!';
 let timer: number | undefined;
 
 export const syncEnabled = () => enabled;
@@ -121,6 +131,19 @@ function note(change: Partial<StremioSyncState>): void {
   state = { ...state, ...change };
   // (Tests run without a page.)
   if (typeof document !== 'undefined') document.dispatchEvent(new Event(STREMIO_SYNC_CHANGED));
+}
+
+/**
+ * The person signed out of Stremio here (Settings): what was waiting to be sent was that account's,
+ * and went to whichever account signed in next. It's dropped, here and in the kept list.
+ */
+export function stremioSignedOut(): void {
+  window.clearTimeout(timer);
+  pending.clear();
+  unmarked.clear();
+  keptWaiting = [];
+  rememberPending();
+  noteStremioAccount(false);
 }
 
 /** Settings → Integrations → Stremio found the account signed in or out. */
@@ -158,7 +181,14 @@ export async function startStremioSync(): Promise<void> {
   });
   const kept = await profileSetting(PENDING_KEY);
   pendingKey = kept.key;
-  keptWaiting = enabled ? keptIds(kept.value) : [];
+  keptWaiting = [];
+  if (enabled) {
+    for (const entry of keptIds(kept.value)) {
+      const id = entry.startsWith(UNMARKED_TAG) ? entry.slice(UNMARKED_TAG.length) : entry;
+      if (id !== entry) unmarked.add(id);
+      if (id && !keptWaiting.includes(id)) keptWaiting.push(id);
+    }
+  }
   // Until watch history is read, what was kept waiting can't be looked up (it would be dropped) and a pull would overwrite it.
   await watchHistoryRead();
   await restorePending();
@@ -198,6 +228,8 @@ export async function setSyncEnabled(on: boolean): Promise<void> {
     keptWaiting = [];
     rememberPending();
     pulled = false;
+    // Settings' header said "Stremio · synced 3 hours ago" with sync off.
+    note({ lastSync: null });
   }
   await settings.set(syncKey, on);
   if (on && !pulled) await syncNow().catch(() => {});
@@ -218,7 +250,7 @@ let remembering: Promise<unknown> = Promise.resolve();
 function rememberPending(): void {
   const key = pendingKey;
   if (!key) return;
-  const ids = [...new Set([...keptWaiting, ...pending.keys()])].slice(-MAX_KEPT_PENDING);
+  const ids = [...new Set([...keptWaiting, ...pending.keys()])].slice(-MAX_KEPT_PENDING).map((id) => (unmarked.has(id) ? `${UNMARKED_TAG}${id}` : id));
   remembering = remembering
     .then(() => settings.set(key, ids.length ? ids : null))
     .catch((err: unknown) => console.warn('Could not keep what is waiting for Stremio', err));
@@ -290,7 +322,10 @@ async function pull(): Promise<number> {
   if (watchLoadError() !== null) throw watchLoadError();
   const items = raw.flatMap((r) => {
     const parsed = v.safeParse(ItemSchema, r);
-    return parsed.success && syncable({ id: parsed.output._id, type: parsed.output.type }) ? [asListed(parsed.output, r)] : [];
+    if (!parsed.success || !syncable({ id: parsed.output._id, type: parsed.output.type })) return [];
+    // Taken out of Stremio's library and not something Orbit has: not brought in (nor followed for new episodes).
+    if (takenOut(r) && !watchRecord(parsed.output._id)) return [];
+    return [asListed(parsed.output, r)];
   });
   const newer = items
     .map((item) => ({ item, at: Date.parse(item.state.lastWatched) }))
@@ -389,7 +424,9 @@ export function seriesImport(item: StremioItem, full: Title, watchedIds: Readonl
   if (finished) watchedNow.add(current.episode.id);
   if (current && timeOffset > NEXT_EPISODE_OFFSET) {
     rows.push({ ...row(current, timeOffset / 1000, rewatching || finished), duration: duration / 1000 });
-    const after = finished ? episodeAfter(full, current.season, current.episode.number, current.episode.id) : undefined;
+    let after = finished ? episodeAfter(full, current.season, current.episode.number, current.episode.id) : undefined;
+    // A first watch skips episodes already watched, as when played here (watch.ts `pastWatched`); a rewatch goes on one by one.
+    while (after && !rewatching && watchedNow.has(after.episode.id)) after = episodeAfter(full, after.season, after.episode.number, after.episode.id);
     if (after) next = upNext(after);
     // Stremio keeps an episode in Continue Watching from its first second (e.g. one it played on by
     // itself, stopped straight away); Orbit resumes only from MIN_RESUME_SECONDS, so until then it's up next.
@@ -440,7 +477,7 @@ export async function patchFor(title: Title, remote: string | null = null, unmar
     const row = record.rows.find((r) => r.videoId === title.id);
     return { ...base, videoId: title.id, timeOffset: isResumable(row) ? Math.round(row.position * 1000) : 0, duration: Math.round((row?.duration ?? 0) * 1000), watched: row?.watched ? true : unmarkedHere ? false : null };
   }
-  const latest = [...record.rows].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const latest = latestRow(record.rows);
   const playing = isResumable(latest) ? latest : undefined;
   // After a finished episode Orbit knows what's next; Stremio marks that with an offset of 1. Nothing
   // up next (the show taken out of Continue Watching, here or in Stremio) is an offset of 0.
@@ -488,6 +525,10 @@ async function push(): Promise<void> {
 async function sendPending(): Promise<void> {
   const titles = [...pending.values()];
   pending.clear();
+  // Whose changes these are: Rust refuses them once another profile is active (a switch
+  // while a batch is out), so they never land in the next profile's Stremio account.
+  const profile = await activeProfileId().catch(() => null);
+  const mine = profile ? { profile } : {};
   // In batches Rust takes: after a while offline more than one batch's worth can be waiting.
   for (let i = 0; i < titles.length; i += MAX_PUSH) {
     if (!enabled) return;
@@ -498,11 +539,11 @@ async function sendPending(): Promise<void> {
     }
     const batch = titles.slice(i, i + MAX_PUSH);
     const series = batch.filter((t) => t.type === 'series').map((t) => t.id);
-    await (series.length ? invoke<Record<string, string | null>>('stremio_library_watched', { ids: series }) : Promise.resolve({} as Record<string, string | null>))
+    await (series.length ? invoke<Record<string, string | null>>('stremio_library_watched', { ids: series, ...mine }) : Promise.resolve({} as Record<string, string | null>))
       .then(async (remote) => {
         const patches = (await Promise.all(batch.map((t) => patchFor(t, remote[t.id] ?? null, unmarked.has(t.id))))).filter((p) => p !== null);
         if (!patches.length) return;
-        await invoke<number>('stremio_library_push', { patches }).then((skipped) => {
+        await invoke<number>('stremio_library_push', { patches, ...mine }).then((skipped) => {
           // Sent: a later change of these movies no longer clears Stremio's mark.
           for (const t of batch) unmarked.delete(t.id);
           // Left out as invalid: sending them again wouldn't change that.

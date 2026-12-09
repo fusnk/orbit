@@ -74,6 +74,14 @@ describe('collect window', () => {
     expect(isTopQuality({ resolution: '1080p' }, { ...NO_AUTOPLAY_LIMITS, maxQuality: '1080p' })).toBe(true);
   });
 
+  it("doesn't stop for a 4K when the preferred quality is 1080p: ranking puts 1080p first", () => {
+    expect(isTopQuality({ resolution: '2160p' }, NO_AUTOPLAY_LIMITS, '1080p')).toBe(false);
+    expect(isTopQuality({ resolution: '1080p' }, NO_AUTOPLAY_LIMITS, '1080p')).toBe(true);
+    // A lower limit wins over a higher preference.
+    expect(isTopQuality({ resolution: '720p' }, { ...NO_AUTOPLAY_LIMITS, maxQuality: '720p' }, '1080p')).toBe(true);
+    expect(isTopQuality({ resolution: '1080p' }, { ...NO_AUTOPLAY_LIMITS, maxQuality: '2160p' }, '1080p')).toBe(true);
+  });
+
   /** Events arriving at `times` (ms from the start), each saying what's in so far. */
   function feed(events: { at: number; state: CollectState }[]) {
     const start = Date.now();
@@ -119,5 +127,47 @@ describe('collect window', () => {
 
   it('keeps waiting past the window while nothing can be played', async () => {
     expect(await run([{ at: 10, state: { candidate: false, top: false } }, { at: 200, state: { candidate: true, top: false } }])).toEqual({ seen: 2, stopped: true });
+  });
+});
+
+describe('Play best match in the source list', () => {
+  it('passes over an uncached debrid source while a ready one is listed', async () => {
+    const { firstStartable } = await import('./autoplay');
+    const ranked = [{ id: 'rd-download', traits: { uncached: true } }, { id: 'cached', traits: {} }];
+    expect(firstStartable(ranked)?.id).toBe('cached');
+  });
+
+  it('still offers the uncached one when it is all there is', async () => {
+    const { firstStartable } = await import('./autoplay');
+    expect(firstStartable([{ id: 'only', traits: { uncached: true } }])?.id).toBe('only');
+  });
+});
+
+describe('a file this TV cannot decode (Android TV)', () => {
+  const tv = { codecs: ['H.264'] as const, hdr: [], maxResolution: '2160p' as const };
+
+  it('is not a first choice for an automatic pick, but an uncached one still says uncached', () => {
+    expect(autoplayGate(src({ codec: 'HEVC', resolution: '1080p' }), NO_AUTOPLAY_LIMITS, tv)).toBe('unplayable');
+    expect(autoplayGate(src({ codec: 'HEVC', uncached: true }), NO_AUTOPLAY_LIMITS, tv)).toBe('uncached');
+    expect(autoplayGate(src({ codec: 'H.264', resolution: '1080p' }), NO_AUTOPLAY_LIMITS, tv)).toBeUndefined();
+    // No codec named: nothing says it won't play.
+    expect(autoplayGate(src({ resolution: '1080p' }), NO_AUTOPLAY_LIMITS, tv)).toBeUndefined();
+    // On a PC (no device) mpv plays anything.
+    expect(autoplayGate(src({ codec: 'HEVC', resolution: '1080p' }), NO_AUTOPLAY_LIMITS)).toBeUndefined();
+  });
+
+  it('Play passes over it for a playable file outside the limits', () => {
+    const limits = { ...NO_AUTOPLAY_LIMITS, maxQuality: '1080p' as const };
+    // Ranked order: the playable 4K first (rankSources puts undecodable files last).
+    const ranked = [src({ codec: 'H.264', resolution: '2160p' }), src({ codec: 'HEVC', resolution: '1080p' })].map((s) => ({ ...s, autoplay: autoplayGate(s, limits, tv) }));
+    const auto = autoCandidates(ranked);
+    expect(auto.list[0]?.traits.codec).toBe('H.264');
+    expect(auto.fellBack).toBe(true);
+  });
+
+  it('is still played when it is all there is', () => {
+    const only = [src({ codec: 'HEVC', resolution: '1080p' })].map((s) => ({ ...s, autoplay: autoplayGate(s, NO_AUTOPLAY_LIMITS, tv) }));
+    // Played without "nothing fits your limits": no limit is why.
+    expect(autoCandidates(only)).toEqual({ list: only, fellBack: false });
   });
 });

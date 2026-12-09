@@ -2,7 +2,7 @@ import type { subtrans as source } from '../en/subtrans';
 import type { Catalog } from '../types';
 
 export const subtrans: Catalog<typeof source> = {
-  'subtrans.settings.heading': 'Překlad titulků pomocí AI',
+  'subtrans.settings.heading': 'Přeložit titulky pomocí AI',
   'subtrans.settings.intro': 'Přeloží titulky, které sledujete, do jiného jazyka, z nabídky Titulky v přehrávači. Nové titulky se přidají vedle původních.',
   'subtrans.settings.enabled': 'Překlad titulků pomocí AI',
   'subtrans.settings.enabled-hint': 'Přidá do nabídky Titulky v přehrávači volbu „Přeložit do…“. Vypnuto, dokud to nezapnete.',

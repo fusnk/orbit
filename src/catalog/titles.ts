@@ -4,7 +4,7 @@
  */
 import { formatList, locale, t, type MessageKey } from '../i18n';
 import { isAirDate, releasedAt } from '../lib/air-date';
-import { runtimeMinutes } from './runtime';
+import { plausibleRuntime, runtimeMinutes } from './runtime';
 import type { AddonOrigin, ManifestCatalog, MetaDetail, MetaPreview, UsableAddon, Video } from '../addons/types';
 
 export interface Episode {
@@ -37,6 +37,8 @@ export interface Title {
   runtime?: string | undefined;
   genres: string[];
   rating?: string | undefined;
+  /** How much the title is watched, where its addon says (Cinemeta does in a meta, not in a search answer). */
+  popularity?: number | undefined;
   // Detail-only fields (absent on catalog previews).
   director?: string[] | undefined;
   writer?: string[] | undefined;
@@ -84,11 +86,55 @@ export function upcomingRelease(title: Pick<Title, 'released' | 'year'>, now = D
   return year && Number(year) > new Date(now).getUTCFullYear() ? 'soon' : null;
 }
 
-/** Addons write ranges with a hyphen, and a running show as "2026-"; shown as "2008–2013" and "2026–present". */
-export function displayYear(year: string | undefined): string | undefined {
+/**
+ * An episode's release date, unless it's from before the show began (a year's grace, for a pilot shown
+ * early): Cinemeta gives every episode of some shows one made-up date (The Office's season 3: 31 January 2001).
+ */
+export function episodeReleased(released: string | undefined, showYear: string | undefined): string | undefined {
+  const first = yearSpan(showYear)?.from;
+  const year = Number(/^(\d{4})/.exec(released ?? '')?.[1]);
+  return first && year && year < first - 1 ? undefined : released;
+}
+
+/** A title's years: the first, the last of a finished run, and whether it's still running; undefined without a year. */
+export interface YearSpan {
+  from: number;
+  to?: number;
+  running: boolean;
+}
+
+/**
+ * The years in a title's year: as an addon writes it ("2010", "2008-2013", a running show as "2026-"), as Orbit
+ * keeps it ("2026–"), or as Orbit kept it before in the words of the language then ("2026–present", "seit 2026").
+ */
+export function yearSpan(year: string | undefined): YearSpan | undefined {
+  const text = year?.trim() ?? '';
+  const range = /^(\d{4})\s*[-–—]\s*(?:(\d{4})|\D*)$/.exec(text);
+  if (range) return range[2] ? { from: Number(range[1]), to: Number(range[2]), running: false } : { from: Number(range[1]), running: true };
+  // German "seit 2026": words, then the year.
+  const since = /^\p{L}[\p{L}.\s]*\s(\d{4})$/u.exec(text);
+  if (since) return { from: Number(since[1]), running: true };
+  const single = /^(\d{4})(?:\D|$)/.exec(text);
+  return single ? { from: Number(single[1]), running: false } : undefined;
+}
+
+/**
+ * How a title's year is kept: an addon's hyphen as a dash, and a running show as "2026–", with no words, so it
+ * reads in whichever language Orbit is in when it's shown (see `displayYear`) and stays a year to filters and search.
+ */
+export function keptYear(year: string | undefined): string | undefined {
   const range = year?.trim().match(/^(\d{4})\s*[-–]\s*(\d{4})?$/);
   if (!range) return year;
-  return range[2] ? `${range[1]}–${range[2]}` : t('browse.titles.running', { from: range[1]! });
+  return range[2] ? `${range[1]}–${range[2]}` : `${range[1]}–`;
+}
+
+/** A title's year as shown: "2008–2013", and a running show as "2026–present" in Orbit's language (also one kept in another's). */
+export function displayYear(year: string): string;
+export function displayYear(year: string | undefined): string | undefined;
+export function displayYear(year: string | undefined): string | undefined {
+  const span = yearSpan(year);
+  if (!span || (!span.running && !span.to)) return year;
+  return span.to ? `${span.from}–${span.to}` : t('browse.titles.running', { from: String(span.from) });
 }
 
 /**
@@ -97,7 +143,8 @@ export function displayYear(year: string | undefined): string | undefined {
  * addon are left out, so the separators between them never dangle.
  */
 export function metaValues(title: Title, options: { genres?: boolean } = {}): string[] {
-  return [title.year, title.runtime, options.genres === false ? '' : genreLine(title)].map((value) => value?.trim() ?? '').filter(Boolean);
+  // The runtime as the title page says it ("142 min" in the language set), not the addon's own words ("2h 22min").
+  return [displayYear(title.year), runtimeLabel(title.runtime), options.genres === false ? '' : genreLine(title)].map((value) => value?.trim() ?? '').filter(Boolean);
 }
 
 /** Up to three of a title's genres, "Animation, Fantasy"; empty if it lists none. */
@@ -124,10 +171,11 @@ export function fromPreview(meta: MetaPreview, origins: AddonOrigin[]): Title {
     background: meta.background,
     logo: meta.logo,
     description: meta.description,
-    year: displayYear(meta.releaseInfo),
-    runtime: meta.runtime,
+    year: keptYear(meta.releaseInfo),
+    runtime: plausibleRuntime(meta.type, meta.runtime, meta.genres),
     genres: meta.genres ?? [],
     rating: meta.imdbRating,
+    popularity: meta.popularity,
     origins,
   };
 }
@@ -142,7 +190,8 @@ export function fromDetail(meta: MetaDetail, origins: AddonOrigin[], now = new D
     awards: meta.awards,
     status: meta.status,
     released: meta.released,
-    seasons: meta.type === 'series' || meta.videos?.some((v) => v.season !== undefined) ? seasonsFrom(meta.videos ?? [], now) : undefined,
+    // An anime addon's title (typed anime) gets its seasons too, empty for a film: that's how a menu tells an anime film from a show.
+    seasons: meta.type === 'series' || meta.type === 'anime' || meta.videos?.some((v) => v.season !== undefined) ? seasonsFrom(meta.videos ?? [], now) : undefined,
     trailers: trailerIds(meta),
     defaultVideoId: meta.behaviorHints?.defaultVideoId,
   };
@@ -157,9 +206,67 @@ function trailerIds(meta: MetaDetail): string[] | undefined {
 
 // Air dates are calendar dates stored as UTC midnight; formatting them in local
 // time would show the previous day west of UTC. A real air time is a moment,
-// shown as the local day it airs on (01:00 UTC on the 21st is the 20th in New York).
-const airDate = new Intl.DateTimeFormat(locale(), { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const airDay = (released: string | undefined, date: Date) => (isAirDate(released) ? airDate : new Intl.DateTimeFormat(locale(), { month: 'short', day: 'numeric' })).format(date);
+// shown as the local day it airs on (02:00 UTC on Monday is Sunday night in
+// New York). Aired and upcoming episodes say it the same way, weekday first,
+// so a weekly show reads as one steady day.
+function dayFormat(released: string | undefined, date: Date, now: Date): string {
+  const utc = isAirDate(released);
+  const year = utc ? date.getUTCFullYear() : date.getFullYear();
+  return new Intl.DateTimeFormat(locale(), {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(year === now.getFullYear() ? {} : { year: 'numeric' }),
+    ...(utc ? { timeZone: 'UTC' } : {}),
+  }).format(date);
+}
+
+/** Calendar days from `now`'s local day to the day `released` airs on here. */
+function daysUntil(released: string | undefined, date: Date, now: Date): number {
+  const at = isAirDate(released) ? new Date(releasedAt(released)) : date;
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((day(at) - day(now)) / 86_400_000);
+}
+
+/** "Airs today", "Airs tomorrow", or "Airs Sun, Nov 15". */
+function airsLabel(released: string | undefined, date: Date, now: Date): string {
+  const days = daysUntil(released, date, now);
+  if (days === 0) return t('browse.titles.airs-today');
+  if (days === 1) return t('browse.titles.airs-tomorrow');
+  return t('browse.titles.airs', { date: dayFormat(released, date, now) });
+}
+
+/** The day an episode that's out aired on, for its row on the title page: "Sun, Nov 1". */
+export function episodeDate(released: string | undefined, now = new Date()): string | undefined {
+  const date = released ? new Date(released) : undefined;
+  return date && !Number.isNaN(date.getTime()) ? dayFormat(released, date, now) : undefined;
+}
+
+/** Whether an episode out on `released` is still to come, and its "Airs …" label if so. */
+function airsFor(released: string | undefined, now: Date): string | undefined {
+  const date = released ? new Date(released) : undefined;
+  const future = date && !Number.isNaN(date.getTime()) && releasedAt(released) > now.getTime();
+  return future ? airsLabel(released, date, now) : undefined;
+}
+
+/**
+ * The title with an episode's date moved to the day `dayFor` gives (the day
+ * it's out to stream, see catalog/air-times.ts `streamingDay`), and whether
+ * it's out yet with it. The same title back when nothing moves.
+ */
+export function withEpisodeDays(title: Title, dayFor: (season: number, episode: Episode) => string | undefined, now = new Date()): Title {
+  let moved = false;
+  const seasons = title.seasons?.map((season) => ({
+    ...season,
+    episodes: season.episodes.map((episode) => {
+      const day = dayFor(season.number, episode);
+      if (!day || day === episode.released) return episode;
+      moved = true;
+      return { ...episode, released: day, airs: airsFor(day, now) };
+    }),
+  }));
+  return moved ? { ...title, seasons } : title;
+}
 
 /** Video fields as addons send them; all but the id may be missing. */
 export type VideoLike = Pick<Video, 'id'> & Partial<Video>;
@@ -172,8 +279,6 @@ export function seasonsFrom(videos: readonly VideoLike[], now = new Date()): Sea
   const bySeason = new Map<number, Episode[]>();
   for (const video of distinctVideos(videos)) {
     const season = video.season;
-    const date = video.released ? new Date(video.released) : undefined;
-    const future = date && !Number.isNaN(date.getTime()) && releasedAt(video.released) > now.getTime();
     const episode: Episode = {
       id: video.id,
       number: video.episode,
@@ -181,7 +286,7 @@ export function seasonsFrom(videos: readonly VideoLike[], now = new Date()): Sea
       overview: video.overview,
       thumbnail: video.thumbnail,
       released: video.released,
-      airs: future ? t('browse.titles.airs', { date: airDay(video.released, date) }) : undefined,
+      airs: airsFor(video.released, now),
     };
     bySeason.set(season, [...(bySeason.get(season) ?? []), episode]);
   }
@@ -223,12 +328,39 @@ function distinctVideos(videos: readonly VideoLike[]): (VideoLike & { season: nu
 
 const TYPE_LABELS: Record<string, MessageKey> = { movie: 'browse.titles.rail-movies', series: 'browse.titles.rail-series' };
 
+/** Cinemeta's own catalogs, by id and the English name it sends, in the app's language. */
+const CINEMETA_NAMES: Record<string, [string, MessageKey]> = {
+  top: ['Popular', 'browse.discover.anime-popular'],
+  year: ['New', 'browse.discover.anime-new'],
+  imdbRating: ['Featured', 'browse.hero.featured'],
+};
+
+/**
+ * A catalog's name to show: Cinemeta sends "Popular", "New" and "Featured" in English whatever the app's language
+ * ("مسلسلات Popular" in Arabic), so those are put in the app's words. Any other name is the addon's own.
+ */
+export function catalogName(catalog: Pick<ManifestCatalog, 'id' | 'name'>): string {
+  const name = catalog.name ?? catalog.id;
+  const known = CINEMETA_NAMES[catalog.id];
+  return known && name.trim() === known[0] ? t(known[1]) : name;
+}
+
 /**
  * "Popular" becomes "Popular Movies"; descriptive names ("Open Films") and
  * other addon types keep the catalog's own name.
  */
+/** Cinemeta's own rows by type, as whole phrases: "Popular" + "Movies" can't be glued in every language ("أفلام الجديد"). */
+const CINEMETA_RAILS: Record<string, Record<string, MessageKey>> = {
+  top: { movie: 'browse.titles.rail-popular-movies', series: 'browse.titles.rail-popular-series' },
+  year: { movie: 'browse.titles.rail-new-movies', series: 'browse.titles.rail-new-series' },
+  imdbRating: { movie: 'browse.titles.rail-featured-movies', series: 'browse.titles.rail-featured-series' },
+};
+
 export function railTitle(catalog: ManifestCatalog): string {
-  const name = catalog.name ?? catalog.id;
+  const known = CINEMETA_NAMES[catalog.id];
+  const whole = CINEMETA_RAILS[catalog.id]?.[catalog.type];
+  if (known && whole && (catalog.name ?? catalog.id).trim() === known[0]) return t(whole);
+  const name = catalogName(catalog);
   const type = TYPE_LABELS[catalog.type];
   return type && !/\s/.test(name.trim()) ? t(type, { name }) : name;
 }
@@ -278,6 +410,34 @@ export const isShowType = (type: string): boolean => type === 'series' || type =
 
 /** Movies or TV Shows, for a title of `type` (see `isShowType`); anything else (a channel, a TV type) is neither. */
 export const showKind = (type: string): 'movie' | 'series' | null => (type === 'movie' ? 'movie' : isShowType(type) ? 'series' : null);
+
+/**
+ * An episode's key on a title page ("4-2"): its season and number, and for a second part an addon lists under
+ * the same number (see `sameVideo`), which part ("4-2-2"), so each part's row and buttons are told apart.
+ */
+export function episodeKey(seasons: Title['seasons'], season: number, episode: Pick<Episode, 'id' | 'number'>): string {
+  const list = seasons?.find((s) => s.number === season)?.episodes;
+  const part = list ? (partsOf(list).get(episode.id) ?? 0) : 0;
+  return part > 0 ? `${season}-${episode.number}-${part + 1}` : `${season}-${episode.number}`;
+}
+
+/** Each episode's part under its number (0 for the first), worked out once per season's list (a long anime's rows each ask). */
+const parts = new WeakMap<readonly Episode[], { length: number; of: Map<string, number> }>();
+function partsOf(list: readonly Episode[]): Map<string, number> {
+  const known = parts.get(list);
+  // (A list that gained or lost an episode since is worked out again.)
+  if (known?.length === list.length) return known.of;
+  const seen = new Map<number, number>();
+  const of = new Map(
+    list.map((e) => {
+      const part = seen.get(e.number) ?? 0;
+      seen.set(e.number, part + 1);
+      return [e.id, part] as const;
+    }),
+  );
+  parts.set(list, { length: list.length, of });
+  return of;
+}
 
 /**
  * Whether a title is played by episode: a series, or a title of another type

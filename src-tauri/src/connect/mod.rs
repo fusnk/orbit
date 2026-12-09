@@ -652,7 +652,14 @@ async fn turn_on(app: &AppHandle, connect: &Connect, name: String) -> Result<(),
     // Android drops multicast packets unless an app holds Wi-Fi's multicast lock while it needs them.
     #[cfg(target_os = "android")]
     crate::android_connect::multicast(true);
-    let running = server::start(app.clone(), ip).await?;
+    let running = match server::start(app.clone(), ip).await {
+        Ok(running) => running,
+        // Off, as after a failed announcement below: the multicast lock goes too.
+        Err(e) => {
+            connect.shutdown();
+            return Err(e);
+        }
+    };
     let me = Me { id: id.clone(), name: name.clone(), kind: Kind::this() };
     let events = app.clone();
     let found = discovery::start(&discovery::Announce { ip, port: running.addr.port(), id: &id, name: &name, kind: me.kind, key: &identity.public }, move |event| {

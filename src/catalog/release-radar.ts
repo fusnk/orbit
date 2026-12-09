@@ -70,9 +70,12 @@ export function radarReleases<T extends { id: string }, E>(
   return [...best.values()].sort((a, b) => a.day.getTime() - b.day.getTime() || a.rank - b.rank);
 }
 
+/** The releases from `today` on, in the order given (what the .ics export saves). */
+export const fromToday = <R extends { day: Date }>(releases: readonly R[], today: Date): R[] => releases.filter((r) => dayOffset(today, r.day) >= 0);
+
 /** How many of your releases (For you's, under `filter`) come out today or later: what the Release Radar tab counts. */
 export function upcomingCount<T extends { id: string }, E>(forYou: readonly RadarRelease<T, E>[], filter: CalendarFilter, today: Date): number {
-  return radarReleases('for-you', { forYou }, filter).filter((r) => dayOffset(today, r.day) >= 0).length;
+  return fromToday(radarReleases('for-you', { forYou }, filter), today).length;
 }
 
 /** A release of yours this many days later still beats a popular one today (half that for a matched one). */
@@ -198,6 +201,18 @@ export function whenLine(offset: number, day: Date): WhenLine {
   if (offset > 1 && offset < 7) return { key: 'weekday', day };
   if (offset >= 7) return { key: 'date', day };
   return { key: 'past', days: -offset };
+}
+
+/**
+ * How long ago a past release was, in the unit it reads best in: "3 days
+ * ago", "5 weeks ago", "4 months ago", "12 years ago" (the featured card
+ * fell back to a finale years old and said "4,452 days ago").
+ */
+export function agoIn(days: number): { value: number; unit: 'day' | 'week' | 'month' | 'year' } {
+  if (days < 14) return { value: days, unit: 'day' };
+  if (days < 60) return { value: Math.round(days / 7), unit: 'week' };
+  if (days < 365) return { value: Math.round(days / 30.44), unit: 'month' };
+  return { value: Math.round(days / 365.25), unit: 'year' };
 }
 
 /** An episode's line: a series or season premiere, or nothing special. */

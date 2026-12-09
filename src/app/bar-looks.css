@@ -1,0 +1,444 @@
+/* ── The Ember and Marquee bars: Orbit Arc's bar (arc-bar.ts, arc-bar.css), redrawn for two Looks ──────────
+   main.ts puts the Arc bar in the header's place for these too; only how it's laid out and drawn changes here.
+
+   Ember, the cinematic layout's bar (the Afterglow Look's): the OrbitNavbar design in Afterglow's colours. One wide
+   warm capsule across the window: Orbit's mark and name, a divider, the pages from the start (the current one in
+   a copper pill that glows a little), then Search and the bell as round chips, the profile chip with the whole
+   name, a divider and the window's buttons. Drawn from the theme's colours and accent, so another theme or accent
+   keeps its own.
+
+   Marquee, the top bar with the Premiere theme (palette.ts 'premiere'): Harbor's Royal bar made Premiere's.
+   Squarer (12px), full width, ORBIT in spaced capitals, dividers lit from the top, each page's icon beside its
+   name (the current one in a soft accent box), Search as a field with its key on a wide window, the bell, the
+   profile chip and the window's buttons.
+
+   Both float 12px from the top, 56px tall, up to 1840px wide (OrbitNavbar's), centred. Narrow windows fit as
+   Arc's does (arc-bar.ts): the chip's name goes and the pages tighten, then they scroll inside the capsule. */
+
+/* What only these two bars show: hidden in Arc's and Glass's. */
+.arc-bar :is(.ab-mark, .ab-word, .ab-tab > .icon, .ab-search-hint, .ab-search-key, .ab-name, .ab-chev, .ab-divider-end) {
+  display: none;
+}
+
+/* ── Both ── */
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) {
+  /* The bar's row: 12px above the capsule, 12px below it to the page. */
+  --header-height: calc(var(--space-3) + var(--space-14) + var(--space-3));
+  /* A drawer's own window buttons go where the capsule's are and look like them (drawer.ts, arc-bar.css). */
+  --bar-caption-gap: var(--space-1);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) #app > .titlebar.arc-bar {
+  --ab-h: var(--space-14);
+  --ab-round: var(--space-8);
+  grid-template-columns: minmax(var(--space-8), 1fr) minmax(0, 1840px) minmax(var(--space-8), 1fr);
+}
+
+/* Back is showing: its room is kept on both sides, as in Arc. */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) #app > .titlebar.arc-bar:not(:has(.ab-back[hidden])) {
+  grid-template-columns: minmax(var(--ab-start), 1fr) minmax(0, 1840px) minmax(var(--ab-start), 1fr);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar :is(.ab-start, .ab-capsule) {
+  margin-block-start: var(--space-3);
+}
+
+/* As wide as the column, the pages from the start (OrbitNavbar's). */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-capsule {
+  justify-self: stretch;
+  width: auto;
+  gap: var(--space-4);
+  padding-inline: var(--space-5) var(--space-3);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-links {
+  gap: var(--space-1);
+}
+
+/* The empty run between the pages and the buttons is the gap, which drags the window (arc-bar.ts). */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-gap {
+  flex: 1 1 0;
+  width: auto;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar :is(.ab-ring, [data-bar='profiles']) {
+  display: none;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar :is(.ab-mark, .ab-word, .ab-name, .ab-chev, .ab-divider-end) {
+  display: block;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-brand {
+  gap: var(--space-2);
+  padding-inline: var(--space-1);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-mark {
+  width: var(--space-5);
+  height: var(--space-5);
+  overflow: visible;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-word {
+  line-height: 1;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-divider {
+  height: var(--space-6);
+  margin: 0;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-tab {
+  gap: var(--space-2);
+  height: var(--space-8);
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px transparent;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-tab:hover:not(.active) {
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-actions {
+  gap: var(--space-2);
+}
+
+/* Search and the bell: round chips with a faint line (OrbitNavbar's). */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-icon {
+  margin: 0;
+  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 13%, transparent);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-icon:hover {
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 24%, transparent);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-glyph {
+  width: var(--space-4);
+  height: var(--space-4);
+  stroke-width: 1.8;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-dot {
+  top: var(--space-1);
+  inset-inline-end: var(--space-1);
+}
+
+/* The profile chip: avatar, the whole name, a chevron. */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-profile {
+  gap: var(--space-2);
+  padding-inline: var(--space-1) var(--space-2);
+  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 15%, transparent);
+  font-size: var(--font-size-sm);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-profile .ab-avatar {
+  width: var(--space-6);
+  height: var(--space-6);
+  font-size: var(--font-size-xs);
+}
+
+/* Hovered, the profile chip and Back answer as Search and the bell do: their own fills above outweighed the bar's hover. */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-profile:not(.active):hover,
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-back:hover {
+  background: color-mix(in srgb, var(--color-text) 9%, var(--color-bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 24%, transparent);
+}
+
+/* The name says who it is: the initial isn't needed beside it. */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-initial {
+  display: none;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-name {
+  max-width: calc(var(--space-14) * 2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1;
+  unicode-bidi: plaintext;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-chev {
+  width: var(--space-3);
+  height: var(--space-3);
+  margin-inline-start: calc(var(--space-1) * -1);
+  opacity: 0.7;
+}
+
+/* The window's buttons after a divider: round, 32px. */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-capsule > .caption {
+  gap: var(--space-1);
+  padding-inline: 0;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar .ab-capsule .caption-button,
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .drawer-caption .caption-button {
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: 50%;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .drawer-caption {
+  align-items: center;
+  gap: var(--bar-caption-gap);
+  height: auto;
+  padding-inline: var(--bar-caption-pad, 0) 0;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .drawer-caption .caption-button:hover {
+  background: color-mix(in srgb, var(--color-text) 14%, transparent);
+  color: var(--color-text);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .drawer-caption .caption-button.close:hover {
+  background: var(--color-caption-close);
+  color: var(--color-light);
+}
+
+/* Keyboard focus: a thin ring in the text's colour, not the accent (the mouse shows none). */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar :is(button, .ab-brand):focus-visible,
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere'])[data-input='keys'] .arc-bar button:focus {
+  outline: var(--focus-ring-width) solid color-mix(in srgb, var(--color-text) 88%, transparent);
+  outline-offset: var(--focus-ring-width);
+}
+
+/* Scrolling pages clip what's outside them: the ring goes inside the page's box (as Arc's does). */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar[data-fit='scroll'] .ab-tab:focus-visible,
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere'])[data-input='keys'] .arc-bar[data-fit='scroll'] .ab-tab:focus {
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+/* Narrow windows (arc-bar.ts measures): the name goes first, then the wordmark, and the pages tighten. */
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar:is([data-fit='short'], [data-fit='scroll']) :is(.ab-name, .ab-chev, .ab-word) {
+  display: none;
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar:is([data-fit='short'], [data-fit='scroll']) .ab-capsule {
+  gap: var(--space-3);
+  padding-inline-start: var(--space-4);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar:is([data-fit='short'], [data-fit='scroll']) .ab-profile {
+  padding-inline: var(--space-1);
+}
+
+:root:is([data-nav='cinematic'], [data-nav='top'][data-theme-style='premiere']) .arc-bar:is([data-fit='short'], [data-fit='scroll']) .ab-tab {
+  padding-inline: var(--space-2);
+}
+
+/* ── Ember: the cinematic layout's (Afterglow's) ── */
+
+/* The header floats over the page (nav-layouts.css): only the capsule and Back take clicks, and no band of colour
+   sits behind them. */
+:root[data-nav='cinematic'] #app > .titlebar.arc-bar {
+  background: none;
+  pointer-events: none;
+}
+
+:root[data-nav='cinematic'] #app > .titlebar.arc-bar > :is(.ab-start, .ab-capsule) {
+  pointer-events: auto;
+}
+
+/* A warm capsule, lit faintly at its top in the accent, with a soft accent glow under it. */
+:root[data-nav='cinematic'] .arc-bar .ab-capsule {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 7%, var(--color-panel)) 0%, color-mix(in srgb, var(--color-panel) 55%, var(--color-bg)) 55%, var(--color-bg) 100%);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 20%, var(--color-border-strong)),
+    inset 0 1px 0 color-mix(in srgb, var(--color-text) 7%, transparent),
+    0 12px 36px rgb(0 0 0 / 0.4),
+    0 5px 20px color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+:root[data-nav='cinematic'] .arc-bar .ab-back {
+  background: var(--color-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 20%, var(--color-border-strong));
+}
+
+/* Orbit's name in the display face (Fraunces in Afterglow). */
+:root[data-nav='cinematic'] .arc-bar .ab-word {
+  font-family: var(--font-display);
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-display-weight);
+  letter-spacing: -0.02em;
+}
+
+/* The current page: a copper pill with a lit top and a soft glow. */
+:root[data-nav='cinematic'] .arc-bar .ab-tab.active {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-accent) 46%, var(--color-panel)), color-mix(in srgb, var(--color-accent) 30%, var(--color-panel)));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 65%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    0 3px 14px color-mix(in srgb, var(--color-accent) 28%, transparent);
+  color: var(--color-light);
+  font-weight: 600;
+}
+
+/* A title page pushed over it: its page stays marked, without the glow. */
+:root[data-nav='cinematic'] .arc-bar.pushed .ab-tab.active {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 40%, transparent);
+  color: var(--color-text);
+}
+
+:root[data-nav='cinematic'] .arc-bar :is(.ab-icon.active, .ab-profile.active) {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+/* On a light theme: no dark drop shadow, and the current page's word in the text colour over a lighter pill. */
+:root[data-nav='cinematic'][data-theme='light'] .arc-bar .ab-capsule {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 24%, var(--color-border-strong)),
+    0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+:root[data-nav='cinematic'][data-theme='light'] .arc-bar .ab-tab.active {
+  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 55%, transparent);
+  color: var(--color-text);
+}
+
+/* ── Marquee: the top bar with the Premiere theme ── */
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar :is(.ab-capsule, .ab-back) {
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-bg) 86%, var(--color-panel));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 22%, var(--color-border-strong)),
+    inset 0 1px 0 color-mix(in srgb, var(--color-accent) 16%, transparent),
+    0 22px 60px -26px rgb(0 0 0 / 0.85);
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-capsule {
+  padding-inline: var(--space-4) var(--space-2);
+}
+
+/* ORBIT in spaced capitals. */
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-word {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* The dividers in the accent, lit at the top. */
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-divider {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-accent) 42%, transparent);
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-divider::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--space-2);
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--color-accent) 85%, var(--color-light)), transparent);
+}
+
+/* Each page with its icon, in squarer boxes. */
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-tab > .icon {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+/* Too narrow for all of them: the names stay, the icons go (before the pages have to scroll). */
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar:is([data-fit='short'], [data-fit='scroll']) .ab-tab > .icon {
+  display: none;
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-tab {
+  padding-inline: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-tab.active {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent);
+  color: var(--color-text);
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-tab.active > .icon {
+  color: var(--color-accent);
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar.pushed .ab-tab.active {
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar :is(.ab-icon, .ab-profile, .caption-button),
+:root[data-nav='top'][data-theme-style='premiere'] .drawer-caption .caption-button {
+  border-radius: var(--radius-sm);
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-profile .ab-avatar {
+  border-radius: var(--radius-sm);
+}
+
+:root[data-nav='top'][data-theme-style='premiere'] .arc-bar :is(.ab-icon.active, .ab-profile.active) {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+
+/* On a wide window Search is a field: what to search for, and its key. */
+@media (min-width: 1700px) {
+  :root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-icon[data-room='search'] {
+    display: flex;
+    gap: var(--space-2);
+    justify-content: flex-start;
+    width: calc(var(--space-14) * 5);
+    padding-inline: var(--space-3) var(--space-1);
+    color: var(--color-text-faint);
+    font-size: var(--font-size-xs);
+  }
+
+  :root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-icon[data-room='search'] > .ab-glyph {
+    flex: none;
+    color: var(--color-text-muted);
+  }
+
+  :root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-search-hint {
+    display: block;
+    flex: 1;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :root[data-nav='top'][data-theme-style='premiere'] .arc-bar .ab-search-key:not([hidden]) {
+    display: block;
+    flex: none;
+    padding: calc(var(--space-1) / 2) var(--space-2);
+    border-radius: var(--radius-sm);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 12%, transparent);
+    color: var(--color-text-muted);
+    font: 600 var(--font-size-xs) / 1.2 var(--font-mono);
+  }
+
+  :root[data-nav='top'][data-theme-style='premiere'] .arc-bar[data-fit] :is(.ab-search-hint, .ab-search-key) {
+    display: none !important;
+  }
+
+  :root[data-nav='top'][data-theme-style='premiere'] .arc-bar[data-fit] .ab-icon[data-room='search'] {
+    width: var(--ab-round);
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-bar .ab-divider::after {
+    display: none;
+  }
+}

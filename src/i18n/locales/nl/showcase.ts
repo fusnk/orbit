@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 /** Dutch strings for the Showcase title page layout. */
 export const showcase: Catalog<typeof source> = {
   'showcase.setting.label': 'Titelpagina',
-  'showcase.setting.hint': 'Klassiek houdt de afbeelding in een kaart. Showcase spreidt die over het hele venster, met de details in secties eronder.',
+  'showcase.setting.hint': 'Klassiek houdt de afbeelding in een kaart. Showcase spreidt die over het hele venster, met de details in secties eronder. Paneel zet die op een vel boven de vervaagde afbeelding, met de afleveringen in een lijst.',
   'showcase.setting.classic': 'Klassiek',
   'showcase.setting.showcase': 'Showcase',
+  'showcase.setting.panel': 'Paneel',
+  'panel.more': 'meer',
   'showcase.start-episode': 'Begin S{season} · A{episode}',
   'showcase.ends-at': 'Eindigt om {time}',
   'showcase.ends-at-hint': 'Wanneer het afloopt als je nu begint',

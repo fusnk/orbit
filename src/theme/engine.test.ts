@@ -22,6 +22,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ setZoom: async () => {} }) }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ innerSize: async () => ({ width: 1920, height: 1080 }), scaleFactor: async () => 1 }) }));
 
 // Just enough of <html> for the theme and accent to be applied to.
 const vars = new Map<string, string>();
@@ -38,6 +39,8 @@ class FakeSheet {
 }
 vi.stubGlobal('CSSStyleSheet', FakeSheet);
 vi.stubGlobal('document', { documentElement: html, adoptedStyleSheets: [], dispatchEvent: () => true, addEventListener: () => {} });
+// The interface scale follows the window's size (appearance.ts).
+vi.stubGlobal('window', { addEventListener: () => {} });
 
 import type * as Appearance from './appearance';
 import type * as Css from './custom-css';
@@ -137,56 +140,26 @@ describe('choosing themes quickly', () => {
   });
 });
 
-describe("a Look's scale", () => {
-  const scale = () => appearance.appearance().scale;
-  const backupScale = () => (saved.get(looks.LOOK_BACKUP_KEY) as { scale?: unknown } | null)?.scale;
-
-  it("Couch sets 150% and restoring puts the person's scale back", async () => {
-    await appearance.setAppearance({ scale: 110 });
-    await looks.applyLook('couch');
-    expect(scale()).toBe(150);
-    expect(backupScale()).toEqual({ own: 110, look: 150 });
-    expect(looks.activeLook(parsePlayerLayout(saved.get('player.layout')))?.id).toBe('couch');
-    await looks.restoreLook();
-    expect(scale()).toBe(110);
-    expect(saved.get(looks.LOOK_BACKUP_KEY)).toBeNull();
-  });
-
-  it("going from Couch to a Look without a scale gives the person's back, and the snapshot forgets it", async () => {
-    await appearance.setAppearance({ scale: 90 });
-    await looks.applyLook('crimson');
-    expect(backupScale()).toBeUndefined();
-    await looks.applyLook('couch');
-    expect(scale()).toBe(150);
-    await looks.applyLook('premiere');
-    expect(scale()).toBe(90);
-    expect(backupScale()).toBeUndefined();
-    // The rest of the snapshot is still the first Look's.
-    expect((saved.get(looks.LOOK_BACKUP_KEY) as { theme: string }).theme).toBe('dark');
-  });
-
-  it('a scale changed by hand while Couch is on stays, through another Look and a restore', async () => {
-    await appearance.setAppearance({ scale: 100 });
-    await looks.applyLook('couch');
+describe("a Look and the person's interface scale", () => {
+  it('leaves it as it is, through Looks and a restore', async () => {
     await appearance.setAppearance({ scale: 125 });
-    await looks.applyLook('orbit');
-    expect(scale()).toBe(125);
-    await looks.applyLook('couch');
-    await appearance.setAppearance({ scale: 110 });
+    await looks.applyLook('crimson');
+    expect(appearance.appearance().scale).toBe(125);
+    await looks.applyLook('premiere');
     await looks.restoreLook();
-    expect(scale()).toBe(110);
+    expect(appearance.appearance().scale).toBe(125);
   });
 });
 
 describe("a Look's fonts", () => {
   const backupFonts = () => (saved.get(looks.LOOK_BACKUP_KEY) as { fonts?: unknown } | null)?.fonts;
 
-  it("Marquee sets its billboard type, a Look without fonts gives the person's back, and restoring keeps theirs", async () => {
+  it("Premiere sets its type, a Look without fonts gives the person's back, and restoring keeps theirs", async () => {
     await engine.setFonts('plex');
-    await looks.applyLook('marquee');
-    expect(engine.currentFonts()).toBe('orbit');
-    expect(backupFonts()).toEqual({ own: 'plex', look: 'orbit' });
-    expect(looks.activeLook(parsePlayerLayout(saved.get('player.layout')))?.id).toBe('marquee');
+    await looks.applyLook('premiere');
+    expect(engine.currentFonts()).toBe('jakarta');
+    expect(backupFonts()).toEqual({ own: 'plex', look: 'jakarta' });
+    expect(looks.activeLook(parsePlayerLayout(saved.get('player.layout')))?.id).toBe('premiere');
     await looks.applyLook('crimson');
     expect(engine.currentFonts()).toBe('plex');
     expect(backupFonts()).toBeUndefined();
@@ -196,7 +169,7 @@ describe("a Look's fonts", () => {
   });
 
   it('fonts changed by hand while a Look is on stay', async () => {
-    await looks.applyLook('premiere');
+    await looks.applyLook('afterglow');
     await engine.setFonts('grotesk');
     await looks.restoreLook();
     expect(engine.currentFonts()).toBe('grotesk');
@@ -220,7 +193,7 @@ describe("a Look and the player's control size", () => {
     saved.set('player.layout', { ...parsePlayerLayout(null), scale: 1.2 });
     await looks.applyLook('crimson');
     const player = parsePlayerLayout(saved.get('player.layout'));
-    expect(player.preset).toBe('theater');
+    expect(player.preset).toBe('stage');
     expect(player.scale).toBe(1.2);
     expect(looks.activeLook(player)?.id).toBe('crimson');
   });
@@ -317,5 +290,23 @@ describe("a theme's Type & finish", () => {
     expect(css.currentCss()).toBe('.styled {}');
     await engine.chooseTheme(plain.id);
     expect(css.currentCss()).toBe('');
+  });
+});
+
+describe("restoring a Look and the person's own pages in the menu", () => {
+  it('keeps pages renamed, hidden or moved while the Look was on, and puts back only where the menu sits', async () => {
+    const { currentNavLayout } = await import('./layout');
+    await engine.setNavLayout({ ...currentNavLayout(), position: 'rail', side: 'end' });
+    await looks.applyLook('crimson');
+    // While Crimson is on, the person renames Movies and hides Anime (Theme Studio → Layout).
+    const items = [
+      { id: 'movies', label: 'Films', hidden: false },
+      { id: 'anime', label: null, hidden: true },
+    ];
+    await engine.setNavLayout({ ...currentNavLayout(), items });
+    await looks.restoreLook();
+    expect(currentNavLayout().position).toBe('rail');
+    expect(currentNavLayout().side).toBe('end');
+    expect(currentNavLayout().items).toEqual(items);
   });
 });

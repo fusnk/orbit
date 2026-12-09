@@ -130,7 +130,7 @@ export const collections: Record<keyof typeof source, string> = {
   'collections.import.paste': 'Colar um arquivo de coleções',
   'collections.import.read': 'Ler',
   'collections.import.choose': 'Escolher um arquivo…',
-  'collections.import.too-large': 'Esse arquivo é grande demais (arquivos de coleções têm menos de 2 MB).',
+  'collections.import.too-large': 'Esse arquivo é grande demais (arquivos de coleções têm menos de 8 MB).',
   'collections.import.not-json': 'Isso não é um arquivo de coleções que o Orbit consiga ler.',
   'collections.import.not-collections': 'Não há coleções nesse arquivo.',
   'collections.import.found.one': '{count} coleção neste arquivo. Escolha as que quer adicionar.',

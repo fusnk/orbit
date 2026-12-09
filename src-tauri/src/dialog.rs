@@ -66,6 +66,11 @@ pub async fn save_ics(app: &AppHandle, stem: &str) -> Option<PathBuf> {
     save_file(app, stem, "iCalendar", "ics").await
 }
 
+/// Asks where to save a CSV file, starting in Downloads with `{stem}.csv`.
+pub async fn save_csv(app: &AppHandle, stem: &str) -> Option<PathBuf> {
+    save_file(app, stem, "CSV", "csv").await
+}
+
 /// Asks for a folder, starting in `start` when it exists. Android has no folder dialog.
 pub async fn pick_folder(app: &AppHandle, start: Option<&Path>) -> Option<PathBuf> {
     #[cfg(not(target_os = "android"))]
@@ -90,6 +95,9 @@ pub async fn pick_program(app: &AppHandle) -> Option<PathBuf> {
         let dialog = builder(app);
         #[cfg(windows)]
         let dialog = dialog.add_filter("Programs", &["exe"]);
+        // A Mac's players live in Applications, not Documents where the dialog opened.
+        #[cfg(target_os = "macos")]
+        let dialog = dialog.set_directory("/Applications");
         answer(|done| dialog.pick_file(done)).await
     }
     #[cfg(target_os = "android")]

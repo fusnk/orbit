@@ -45,6 +45,13 @@ function setUp(el: HTMLElement): HTMLElement {
   el.addEventListener('focusout', (event) => {
     if (!el.contains(event.relatedTarget as Node | null)) schedule(SHOW_MS);
   });
+  // Nor while the pointer is on it (reaching for Undo, or still reading): it goes a moment after the pointer leaves.
+  el.addEventListener('pointerenter', () => {
+    if (el.classList.contains('show')) clearTimeout(timer);
+  });
+  el.addEventListener('pointerleave', () => {
+    if (el.classList.contains('show') && !el.contains(document.activeElement)) schedule(SHOW_MS);
+  });
   return el;
 }
 
@@ -55,6 +62,8 @@ export function toast(message: string, options: ToastOptions = {}): void {
   const { action } = options;
   // A new message in place of one whose button had focus: focus goes back where it came from, not nowhere.
   const hadFocus = region.contains(document.activeElement);
+  // A message in place of one still showing gets a small nudge, so the change is seen (the same words twice look unchanged).
+  const renewed = region.classList.contains('show');
   if (action) {
     const button = h('button', { class: 'toast-action' }, action.label);
     button.addEventListener('click', () => {
@@ -71,5 +80,10 @@ export function toast(message: string, options: ToastOptions = {}): void {
   if (hadFocus && returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
   region.classList.toggle('has-action', !!action);
   region.classList.add('show');
+  if (renewed) {
+    region.classList.remove('renew');
+    void region.offsetWidth; // restarts the nudge
+    region.classList.add('renew');
+  }
   schedule(action ? SHOW_WITH_ACTION_MS : SHOW_MS);
 }

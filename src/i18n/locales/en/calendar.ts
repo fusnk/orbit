@@ -16,7 +16,7 @@ export const calendar = {
   'calendar.films.error': 'Couldn’t load film release dates.',
   // My Library → Release Radar.
   'radar.eyebrow': 'Release Radar',
-  'radar.heading': 'Your next obsession drops in',
+  'radar.heading': 'Your next obsession drops soon',
   'radar.subtitle': 'New episodes and films, day by day: from the shows you follow to what everyone will be talking about.',
   'radar.scope.label': 'Releases to show',
   'radar.scope.for-you': 'For you',

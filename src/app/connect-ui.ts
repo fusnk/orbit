@@ -37,8 +37,13 @@ export interface PlayOnOptions {
   /** Whether it can be sent now (e.g. not a Live TV channel); the button hides otherwise. */
   available?: () => boolean;
   /** Once it's on its way to `device`; for a handoff, once it plays there (until then it plays on here). */
-  sent?: (device: ConnectDevice) => void;
+  sent?: (device: ConnectDevice, message: ConnectPlay) => void;
 }
+
+/** Each "Play on…" button's options, read by its Connect listener without that listener holding them (see `followDevices`). */
+const playOnOptions = new WeakMap<HTMLButtonElement, PlayOnOptions>();
+/** Ends a button's Connect listener once the button itself is gone. */
+const forgotten = new FinalizationRegistry<() => void>((stop) => stop());
 
 /**
  * Makes `button` a "Play on…" button: hidden unless Connect is on and a paired
@@ -47,20 +52,8 @@ export interface PlayOnOptions {
  */
 export function attachPlayOn(button: HTMLButtonElement, options: PlayOnOptions): () => void {
   button.setAttribute('aria-haspopup', 'menu');
-  /** The page it was drawn on, once it's on screen. */
-  let view: Element | undefined;
-  const stop = () => document.removeEventListener(CONNECT_CHANGED, sync);
-  const sync = () => {
-    // Followed while its page is kept out of sight (another page shown over it), so it's right when that page
-    // shows again; it stops once the page drew a new button in its place, or the page itself is dropped.
-    if (!view && button.isConnected) {
-      view = viewOf(button);
-      view.addEventListener(VIEW_DISCARDED, stop, { once: true });
-    } else if (view && !view.contains(button)) return stop();
-    button.hidden = playTargets(connectState()).length === 0 || options.available?.() === false;
-  };
-  sync();
-  document.addEventListener(CONNECT_CHANGED, sync);
+  playOnOptions.set(button, options);
+  const sync = followDevices(button);
   button.addEventListener('click', () => {
     const group = t('connect.play-on');
     const items: MenuItem[] = [
@@ -73,8 +66,37 @@ export function attachPlayOn(button: HTMLButtonElement, options: PlayOnOptions):
     const message = options.message();
     if (!message) return toast(t('connect.failed'));
     const sent = message.handoff ? await handOff(device, message, await remotePlayback(device)) : await playOn(device, message);
-    if (sent) options.sent?.(device);
+    if (sent) options.sent?.(device, message);
   }
+  return sync;
+}
+
+/**
+ * Shows or hides `button` as devices come and go, also while its page is kept out of sight (another page shown
+ * over it), so it's right when that page shows again; it stops once the page drew a new button in its place, or
+ * the page itself is dropped. The listener on `document` holds the button, its page and its options (a title
+ * page's or the player's whole state) only weakly: Connect may never change (it's off), and a strong hold kept
+ * every title page drawn and every player opened, with their artwork, for the rest of the session.
+ */
+function followDevices(button: HTMLButtonElement): () => void {
+  const ref = new WeakRef(button);
+  /** The page it was drawn on, once it's on screen. */
+  let view: WeakRef<Element> | undefined;
+  const stop = () => document.removeEventListener(CONNECT_CHANGED, sync);
+  const sync = () => {
+    const el = ref.deref();
+    if (!el) return stop();
+    const page = view?.deref();
+    if (!view && el.isConnected) {
+      const found = viewOf(el);
+      view = new WeakRef(found);
+      found.addEventListener(VIEW_DISCARDED, stop, { once: true });
+    } else if (view && !page?.contains(el)) return stop();
+    el.hidden = playTargets(connectState()).length === 0 || playOnOptions.get(el)?.available?.() === false;
+  };
+  sync();
+  document.addEventListener(CONNECT_CHANGED, sync);
+  forgotten.register(button, stop);
   return sync;
 }
 

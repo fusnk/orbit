@@ -10,6 +10,8 @@ export const quick = {
   'quick.trailers': 'Autoplay trailers',
   'quick.trailers-partly': 'On for title pages or banners only. Turning it on plays trailers in both.',
   'quick.skip-intros': 'Skip intros automatically',
+  'quick.holiday': "Holiday effects",
+  'quick.holiday-hint': "Snow, the glyph by the logo and the holiday’s films on Home.",
   'quick.all-settings': 'All settings',
   'quick.chip': 'History paused',
   'quick.chip-label': 'Watch history is paused. Open Quick settings',

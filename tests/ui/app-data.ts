@@ -151,7 +151,8 @@ function movie([name, year, genres, rating, minutes, blurb]: Row, i: number): Me
     writer: people(i + 40, 2),
     cast: people(i + 80, 6),
     country: COUNTRIES[i % COUNTRIES.length]!,
-    ...(rating >= 7.8 ? { awards: `Won ${1 + (i % 3)} awards & ${4 + (i % 9)} nominations.` } : {}),
+    // Every other well-rated film won Oscars, as Cinemeta writes it (the banner's "Winner of 2 Oscars").
+    ...(rating >= 7.8 ? { awards: i % 2 ? `Won ${1 + (i % 3)} awards & ${4 + (i % 9)} nominations.` : `Won ${1 + (i % 3)} Oscars. Another ${4 + (i % 9)} wins & 20 nominations.` } : {}),
   };
 }
 
@@ -195,6 +196,8 @@ function series([name, year, genres, rating, minutes, blurb, seasons, ongoing]: 
     writer: people(i + 120, 2),
     cast: people(i + 160, 6),
     country: COUNTRIES[(i + 3) % COUNTRIES.length]!,
+    // The best-rated shows won Emmys, as Cinemeta writes it (the banner's "Winner of 4 Emmys").
+    ...(rating >= 8 ? { awards: `Won ${1 + (i % 4)} Primetime Emmys. Another ${10 + i} wins & 40 nominations.` } : {}),
     status: ongoing ? 'Continuing' : 'Ended',
     videos,
   };
@@ -228,17 +231,36 @@ export const oddTitles: OddMeta[] = [
     releaseInfo: '2015–2019',
     videos: [1, 3].flatMap((season) => [1, 2, 3].map((episode) => ({ id: `tt9300012:${season}:${episode}`, season, episode }))),
   },
+  // Thirty seasons: more than fit in one row of season tabs.
+  { id: 'tt9300014', type: 'series', name: 'Long Runner', releaseInfo: '1990–2019', videos: Array.from({ length: 30 }, (_, i) => [1, 2].map((episode) => ({ id: `tt9300014:${i + 1}:${episode}`, season: i + 1, episode, title: `Episode ${episode}` }))).flat() },
   { id: 'tt9300013', type: 'series', name: 'Specials Only', background: art('background', 'Specials Only'), videos: [1, 2].map((episode) => ({ id: `tt9300013:0:${episode}`, season: 0, episode, title: `Special ${episode}` })) },
 ];
 const oddById = new Map(oddTitles.map((m) => [m.id, m]));
 let oddOn = false;
+/** `streams=other-show` (app-fixture.ts): Blackwater County has a spin-off that Cinemeta's search finds, Blackwater County: Origins. */
+let spinOffOn = false;
+export function addSpinOff(): void {
+  spinOffOn = true;
+}
+const spinOffs = (): Meta[] => (spinOffOn ? [{ ...shows[0]!, id: 'tt9299901', name: `${shows[0]!.name}: Origins`, releaseInfo: '2025–' }] : []);
 /** Puts the odd titles in Cinemeta's answers (the fixture's `odd-titles`). */
 export function addOddTitles(): void {
   oddOn = true;
 }
+/**
+ * `tmdb-ids` (app-fixture.ts): a show named by its TMDB id, as the TMDB addon names its titles, found in Cinemeta's
+ * search (standing in for that addon). TMDB knows it as Blackwater County (`tmdb_title_by_id`).
+ */
+export const TMDB_ID_SHOW = { id: 'tmdb:61889', type: 'series', name: 'Crystal Lake' } as const;
+let tmdbIdsOn = false;
+export function addTmdbIdShow(): void {
+  tmdbIdsOn = true;
+}
+const tmdbIdShow = (): OddMeta[] => (tmdbIdsOn ? [{ id: TMDB_ID_SHOW.id, type: TMDB_ID_SHOW.type, name: TMDB_ID_SHOW.name, releaseInfo: '2022–', videos: [] }] : []);
+
 /** A sample title by id or name, odd ones included once they're on. */
 export const findTitle = (idOrName: string): Meta | OddMeta | undefined =>
-  byId.get(idOrName) ?? byName(idOrName) ?? (oddOn ? (oddById.get(idOrName) ?? oddTitles.find((m) => m.name === idOrName)) : undefined);
+  byId.get(idOrName) ?? byName(idOrName) ?? (oddOn ? (oddById.get(idOrName) ?? oddTitles.find((m) => m.name === idOrName)) : undefined) ?? tmdbIdShow().find((m) => m.id === idOrName || m.name === idOrName);
 
 /** A catalog preview: what Cinemeta's catalogs send (no cast or episodes). */
 export function preview(m: Meta | OddMeta) {
@@ -364,10 +386,12 @@ export function addonAnswer(key: string, path: string): unknown {
   const page = (list: Meta[]) => ({ metas: list.slice(skip, skip + PAGE).map(preview) });
   if (key === 'cinemeta') {
     const ofType = allTitles.filter((m) => m.type === type);
-    const odd = oddOn ? oddTitles.filter((m) => m.type === type) : [];
+    const odd = [...(oddOn ? oddTitles : []), ...tmdbIdShow(), ...spinOffs()].filter((m) => m.type === type);
     if (resource === 'catalog') {
       const search = args.get('search')?.toLowerCase();
-      if (search) return { metas: [...odd, ...ofType].filter((m) => m.name.toLowerCase().includes(search) || (m.cast ?? []).some((c) => c.toLowerCase().includes(search))).map(preview) };
+      // Spin-offs are found as Cinemeta finds names, punctuation aside ("blackwater county origins").
+      const loose = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      if (search) return { metas: [...odd, ...ofType].filter((m) => m.name.toLowerCase().includes(search) || (m.cast ?? []).some((c) => c.toLowerCase().includes(search)) || (spinOffs().some((s) => s.id === m.id) && loose(m.name).includes(loose(search)))).map(preview) };
       const genre = args.get('genre');
       if (id === 'year') return page(ofType.filter((m) => m.releaseInfo.startsWith(genre ?? '')));
       const list = genre ? ofType.filter((m) => m.genres.includes(genre)) : ofType;
@@ -409,6 +433,8 @@ export function addonAnswer(key: string, path: string): unknown {
  * - `many`: 300 sources of every quality.
  * - `torrents`: only torrents (hidden while Settings → Playback has torrents off).
  * - `unplayable`: only entries Orbit drops, so nothing can be played.
+ * - `earlier-year`: releases named three years before the catalog's year (a later country's release), and one older film's.
+ * - `other-show`: an episode's files from a search by name: its own, its spin-off's (Origins, which Cinemeta's search finds) and a "Rebirth" no catalog knows.
  */
 export function streamVariant(kind: string, path: string): unknown {
   const { id } = parsePath(path);
@@ -444,8 +470,41 @@ export function streamVariant(kind: string, path: string): unknown {
         })),
       };
     }
+    // The playing 1080p, then the same 720p file twice from a debrid addon: ready ([RD+]) and not cached yet ([RD download]).
+    case 'cached-pair':
+      return {
+        streams: [
+          { url: `https://streams.orbit.test/${file}.1080p.mkv`, name: '[RD+] Sample\n1080p', description: `${name}.1080p.WEB-DL.x264\n💾 2.1 GB` },
+          { url: `https://streams.orbit.test/${file}.ready.mkv`, name: '[RD+] Sample\n720p', description: `${name}.720p.WEB-DL.x264\n💾 1.1 GB` },
+          { url: `https://streams.orbit.test/${file}.later.mkv`, name: '[RD download] Sample\n720p', description: `${name}.720p.WEB-DL.x264\n💾 1.1 GB` },
+        ],
+      };
     case 'torrents':
       return { streams: ['2160p', '1080p', '720p'].map((quality, i) => ({ infoHash: hash(i + 1), name: `Torrent\n${quality}`, title: `${name}.${quality}.mkv` })) };
+    case 'earlier-year': {
+      const year = Number.parseInt(byId.get(id.split(':')[0]!)?.releaseInfo ?? '', 10) - 3;
+      return {
+        streams: [
+          ...['2160p', '1080p', '720p'].map((quality) => ({ url: `https://streams.orbit.test/${file}.${quality}.mkv`, name: `Sample\n${quality}`, description: `${name}.${year}.${quality}.BluRay.x264` })),
+          { url: `https://streams.orbit.test/${file}.1987.mkv`, name: 'Sample\n1080p', description: `${name}.1987.1080p.BluRay.x264` },
+        ],
+      };
+    }
+    case 'other-show': {
+      // An addon searching by name: its spin-off's episode (which Cinemeta knows), and a "Rebirth" it doesn't.
+      const code = `S${String(Number(id.split(':')[1] ?? 1)).padStart(2, '0')}E${String(Number(id.split(':')[2] ?? 1)).padStart(2, '0')}`;
+      const dots = name.replace(/[^A-Za-z0-9]+/g, '.');
+      const stream = (n: number, quality: string, release: string, size: string) => ({ url: `https://streams.orbit.test/${file}.${n}.mkv`, name: `Sample\n${quality}`, description: `${release}\n💾 ${size}`, behaviorHints: { filename: `${release}.mkv` } });
+      return {
+        streams: [
+          stream(1, '2160p', `${dots}.Origins.${code}.2160p.WEB-DL.DV.HDR`, '9.2 GB'),
+          stream(2, '2160p', `${dots}.${code}.2160p.WEB-DL.HDR`, '8.4 GB'),
+          stream(3, '1080p', `${dots}.Origins.${code}.1080p.BluRay.x264`, '5.0 GB'),
+          stream(4, '1080p', `${dots}.${code}.1080p.BluRay.x265`, '3.1 GB'),
+          stream(5, '720p', `${dots}.Rebirth.${code}.720p.WEB`, '1.2 GB'),
+        ],
+      };
+    }
     case 'unplayable':
       return { streams: [{ name: 'No address' }, { ytId: 'dQw4w9WgXcQ' }, { externalUrl: 'https://example.com/watch' }, { url: 'ftp://streams.orbit.test/a.mkv' }] };
     default:
@@ -466,7 +525,8 @@ const saved = ['The Weight of Snow', 'Echoes of Tomorrow', 'Blackwater County', 
 export const library = saved.map((name, i) => ({ id: t(name).id, addedAt: NOW - (i * 3 + 1) * DAY, title: snapshot(t(name)) }));
 
 /** Continue Watching: films part-watched, shows mid-episode or with the next one up. */
-export function watchList() {
+/** `rewatch`: also a show watched to the end, its first episode played again and stopped at 88% (short of 90%). */
+export function watchList(rewatch = false) {
   const progress: object[] = [];
   const titles: object[] = [];
   const film = (name: string, part: number, daysAgo: number) => {
@@ -497,6 +557,16 @@ export function watchList() {
   film('Iron Orchard', 1, 12);
   film('Small Mercies', 1, 20);
   film('Dust Over Calder', 1, 26);
+  if (rewatch) {
+    const m = t('Signal Lost');
+    const duration = parseInt(m.runtime, 10) * 60;
+    const at = NOW - 1_800_000;
+    for (const v of m.videos!) {
+      const first = v.season === 1 && v.episode === 1;
+      progress.push({ videoId: v.id, titleId: m.id, season: v.season, episode: v.episode, position: first ? Math.round(duration * 0.88) : duration, duration, watched: true, updatedAt: first ? at : at - 30 * DAY });
+    }
+    titles.push({ titleId: m.id, title: snapshot(m), next: null, completed: true, updatedAt: at });
+  }
   return { titles, progress };
 }
 
@@ -658,7 +728,16 @@ const ANIME_KEYWORD = '210024';
 export function tmdbDiscover(source: { media?: string; sort?: string | null; filters?: Record<string, unknown> }): Meta[] {
   let list = source.media === 'tv' ? shows : source.media === 'movie' ? movies : allTitles;
   const filters = source.filters ?? {};
-  if (String(filters.withKeywords ?? '').split(/[,|]/).includes(ANIME_KEYWORD)) list = list.filter((m) => ANIME.has(m.name));
+  const keywords = String(filters.withKeywords ?? '').split(/[,|]/).filter(Boolean);
+  if (keywords.includes(ANIME_KEYWORD)) list = list.filter((m) => ANIME.has(m.name));
+  // Any other keyword (a themed row's "heist", "time travel"…) is its own slice of the titles, as on TMDB, where two
+  // keywords' titles barely overlap: about a third of them, picked by the keyword's id.
+  else if (keywords.length) {
+    const seed = Number(keywords[0]);
+    // Hashed, so each keyword's third is its own (a plain product kept the same third for most of them).
+    const slice = list.filter((m) => (Math.imul(Number(m.id.slice(2)) ^ seed, 2654435761) >>> 0) % 3 === 0);
+    if (slice.length) list = slice;
+  }
   const genres = String(filters.withGenres ?? '').split(',').filter(Boolean);
   if (genres.length) {
     // Comma: every genre; a "|" inside one: any of them.

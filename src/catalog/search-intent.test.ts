@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { everyTranslation, loadEveryCatalog } from '../i18n';
 import { GENRE_LABELS } from './explore';
-import { genreNames, hasFilters, inYears, intentChips, intentFilters, intentStands, parseSearchIntent, type DiscoverIntent } from './search-intent';
+import { genreNames, hasFilters, inYears, intentChips, intentFilters, intentStands, parseSearchIntent, personGuessStands, type DiscoverIntent } from './search-intent';
 
 /** Genre names in every interface language, as Search builds them. */
 await loadEveryCatalog();
@@ -50,6 +50,36 @@ describe('parseSearchIntent: filters', () => {
     expect(parse('action movies since the 90s')).toMatchObject({ from: 1990, to: undefined });
     expect(parse('80s horror movies before 1985')).toMatchObject({ from: 1980, to: 1984 });
     expect(parse('the nineties comedies')).toMatchObject({ from: 1990, to: 1999 });
+  });
+
+  it('reads before, after, since and until a decade, "after" starting with the next one', () => {
+    expect(parse('horror movies after the 90s')).toEqual(intent({ media: 'movie', genres: ['horror'], from: 2000 }));
+    expect(parse('movies after the 2000s')).toEqual(intent({ media: 'movie', from: 2010 }));
+    expect(parse('movies since the 90s')).toEqual(intent({ media: 'movie', from: 1990 }));
+    expect(parse('movies before the 90s')).toEqual(intent({ media: 'movie', to: 1989 }));
+    expect(parse('movies until the 90s')).toEqual(intent({ media: 'movie', to: 1999 }));
+    // In other languages, with their articles: the word is part of the years, not a title to search for.
+    expect(parse('films avant les années 90')).toEqual(intent({ media: 'movie', to: 1989 }));
+    expect(parse('films après les années 90')).toEqual(intent({ media: 'movie', from: 2000 }));
+    expect(parse('films depuis les années 2000')).toEqual(intent({ media: 'movie', from: 2000 }));
+    expect(parse('films jusqu’aux années 90')).toEqual(intent({ media: 'movie', to: 1999 }));
+    expect(parse('películas antes de los años 90')).toEqual(intent({ media: 'movie', to: 1989 }));
+    expect(parse('películas desde los años 2000')).toEqual(intent({ media: 'movie', from: 2000 }));
+    expect(parse('Filme vor den 90er Jahren')).toEqual(intent({ media: 'movie', to: 1989 }));
+    expect(parse('film horror dopo gli anni 90')).toMatchObject({ genres: ['horror'], from: 2000, to: undefined, text: '' });
+    expect(parse('films na de jaren 90')).toEqual(intent({ media: 'movie', from: 2000 }));
+  });
+
+  it('reads the German "90ern" and the Spanish "de los 90", as people usually write them', () => {
+    expect(parse('Filme aus den 90ern')).toEqual(intent({ media: 'movie', from: 1990, to: 1999 }));
+    expect(parse('Filme seit den 90ern')).toEqual(intent({ media: 'movie', from: 1990 }));
+    expect(parse('Filme nach den 80ern')).toEqual(intent({ media: 'movie', from: 1990 }));
+    expect(parse('películas de los 90')).toEqual(intent({ media: 'movie', from: 1990, to: 1999 }));
+    expect(parse('películas desde los 90')).toEqual(intent({ media: 'movie', from: 1990 }));
+    expect(parse('películas antes de los 80')).toEqual(intent({ media: 'movie', to: 1979 }));
+    expect(parse('películas hasta los 2000')).toEqual(intent({ media: 'movie', to: 2009 }));
+    // Not after any of those words, a number is a title's ("Los 10 mandamientos").
+    expect(parse('los 10 mandamientos')).toBeNull();
   });
 
   it('reads runtimes', () => {
@@ -336,5 +366,14 @@ describe('intentFilters', () => {
 
   it('refuses genres shows don’t have', () => {
     expect(intentFilters(intent({ genres: ['horror'] }), 'series', '2026-10-05')).toBeNull();
+  });
+});
+
+describe('personGuessStands', () => {
+  it('gives way to a title being typed out ("dex" is Dexter, not the person Dex)', () => {
+    expect(personGuessStands('dex', [{ name: 'Bloodhounds' }, { name: 'Dexter' }, { name: 'Dexter: Resurrection' }])).toBe(false);
+  });
+  it('stands when no title starts with the name', () => {
+    expect(personGuessStands('tom hanks', [{ name: 'Forrest Gump' }, { name: 'Cast Away' }, { name: 'Becoming Tom Hanks' }])).toBe(true);
   });
 });

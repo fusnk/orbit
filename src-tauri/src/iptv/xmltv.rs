@@ -49,12 +49,13 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 /// "20261003180000 +0200" (seconds and offset optional; no offset means UTC) as Unix seconds.
-/// The offset may also be glued on ("20261003180000+0200") or written "+02:00", and
-/// "UTC", "GMT" or "Z" mean +0000. Any other offset or zone name is refused: read as
-/// UTC it would shift the programme by hours.
+/// The offset may also be glued on ("20261003180000+0200", "20261003180000Z") or written
+/// "+02:00", and "UTC", "GMT" or "Z" mean +0000. Any other offset or zone name is refused:
+/// read as UTC it would shift the programme by hours.
 pub fn parse_time(text: &str) -> Option<i64> {
     let text = text.trim();
-    let split = text.find([' ', '+', '-']).unwrap_or(text.len());
+    // The stamp is the leading digits: a zone glued on ("…00Z") was taken as part of it and refused.
+    let split = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
     let (stamp, offset) = (&text[..split], text[split..].trim());
     let digits = |r: std::ops::Range<usize>| stamp.get(r).and_then(|s| s.parse::<i64>().ok());
     if !(stamp.len() == 12 || stamp.len() == 14) || !stamp.bytes().all(|b| b.is_ascii_digit()) {
@@ -286,6 +287,10 @@ mod tests {
         assert_eq!(parse_time("20261303180000"), None);
         // Offsets glued on, or written with a colon.
         assert_eq!(parse_time("20261003180000+0200"), Some(1_791_043_200));
+        // A zone name glued on, as some EPG sources write it.
+        assert_eq!(parse_time("20261003160000Z"), Some(1_791_043_200));
+        assert_eq!(parse_time("20261003160000UTC"), Some(1_791_043_200));
+        assert_eq!(parse_time("20261003160000EST"), None);
         assert_eq!(parse_time("20261003180000 +02:00"), Some(1_791_043_200));
         assert_eq!(parse_time("20261003143000-01:30"), Some(1_791_043_200));
         assert_eq!(parse_time("20261003180000 +0530"), parse_time("20261003123000 +0000"));
@@ -412,3 +417,6 @@ mod tests {
         assert!(parse("<tv></channel>".as_bytes(), 0, i64::MAX, |_| {}, |_| {}).is_err());
     }
 }
+
+#[cfg(test)]
+mod coverage_tests;

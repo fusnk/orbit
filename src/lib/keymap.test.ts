@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { actionForEvent, assignKey, comboFromEvent, comboToSave, conflictFor, defaultKeymap, isCommand, isReserved, KEYMAP_KEY, keymap, loadKeymap, overrides, parseCombo, parseKeymap, parseSavedKeymap, resetAction, undoRedo, type KeyLike } from './keymap';
+import { actionForEvent, assignKey, comboFromEvent, comboToSave, conflictFor, defaultKeymap, isCommand, isReserved, KEYMAP_KEY, keyLabel, keymap, loadKeymap, overrides, parseCombo, parseKeymap, parseSavedKeymap, resetAction, undoRedo, type KeyLike } from './keymap';
 
 const saved = new Map<string, unknown>();
 vi.mock('./ipc', () => ({
@@ -72,7 +72,9 @@ describe('keymap defaults', () => {
     expect(app('/', { code: 'KeyQ' })).toBe('app.search');
     expect(actionForEvent(parseKeymap({ 'player.mute': ['Л'] }), 'player', press('л', { code: 'KeyK' }), true)).toBe('player.mute');
     // Latin layouts (AZERTY, Dvorak) go by the letter typed, never the key's place.
-    expect(player('a', { code: 'KeyQ' })).toBeNull();
+    // (AZERTY's A key types "q": not About, which A is by place.)
+    expect(player('q', { code: 'KeyA' })).toBeNull();
+    expect(player('a', { code: 'KeyQ' })).toBe('player.about');
     expect(player('k', { code: 'KeyV' })).toBe('player.play-pause');
   });
 
@@ -99,6 +101,37 @@ describe('keymap defaults', () => {
     expect(parseKeymap({})).toEqual(map);
     expect(parseKeymap(overrides(map))).toEqual(map);
     expect(overrides(map)).toEqual({});
+  });
+});
+
+describe('on a Mac', () => {
+  const mac = (key: string, mods?: Partial<Omit<KeyLike, 'key'>>) => comboFromEvent(press(key, mods), true);
+
+  it('Option is typing in a text field, as it makes characters and moves by word; Cmd and Control are commands', () => {
+    expect(isCommand(press('ArrowLeft', { altKey: true }), true)).toBe(false);
+    expect(isCommand(press('™', { altKey: true }), true)).toBe(false);
+    expect(isCommand(press('k', { metaKey: true }), true)).toBe(true);
+    expect(isCommand(press('k', { ctrlKey: true }), true)).toBe(true);
+    // Elsewhere Alt still commands.
+    expect(isCommand(press('ArrowLeft', { altKey: true }), false)).toBe(true);
+  });
+
+  it('Cmd does what Ctrl does elsewhere, so the defaults and editing keys work with Cmd', () => {
+    expect(mac('k', { metaKey: true })).toBe('Ctrl+K');
+    expect(mac(',', { metaKey: true })).toBe('Ctrl+,');
+    expect(mac('z', { metaKey: true, shiftKey: true })).toBe('Ctrl+Shift+Z');
+    expect(defaultKeymap()['app.palette']).toContain(mac('k', { metaKey: true }));
+    // The Control key is a modifier of its own, not Ctrl+K.
+    expect(mac('k', { ctrlKey: true })).toBe('Meta+K');
+  });
+
+  it('shows keys the Mac way', () => {
+    expect(keyLabel('Ctrl+K', true)).toBe('⌘K');
+    expect(keyLabel('Ctrl+,', true)).toBe('⌘,');
+    expect(keyLabel('Ctrl+Alt+Shift+Meta+K', true)).toBe('⌃⌥⇧⌘K');
+    expect(keyLabel('Shift+ArrowLeft', true)).toBe('⇧←');
+    expect(keyLabel('/', true)).toBe('/');
+    expect(keyLabel('Ctrl+K', false)).toBe('Ctrl+K');
   });
 });
 

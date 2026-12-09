@@ -1,6 +1,6 @@
 /*
  * Orbit's rating posters (poster-scores.ts). They sit on the artwork, so
- * they're the same dark glass with white text in every Look and in light
+ * they're the same dark chip with white text in every Look and in light
  * and dark; only the corners follow the Look's card radius. Which scores
  * show is set on <html> (data-poster-ratings): none, the first as a chip,
  * or all of them in a strip along the bottom, like RPDB's posters.
@@ -39,12 +39,12 @@
   padding-inline: 3px 6px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--score-radius);
-  background: rgba(12, 12, 14, 0.72);
+  /* Solid, not frosted: a blur behind each chip made every card's score its own composited layer, re-blurred on
+     every frame of a scroll (Discover holds hundreds), and behind a chip this small it can't be seen. */
+  background: rgba(12, 12, 14, 0.82);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -53,8 +53,6 @@
 
 :root[data-effects='reduced'] .poster-score,
 :root[data-effects='reduced'][data-poster-ratings='full'] .poster-card .poster-scores {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   background: rgba(12, 12, 14, 0.86);
 }
 
@@ -108,10 +106,9 @@
   padding: 5px 4px 4px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--score-radius);
-  background: rgba(12, 12, 14, 0.72);
+  /* Solid, as the chips are (not a blur behind every poster's strip). */
+  background: rgba(12, 12, 14, 0.82);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
 }
 
 :root[data-poster-ratings='full'] .poster-card .poster-score {
@@ -121,19 +118,12 @@
   border: 0;
   background: none;
   box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
-/* Landscape cards (a light touch while their design settles): one chip in the top corner, below a watched mark. */
-.landscape-card .poster-scores {
-  inset-inline: auto 8px;
-  top: 8px;
-  bottom: auto;
-}
-
-.landscape-card .frame:has(.watched-mark) .poster-scores {
-  top: 36px;
+/* Landscape cards (a light touch while their design settles): one chip in the top corner, below a watched mark
+   (the corner's stack, styles.css). */
+.corner-stack > .poster-scores {
+  position: static;
 }
 
 .landscape-card .poster-score:not(:first-child) {

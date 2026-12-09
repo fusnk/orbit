@@ -6,7 +6,7 @@
  * to the names and stills, as on the show's page.
  */
 import type { RoomContext } from '../../app/router';
-import { shownNow, verdictNow } from '../../catalog/parental';
+import { offeredNow, shownNow } from '../../catalog/parental';
 import { loadMeta } from '../../catalog/service';
 import type { Episode, Title } from '../../catalog/titles';
 import { artImage } from '../../components/cards';
@@ -29,7 +29,7 @@ const asEpisode = (f: FavouriteEpisode): Episode => ({ id: f.videoId, number: f.
  * content limit blocks, as the list leaves them out. One whose rating is still being looked
  * up counts, so the tab doesn't come and go while it's found (as History's count).
  */
-export const favouritesCount = (): number => favouriteEpisodes().filter((f) => verdictNow(f.show) !== 'blocked').length;
+export const favouritesCount = (): number => favouriteEpisodes().filter((f) => offeredNow(f.show) !== 'blocked').length;
 
 /** `redraw` draws the tab again once the ratings of shows still being looked up for the content limit are in. */
 export function favouritesSection(ctx: RoomContext, actions: { openDetail(title: Title): void; redraw(): void }): HTMLElement {
@@ -67,9 +67,9 @@ export function favouritesSection(ctx: RoomContext, actions: { openDetail(title:
     );
     button.addEventListener('click', () => void play(f));
     withContextMenu(button, () => [
-      { label: t('titles.actions.play'), action: () => void play(f) },
-      { label: t('titles.actions.view-details'), action: () => actions.openDetail(f.show) },
-      { label: t('favourites.remove'), action: () => void toggleFavouriteEpisode(f.show, f.season, episode) },
+      { label: t('titles.actions.play'), action: () => void play(f), icon: 'play' },
+      { label: t('titles.actions.view-details'), action: () => actions.openDetail(f.show), icon: 'info' },
+      { label: t('favourites.remove'), action: () => void toggleFavouriteEpisode(f.show, f.season, episode), icon: 'heart', divider: true },
     ]);
     return h('div', { class: 'fav-episode-item' }, button, favouriteHeart(f.show, f.season, episode, { className: 'fav-episode-heart', focusId: `fav-heart:${f.show.id}:${f.season}:${f.episode}` }));
   }

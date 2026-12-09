@@ -40,6 +40,8 @@ const MAX_PATH_BYTES: usize = 4096;
 enum Kind {
     Vlc,
     Mpv,
+    /// A Mac's own player; its command-line starter hands it the address.
+    Iina,
     MpcHc,
     MpcBe,
     Potplayer,
@@ -70,12 +72,13 @@ fn candidates(kind: Kind) -> Vec<PathBuf> {
             Kind::MpcHc => found = under(&[r"MPC-HC\mpc-hc64.exe", r"MPC-HC\mpc-hc.exe", r"K-Lite Codec Pack\MPC-HC64\mpc-hc64.exe", r"K-Lite Codec Pack\MPC-HC\mpc-hc.exe"]),
             Kind::MpcBe => found = under(&[r"MPC-BE x64\mpc-be64.exe", r"MPC-BE\mpc-be.exe"]),
             Kind::Potplayer => found = under(&[r"DAUM\PotPlayer\PotPlayerMini64.exe", r"DAUM\PotPlayer\PotPlayerMini.exe", r"PotPlayer\PotPlayerMini64.exe"]),
-            Kind::Custom => {}
+            Kind::Iina | Kind::Custom => {}
         }
     } else if cfg!(target_os = "macos") {
         match kind {
             Kind::Vlc => found.push("/Applications/VLC.app/Contents/MacOS/VLC".into()),
             Kind::Mpv => found.extend(["/Applications/mpv.app/Contents/MacOS/mpv", "/opt/homebrew/bin/mpv", "/usr/local/bin/mpv"].map(PathBuf::from)),
+            Kind::Iina => found.push("/Applications/IINA.app/Contents/MacOS/iina-cli".into()),
             _ => {}
         }
     } else {
@@ -91,6 +94,12 @@ fn candidates(kind: Kind) -> Vec<PathBuf> {
 /// Programs (by file name, without extension) never accepted as the player.
 const CODE_RUNNERS: &[&str] = &[
     "mshta", "powershell", "powershell_ise", "pwsh", "cmd", "wscript", "cscript", "rundll32", "regsvr32", "msiexec", "conhost", "bash", "sh", "wsl", "explorer", "certutil", "bitsadmin", "msbuild", "installutil", "regasm", "regsvcs", "forfiles", "hh",
+];
+
+/// A Mac's programs that run their argument as code or a command, refused as on Windows.
+#[cfg(target_os = "macos")]
+const MAC_RUNNERS: &[&str] = &[
+    "osascript", "zsh", "bash", "sh", "dash", "ksh", "csh", "tcsh", "fish", "open", "env", "python", "python3", "perl", "ruby", "node", "php", "tclsh", "swift", "launchctl", "automator", "shortcuts",
 ];
 
 /// The canonical path of a program that can be started directly.
@@ -110,6 +119,9 @@ fn check_program(path: &Path) -> Result<PathBuf, String> {
         }
     }
     let canonical = std::fs::canonicalize(path).map_err(|_| "err.external.missing")?;
+    // A Mac player is picked as its app (IINA.app, VLC.app): a folder whose program is inside it.
+    #[cfg(target_os = "macos")]
+    let canonical = app_program(&canonical).unwrap_or(canonical);
     let meta = std::fs::metadata(&canonical).map_err(|_| "err.external.missing")?;
     if !meta.is_file() {
         return Err("err.external.not-program".into());
@@ -131,6 +143,12 @@ fn check_program(path: &Path) -> Result<PathBuf, String> {
     if CODE_RUNNERS.contains(&stem.as_str()) {
         return Err("err.external.runs-commands".into());
     }
+    // The same on a Mac, whose system folders hold no video player but every shell and script
+    // runner (QuickTime is in /System/Applications, not these), and wherever one was copied to.
+    #[cfg(target_os = "macos")]
+    if MAC_RUNNERS.contains(&stem.as_str()) || ["/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/libexec"].iter().any(|dir| canonical.starts_with(dir)) {
+        return Err("err.external.runs-commands".into());
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -139,6 +157,26 @@ fn check_program(path: &Path) -> Result<PathBuf, String> {
         }
     }
     Ok(canonical)
+}
+
+/// The program inside a Mac app bundle (`X.app/Contents/MacOS/X`, else the only program
+/// there), or None when `path` isn't an app bundle.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn app_program(path: &Path) -> Option<PathBuf> {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")) || !path.is_dir() {
+        return None;
+    }
+    let programs = path.join("Contents").join("MacOS");
+    let named = path.file_stem().map(|stem| programs.join(stem));
+    if let Some(named) = named.filter(|p| p.is_file()) {
+        return std::fs::canonicalize(named).ok();
+    }
+    let mut files = std::fs::read_dir(&programs).ok()?.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_file());
+    let only = files.next()?;
+    if files.next().is_some() {
+        return None;
+    }
+    std::fs::canonicalize(only).ok()
 }
 
 fn program_for(choice: &Choice) -> Result<PathBuf, String> {
@@ -256,6 +294,23 @@ pub async fn external_player_open(db: State<'_, Db>, url: String) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mac_app_is_its_program_inside() {
+        let dir = std::env::temp_dir().join(format!("orbit-app-program-{}", std::process::id()));
+        let programs = dir.join("IINA.app").join("Contents").join("MacOS");
+        std::fs::create_dir_all(&programs).unwrap();
+        std::fs::write(programs.join("IINA"), b"").unwrap();
+        assert_eq!(app_program(&dir.join("IINA.app")), std::fs::canonicalize(programs.join("IINA")).ok());
+        // Named otherwise: the only program there.
+        let other = dir.join("Player.app").join("Contents").join("MacOS");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("run"), b"").unwrap();
+        assert_eq!(app_program(&dir.join("Player.app")), std::fs::canonicalize(other.join("run")).ok());
+        // Not an app: nothing.
+        assert_eq!(app_program(&dir), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn only_web_addresses_go_out() {

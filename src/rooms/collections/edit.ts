@@ -35,6 +35,7 @@ import { createCollectionPage } from './page';
 import { sourceContext, sourceName, statusText, tmdbHint, tmdbKindLabel } from './parts';
 import './collections.css';
 import { errorText } from '../../components/state-message';
+import { arm, confirmed } from '../../lib/confirm-press';
 
 type Mode = 'titles' | 'sources';
 const SHAPE_LABELS: Record<Shape, () => string> = { poster: () => t('collections.edit.shape-poster'), landscape: () => t('collections.edit.shape-landscape'), square: () => t('collections.edit.shape-square') };
@@ -333,10 +334,12 @@ export function createCollectionEditor(id: string | null, ctx: RoomContext): HTM
   remove.addEventListener('click', () => {
     if (!id) return;
     if (!remove.dataset.armed) {
-      remove.dataset.armed = 'true';
+      arm(remove);
       remove.textContent = t('collections.edit.delete-confirm', { name: existing?.name ?? '' });
       return;
     }
+    // The second press of a double-click isn't a second look.
+    if (!confirmed(remove)) return;
     void deleteCollection(id)
       .then(() => {
         toast(t('collections.edit.deleted', { name: existing?.name ?? '' }));

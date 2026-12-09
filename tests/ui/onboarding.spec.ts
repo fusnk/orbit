@@ -10,7 +10,7 @@ async function openSetup(page: Page, query = ''): Promise<void> {
   await expect(page.locator('.onboard')).toBeVisible();
 }
 
-const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-autofocus], .settings-button')?.className ?? document.activeElement?.tagName);
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-autofocus], [data-bar="settings"]')?.className ?? document.activeElement?.tagName);
 
 for (const end of ['Skip setup', 'Finish']) {
   // As at any other launch, the first arrow press after setup starts on Home's banner, not beside where setup's last button was.
@@ -95,6 +95,17 @@ test('setup names Stremio and introduces debrid once each', async ({ page }) => 
   await expect(debrid).not.toContainText('See and play what’s already in your own debrid accounts');
 });
 
+test('setup’s "Optional extras" headings are one size, as in Settings', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openSetup(page);
+  for (let i = 0; i < 3; i++) await page.locator('.onboard-foot .primary').press('Enter');
+  await expect(page.locator('.onboard-title')).toHaveText('Optional extras');
+  // One was an h2 and the other an h3, each at the browser's own size (22.5px against 17.55px).
+  const sizes = await page.locator('.onboard-body .settings-subheading').evaluateAll((all) => all.map((el) => getComputedStyle(el).fontSize));
+  expect(sizes.length).toBeGreaterThan(1);
+  expect(new Set(sizes).size, sizes.join(', ')).toBe(1);
+});
+
 // Orbit comes with no stream addon: until one is added, "Play something" leads to adding one, not to Movies and "No stream addons installed".
 test('Getting started’s "Play something" leads to adding an addon until one finds streams', async ({ page }) => {
   await openSetup(page);
@@ -104,19 +115,80 @@ test('Getting started’s "Play something" leads to adding an addon until one fi
   await expect(page.locator('.settings-nav-item[data-category="addons"]')).toHaveAttribute('aria-current', /page|true/);
 });
 
-// A new install is welcomed rather than told the time of day, until the Getting started card is closed (or something is watched).
-test('Home welcomes a new install until Getting started is closed', async ({ page }) => {
+// The empty tick circles are what make the chips read as a checklist: at 12% of the text colour they were dark grey
+// on dark grey. A control's edge needs 3:1 against what's around it (WCAG 1.4.11).
+test('Getting started’s empty tick circles stand out from their chips', async ({ page }) => {
   await openSetup(page);
   await page.locator('.onboard-skip').click();
-  const greeting = page.locator('.home-greeting');
+  await expect(page.locator('.checklist')).toBeVisible();
+  const contrast = await page.locator('.checklist-item:not(:disabled) .checklist-tick').first().evaluate((tick) => {
+    // What the ring sits on: every background from the page down to its chip, painted in order, then the ring's colour.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const paint = canvas.getContext('2d', { willReadFrequently: true })!;
+    const fill = (colour: string) => {
+      paint.fillStyle = colour;
+      paint.fillRect(0, 0, 1, 1);
+      return [...paint.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    fill('#000');
+    const chain: string[] = [];
+    for (let el: Element | null = tick.parentElement; el; el = el.parentElement) chain.unshift(getComputedStyle(el).backgroundColor);
+    let under = fill(getComputedStyle(document.body).backgroundColor);
+    for (const colour of chain) under = fill(colour);
+    const ring = fill(getComputedStyle(tick).borderTopColor);
+    const lum = ([r, g, b]: number[]) => [r!, g!, b!].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const [a, b] = [lum(ring), lum(under)].sort((x, y) => y - x);
+    return (a! + 0.05) / (b! + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(3);
+});
+
+// A new install is welcomed rather than told the time of day, until the Getting started card is closed (or something is watched).
+test('Home welcomes a new install until Getting started is closed', async ({ page }) => {
+  // The greeting on (Orbit Arc, the default Look, has none unless turned on).
+  await openSetup(page, '&set.home.layout.main={"greeting":true}');
+  await page.locator('.onboard-skip').click();
+  const greeting = page.locator('.home-greeting-line');
   await expect(greeting).toHaveText('Welcome to Orbit 👋');
+  // No "Saturday night" over the welcome.
+  await expect(page.locator('.home-greeting-day')).toBeHidden();
   await page.locator('.checklist .welcome-dismiss').click();
-  await expect(greeting).toHaveText(/^(Good morning|Good afternoon|Good evening|Still up\?)$/);
+  await expect(greeting).toHaveText(/^(Good morning|Good afternoon|Good evening|Still up\?)( · .+ until midnight)?$/);
+  await expect(page.locator('.home-greeting-day')).toHaveText(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day (morning|afternoon|evening|night)$/);
 });
 
 test('Home greets an existing install by the time of day', async ({ page }) => {
-  await page.goto('/tests/ui/app.html?room=home');
+  await page.goto('/tests/ui/app.html?room=home&set.home.layout.main={"greeting":true}');
   await page.waitForFunction(() => 'orbitTest' in window);
   expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
-  await expect(page.locator('.home-greeting')).toHaveText(/^(Good morning|Good afternoon|Good evening|Still up), Sam\??$/);
+  await expect(page.locator('.home-greeting-line')).toHaveText(/^(Good morning|Good afternoon|Good evening|Still up), Sam\??( · .+ until midnight)?$/);
+});
+
+// Left to the file, a release marking another language's subtitles as its default played an English film with
+// Portuguese ones: a new install's subtitles are in Orbit's language, forced ones only for audio already in it.
+test('setup leaves subtitles in Orbit’s language, only forced ones when the audio is in it', async ({ page }) => {
+  await openSetup(page, '&lang=de');
+  await page.locator('.onboard-skip').click();
+  await expect(page.locator('.onboard')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => ['player.subtitle-language', 'player.subtitle-forced-only'].map((key) => window.orbitTest.settings.get(key)))).toEqual([['de'], true]);
+});
+
+// Setup's TMDB part is Settings' own block with its labels hidden (the heading and list above say what it is). The
+// block's "Show taglines" switch was left there as a bare switch under the key field; setup leaves it to Settings.
+test('setup’s TMDB part has no switch without a name beside it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openSetup(page);
+  for (let i = 0; i < 3; i++) await page.locator('.onboard-foot .primary').press('Enter');
+  await expect(page.locator('.onboard-title')).toHaveText('Optional extras');
+  const bare = await page.locator('.onboard-body').evaluate((body) =>
+    [...body.querySelectorAll<HTMLElement>('[role="switch"]')]
+      .filter((sw) => sw.checkVisibility({ visibilityProperty: true }))
+      .filter((sw) => {
+        const label = sw.closest('.setting-row')?.querySelector('.setting-label');
+        return !label || !label.checkVisibility({ visibilityProperty: true });
+      })
+      .map((sw) => sw.getAttribute('aria-label')),
+  );
+  expect(bare).toEqual([]);
 });

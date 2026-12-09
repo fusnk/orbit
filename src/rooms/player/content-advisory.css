@@ -1,0 +1,162 @@
+/* ── Content advisory at start (see content-advisory.ts) ──────────────────
+   A short list under the top bar's back button, with a thin bar in the
+   Look's accent beside it. Always over video, so white text with a soft
+   shadow and a faint scrim in every Look; it never takes the pointer. */
+
+.content-advisory-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  /* Below the top bar, its bar lined up with the back button's arrow (a 24px icon centred in 44px). */
+  padding: var(--advisory-top, calc(88px * var(--ps, 1) + 8px)) var(--space-5) 0 var(--advisory-start, calc(var(--space-5) + 10px * var(--ps, 1)));
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 600ms var(--ease),
+    visibility 0s linear 600ms;
+}
+
+.content-advisory-layer.shown {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 300ms var(--ease),
+    visibility 0s;
+}
+
+/* Hidden at once when something opens over it, and with reduced motion. */
+.content-advisory-layer.cut,
+.content-advisory-layer.still {
+  transition: none;
+}
+
+.player.pip .content-advisory-layer {
+  display: none;
+}
+
+.content-advisory {
+  position: relative;
+  display: flex;
+  gap: calc(12px * var(--ps, 1));
+  max-width: min(calc(440px * var(--ps, 1)), 60vw);
+  color: #fff;
+}
+
+/* A soft shade behind the text (blurred, so it has no edge), so it reads on a white frame too. */
+.content-advisory::before {
+  content: '';
+  position: absolute;
+  inset: -12px -20px;
+  z-index: -1;
+  border-radius: 28px;
+  background: rgba(0, 0, 0, 0.36);
+  filter: blur(22px);
+  pointer-events: none;
+}
+
+.content-advisory-bar {
+  flex: none;
+  width: max(3px, calc(3.5px * var(--ps, 1)));
+  /* Trimmed by the rows' half-leading, so it runs from the first row's letters to the last's. */
+  margin-block: calc(3px * var(--ps, 1));
+  border-radius: 2px;
+  background: var(--color-accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-accent) 60%, transparent);
+  transform-origin: top;
+}
+
+.content-advisory-list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--ps, 1));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-ui);
+  font-size: calc(15px * var(--ps, 1));
+  line-height: 1.4;
+  /* A tight edge, then a soft halo: legible on a white frame without a box behind it. */
+  text-shadow:
+    0 0 1px rgba(0, 0, 0, 0.9),
+    0 1px 3px rgba(0, 0, 0, 0.85),
+    0 0 14px rgba(0, 0, 0, 0.55);
+}
+
+.content-advisory-item {
+  display: flex;
+  align-items: baseline;
+  gap: calc(7px * var(--ps, 1));
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.content-advisory-category {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: #fff;
+}
+
+.content-advisory-dot {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* Bright like the category, as on Orbit's TV player: the order already says which is worst. */
+.content-advisory-severity {
+  flex: none;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.content-advisory-lead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Entrance: the bar draws down, then the rows come in one after another. */
+.content-advisory-layer.shown .content-advisory-bar {
+  animation: content-advisory-bar 420ms var(--ease) both;
+}
+
+.content-advisory-layer.shown .content-advisory-item {
+  animation: content-advisory-item 260ms var(--ease) both;
+  animation-delay: calc(240ms + var(--i, 0) * 70ms);
+}
+
+.content-advisory-layer.still .content-advisory-bar,
+.content-advisory-layer.still .content-advisory-item {
+  animation: none;
+}
+
+@keyframes content-advisory-bar {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes content-advisory-item {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content-advisory-layer,
+  .content-advisory-layer.shown {
+    transition: none;
+  }
+
+  .content-advisory-layer.shown .content-advisory-bar,
+  .content-advisory-layer.shown .content-advisory-item {
+    animation: none;
+  }
+}

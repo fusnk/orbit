@@ -19,7 +19,7 @@ Orbit is in early development. Windows is the main platform and macOS is in beta
 
 - **Browse your way:** a cinematic Home with Continue Watching and rows you can edit, Movies, TV Shows and an optional Anime tab, genre pickers, addon search, Discover filters and Surprise Me. Today on Orbit plays trailers of what's trending, one per screen, and Tonight suggests three things for the time and mood you have. With your own TMDB token you also get trending titles, recommendations, cast pages, streaming-service pages and metadata in your language.
 - **Addons:** install an addon from its manifest URL or a `stremio://` link, review what it provides, then enable, reorder and inspect your addons. You can also import addons from a Stremio account and share addons between profiles.
-- **Looks and themes:** nine Looks (Orbit, Crimson, Marquee, Premiere, Glass, Aurora, Couch, Afterglow and Orbit Arc) each restyle the whole app in one tap: colours, type, where the menu sits, the banner, the cards and the player. Underneath are 16 colour themes, font pairs, wallpaper, poster sizes, corners, interface scale and an ambient mode, and you can import or export your theme.
+- **Looks and themes:** five Looks (Orbit Arc, Crimson, Premiere, Glass and Afterglow) each restyle the whole app in one tap: colours, type, where the menu sits, the banner, the cards and the player. Underneath are 16 colour themes, font pairs, wallpaper, poster sizes, corners, interface scale and an ambient mode, and you can import or export your theme.
 - **Theme Studio:** a panel that stays open while you browse, so every change shows on real pages. Edit the colours and layout, move the menu, restyle the seek bar and write filtered custom CSS, with undo and redo before you save.
 - **Playback:** sources ranked with a "Why?" breakdown and your own source rules, source switching and automatic failover, resume, speed, sleep timer, chapters, episode navigation, Next Up and autoplay limits, picture in picture, and nine player layouts (Orbit, Minimal, Streaming, Theatre, Cinema, Compact, Floating, TV and Arc). Picture settings cover quality, decoding, HDR and smooth motion. Sources can also open in an external player.
 - **Subtitles and sound:** embedded, addon and local subtitles, a second subtitle, styling and accessible subtitle fonts, timing adjustment and automatic sync, a searchable transcript, and optional AI translation with your own key or a local model. Audio tracks, an output device, volume levelling and passthrough. Intro, recap and credits skipping from chapters and optional TheIntroDB data, plus optional AniSkip data for anime.
@@ -30,7 +30,7 @@ Orbit is in early development. Windows is the main platform and macOS is in beta
 - **Your media servers:** connect Jellyfin or Plex, browse your libraries and play your own media in Orbit. Local video and subtitle files play too: drop them onto the window.
 - **Debrid My cloud:** browse files from connected Real-Debrid and TorBox accounts, filter by provider or status, and play or download ready files.
 - **Stremio sync:** import account addons and optionally sync Continue Watching and watched marks in both directions.
-- **More integrations:** public Letterboxd watchlist and diary rows, Letterboxd and Trakt export imports, AniList progress, optional RPDB posters, optional Discord Rich Presence, trailers through yt-dlp and opt-in torrent playback.
+- **More integrations:** public Letterboxd watchlist and diary rows, Letterboxd and Trakt export imports, AniList progress, Simkl watch history, optional RPDB posters, optional Discord Rich Presence, trailers through yt-dlp and opt-in torrent playback.
 - **Remote control:** a phone remote over your home Wi-Fi, and Orbit Connect to control one Orbit from another.
 - **Input and accessibility:** keyboard, remote and controller navigation everywhere, configurable shortcuts, a command palette (Ctrl+K), and contrast that follows your system's settings.
 - **Languages:** 19 interface languages, including Arabic and Hebrew right to left.
@@ -54,7 +54,7 @@ Orbit checks for updates once a day and asks before installing one. Updates are 
 
 ### macOS, Linux and Android TV
 
-**Mac (beta):** a beta build for macOS 11 and later (Apple silicon and Intel) is on the [Mac beta release page](https://github.com/fusnk/orbit/releases/tag/mac-beta-4) and the [website](https://fusnk.github.io/orbit/). It's a pre-release and isn't signed by Apple yet: the first time you open it, go to System Settings → Privacy & Security and select **Open Anyway**.
+**Mac (beta):** a beta build for macOS 11 and later (Apple silicon and Intel) comes with each release: download `Orbit_x.y.z_universal.dmg` from the [latest release](https://github.com/fusnk/orbit/releases/latest) or the [website](https://fusnk.github.io/orbit/). It isn't signed by Apple yet: the first time you open it, go to System Settings → Privacy & Security and select **Open Anyway**.
 
 There are no Linux or Android TV builds yet. Linux has early groundwork only (see [docs/linux.md](docs/linux.md)), and the Android TV build is still in development (see [docs/android-tv.md](docs/android-tv.md)).
 

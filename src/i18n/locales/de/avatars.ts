@@ -77,7 +77,7 @@ export const avatars: Record<keyof typeof en, string> = {
   'profile.stats.label': 'Deine Bibliothek auf einen Blick',
   'profile.stats.watchlist': 'Merkliste',
   'profile.stats.watching': 'Am Schauen',
-  'profile.stats.completed': 'Abgeschlossen',
-  'profile.stats.hours': 'Stunden geschaut',
+  'profile.stats.completed': 'Fertig',
+  'profile.stats.hours': 'Stunden',
   'profile.stats.open-named': '{tab} in Meine Bibliothek öffnen',
 };

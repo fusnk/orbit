@@ -150,6 +150,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'Verschenen',
   'explore.filters.any-time': 'Elke periode',
   'explore.filters.decade': 'Jaren {decade}',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'Sinds {year}',
+  'explore.filters.years-until': 'Tot en met {year}',
   'explore.filters.year': 'Jaar',
   'explore.filters.any-year': 'Elk jaar',
   'explore.filters.certification': 'Leeftijdsclassificatie',
@@ -165,4 +168,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'Filters wissen',
   'explore.filters.empty': 'Niets past bij deze filters',
   'explore.filters.empty-detail': 'Maak er een paar ruimer of haal ze weg.',
+  'explore.for-you.title': 'Dit vind je vast geweldig',
+  'explore.platforms.title': 'Bladeren per platform',
+  'explore.themes.label': 'Themarijen, deel {n}',
+  'explore.talked-about.title': 'Iedereen heeft het erover',
 };

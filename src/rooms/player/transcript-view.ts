@@ -71,6 +71,8 @@ export function createTranscript(host: { seek(seconds: number): void; close(): v
   search.addEventListener('input', () => { query = search.value; selected = -1; page = 0; rowSignature = ''; update(); });
   // Capture Escape before text-field's editing handler and the player's fixed Back handler.
   element.addEventListener('keydown', (event) => {
+    // Escape while composing (Japanese, Chinese) cancels the candidate word, not the search.
+    if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

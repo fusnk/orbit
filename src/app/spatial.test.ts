@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { besideRegion, centerDelta, chooseNext, closestTo, intoBanner, isEditing, middleWithin, nearestDelta, pickNext, repeatAllowed, type Direction } from './spatial';
+import { arrowLeavesField, besideRegion, centerDelta, chooseNext, closestTo, intoBanner, isEditing, middleWithin, nearestDelta, pickNext, repeatAllowed, type Direction } from './spatial';
 
 const rect = (left: number, top: number, width: number, height: number) =>
   ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
@@ -111,6 +111,20 @@ describe('isEditing', () => {
     for (const type of ['button', 'checkbox', 'color', 'radio', 'range']) expect(isEditing(new FakeInput(type))).toBe(false);
     expect(isEditing(new FakeElement())).toBe(false);
     expect(isEditing(null)).toBe(false);
+  });
+
+  // A one-line field has no use for Up and Down (the search box): they leave it for the results, as Tab would.
+  it('lets Up and Down leave a one-line field being typed in, but never Left/Right, a text area or a field that uses them', () => {
+    expect(arrowLeavesField(new FakeInput(), 'down', false)).toBe(true);
+    expect(arrowLeavesField(new FakeInput('search'), 'up', false)).toBe(true);
+    expect(arrowLeavesField(new FakeInput(), 'left', false)).toBe(false);
+    expect(arrowLeavesField(new FakeInput(), 'right', false)).toBe(false);
+    expect(arrowLeavesField(new FakeTextArea(), 'down', false)).toBe(false);
+    // A number field steps its value with them; an input method picks its candidates with them.
+    expect(arrowLeavesField(new FakeInput('number'), 'down', false)).toBe(false);
+    expect(arrowLeavesField(new FakeInput(), 'down', true)).toBe(false);
+    const withList = Object.assign(new FakeInput(), { list: {} });
+    expect(arrowLeavesField(withList, 'down', false)).toBe(false);
   });
 });
 

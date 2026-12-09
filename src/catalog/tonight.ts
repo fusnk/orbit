@@ -21,7 +21,7 @@
  *   while others fit, so there's always something new when there can be.
  */
 import { genreTags, type GenreTag } from './genre-tags';
-import type { Title } from './titles';
+import { isShowType, type Title } from './titles';
 
 /** Minutes the person has; 120 means "120+" (no limit). */
 export const TONIGHT_TIMES = [30, 60, 90, 120] as const;
@@ -62,11 +62,14 @@ const SOURCE_WEIGHT: Record<TonightSource, number> = { continue: 3, library: 2, 
 /** The dark genres a gentle mood rules out (as Home's "Feel-good" mood does). */
 const DARK: readonly GenreTag[] = ['horror', 'thriller', 'war'];
 
-/** Each mood's genres: any of `any`, none of `none`. Light is Home's "Feel-good"; mind-bending draws on what Home's does. */
+/**
+ * Each mood's genres: any of `any`, none of `none`. Light is Home's "Feel-good"; mind-bending draws on what Home's does.
+ * Animation alone fits no gentle mood (Attack on Titan is animated action): an animated comedy or family film fits by those.
+ */
 export const MOOD_TAGS: Record<TonightMood, { any: readonly GenreTag[]; none: readonly GenreTag[] }> = {
-  light: { any: ['comedy', 'family', 'animation'], none: DARK },
+  light: { any: ['comedy', 'family'], none: DARK },
   intense: { any: ['action', 'thriller', 'horror', 'war'], none: [] },
-  cozy: { any: ['romance', 'family', 'animation'], none: DARK },
+  cozy: { any: ['romance', 'family'], none: DARK },
   'mind-bending': { any: ['scifi', 'mystery'], none: [] },
 };
 
@@ -83,7 +86,8 @@ export function fitsMood(genres: readonly string[], mood: TonightMood | null): b
 }
 
 function fits(c: TonightCandidate, choice: TonightChoice): boolean {
-  if (c.title.type !== 'movie' && c.title.type !== 'series') return false;
+  // Films and shows, an anime addon's (typed anime) among them; not channels or files.
+  if (c.title.type !== 'movie' && !isShowType(c.title.type)) return false;
   if (c.finished && c.from !== 'continue') return false;
   if (choice.unwatchedOnly && c.started) return false;
   return fitsTime(c.minutes, choice.time) && fitsMood(c.title.genres, choice.mood);

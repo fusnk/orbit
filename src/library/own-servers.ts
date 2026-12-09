@@ -66,8 +66,9 @@ export function createOwnServerReporter(reporters = [createJellyfinReporter(), c
       if (historyPaused()) return;
       for (const r of reporters) r.status(address, position, paused, duration);
     },
+    // Always: it only ends a session the server was already told about. Dropped while history was
+    // paused mid-video, the server kept showing it "Now playing" until the next file.
     stop(): void {
-      if (historyPaused()) return;
       for (const r of reporters) r.stop();
     },
     newFile(): void {

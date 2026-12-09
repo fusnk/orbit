@@ -1,22 +1,27 @@
+import { warmTarget } from '../detail/warm';
 import { pageUnseen } from '../../app/window-activity';
 import { t, tn } from '../../i18n';
 import { loadMeta } from '../../catalog/service';
-import { displayYear, fallbackHue, isShowType, type Title } from '../../catalog/titles';
+import { displayYear, fallbackHue, genreLine, isShowType, type Title } from '../../catalog/titles';
 import { ageRatingSlot } from '../../components/age-rating';
 import { whereToWatchSlot } from '../../components/where-to-watch';
 import { backdropImage, titleMeta } from '../../components/cards';
+import { preferPlainBackdrop } from '../../components/plain-backdrop';
 import { icon } from '../../components/icons';
+import { scrollFade } from '../../components/scroll-fade';
 import { findLogo, logoImage } from '../../components/title-logo';
 import { artHue } from '../../lib/art-hue';
+import { cardGlowHeld } from './card-glow';
 import { h } from '../../lib/dom';
 import { isShown } from '../../lib/shown';
 import { DEFAULT_AMBIENT_HUE, setAmbientHue } from '../../theme/ambient';
 import { appearance, reducedMotion } from '../../theme/appearance';
 import { createHeroTrailer } from '../detail/hero-trailer';
+import { honourOf } from './extras';
 import { BANNER_TRAILER_KEY } from '../detail/trailer-settings';
 
 const ROTATE_MS = 8000;
-/** How often the time shown is counted: the Arc bar's ring timer eases between counts (home.css). */
+/** How often the time a slide has been shown is counted. */
 const TICK_MS = 250;
 /** Gives each banner's list of picks its own heading id. */
 let heroCount = 0;
@@ -65,7 +70,7 @@ function factsLine(title: Title): (Node | string)[] {
   const seasons = seasonCount(title);
   const words = [kind, title.genres[0], displayYear(title.year), seasons ? tn('browse.hero.seasons', seasons) : ''].map((word) => word?.trim() ?? '').filter(Boolean);
   const parts: (Node | string)[] = words.flatMap((word, i) => (i ? [dot(), h('span', {}, word)] : [h('span', {}, word)]));
-  parts.push(ageRatingSlot(title, { dot: parts.length > 0 }), whereToWatchSlot(title));
+  parts.push(ageRatingSlot(title, { dot: parts.length > 0, urgent: true }), whereToWatchSlot(title));
   return parts;
 }
 
@@ -91,15 +96,21 @@ export function heroSkeleton(): HTMLElement {
  * paused while hovered or while it holds keyboard focus (so it never changes
  * under the user), while the title's trailer plays (Settings → Video) or the
  * page is out of sight (app/window-activity.ts), and not at all with reduced
- * motion. Its artwork hue drives the page's ambient glow. The Arc bar shows
- * the count as a ring with "2 / 5" and arrows in place of the dots (home.css).
+ * motion. Its artwork hue drives the page's ambient glow. The Arc bar's banner
+ * puts its dots under the card (home.css).
  */
+/** "Winner of 4 Emmys" from a title's full details (its catalog entry rarely has the awards line); null when it won neither. */
+async function honourText(title: Title): Promise<string | null> {
+  const honour = honourOf(title.awards) ?? honourOf((await loadMeta(title.type, title.id).catch(() => null))?.awards);
+  return honour ? tn(honour.award === 'oscars' ? 'homerows.hero.oscars' : 'homerows.hero.emmys', honour.count) : null;
+}
+
 export function createHero(items: Title[], actions: HeroActions, extras: HeroExtras = {}): HTMLElement {
   let index = 0;
   /** How long the slide has been on screen and watchable, toward ROTATE_MS. */
   let elapsed = 0;
   const hues = new Map<string, number>();
-  const slides = items.map((title, i) => backdropImage(title, 'hero-art', i === 0));
+  const slides = items.map((title, i) => backdropImage(title, 'hero-art', i === 0, true));
   const badge = h('span', { class: 'hero-badge' });
   const nameText = h('span', { class: 'hero-name' });
   const name = h('h1', { class: 'hero-title' }, nameText);
@@ -109,14 +120,23 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
   const qualities = h('span', { class: 'hero-badges' });
   const logos = new Map<string, HTMLImageElement>();
   const description = h('p', { class: 'hero-desc' });
+  // "Winner of 4 Emmys" under the title's facts, for the featured title when it won.
+  const honour = h('span', { class: 'hero-honour', hidden: true });
   const trailer = createHeroTrailer({ setting: BANNER_TRAILER_KEY, className: 'hero-trailer' });
   trailer.button.dataset.navAxis = 'horizontal';
 
   const play = h('button', { class: 'button large primary', 'data-autofocus': true });
-  const details = h('button', { class: 'button large glass' }, icon('info'), t('browse.hero.details'));
-  const library = h('button', { class: 'button large glass icon-only' });
+  const details = h('button', { class: 'button large glass hero-details' }, icon('info'), t('browse.hero.details'));
+  const library = h('button', { class: 'button large glass icon-only hero-library' });
   play.addEventListener('click', () => actions.play(items[index]!));
   details.addEventListener('click', () => actions.details(items[index]!));
+  // Rested on, the title page it opens is readied (as a card's is): the details, TMDB's text, the banner picture.
+  warmTarget(details, () => items[index]);
+  warmTarget(name, () => (document.documentElement.dataset.nav === 'arc' ? items[index] : undefined));
+  // The Arc bar's banner has no Details button (home.css): its title or logo opens the title page instead.
+  name.addEventListener('click', () => {
+    if (document.documentElement.dataset.nav === 'arc') actions.details(items[index]!);
+  });
   library.addEventListener('click', () => {
     void actions.toggleLibrary(items[index]!).then(renderLibrary);
     renderLibrary();
@@ -130,22 +150,17 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
     });
   });
 
+  // TMDB's backdrop without the title painted in, where the addon's has it (components/plain-backdrop.ts).
+  items.forEach((title, i) => {
+    const slide = slides[i];
+    if (slide) preferPlainBackdrop(slide, title, true);
+  });
+
   const dots = items.map((title, i) => {
     const dot = h('button', { class: 'hero-dot', title: title.name, 'aria-label': t('browse.hero.show', { name: title.name }), 'data-nav-axis': 'horizontal' });
     dot.addEventListener('click', () => show(i));
     return dot;
   });
-
-  // The Arc bar's controls (home.css shows them in place of the dots): previous and next, which
-  // slide this is, and a ring that fills as the slide's time passes (--hero-elapsed, 0 to 1).
-  const step = (by: number, label: string, glyph: 'chevronLeft' | 'chevronRight') => {
-    const button = h('button', { class: 'hero-step', title: label, 'aria-label': label, 'data-nav-axis': 'horizontal' }, icon(glyph));
-    button.addEventListener('click', () => show(index + by));
-    return button;
-  };
-  const countText = h('span', { class: 'hero-count-text', dir: 'ltr', 'aria-hidden': 'true' });
-  const countLabel = h('span', { class: 'hero-count-label' });
-  const timer = h('span', { class: 'hero-timer' }, step(-1, t('orbitlook.hero.previous'), 'chevronLeft'), step(1, t('orbitlook.hero.next'), 'chevronRight'), h('span', { class: 'hero-count' }, countText, countLabel), h('span', { class: 'hero-ring', 'aria-hidden': 'true' }));
 
   // "Show what's next" (Home builder): the featured titles as a list beside the text, in place of the dots.
   // Hidden otherwise (home.css), and its lazy artwork isn't fetched while it is.
@@ -155,21 +170,23 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
       { class: 'hero-queue-item', 'aria-label': t('browse.hero.show', { name: title.name }), 'data-focus-id': `hero-queue:${title.id}` },
       h('span', { class: 'hero-queue-num', 'aria-hidden': 'true' }, String(i + 1).padStart(2, '0')),
       h('span', { class: 'hero-queue-thumb' }, h('span', { class: 'hero-queue-thumb-name', dir: 'auto', 'aria-hidden': 'true' }, title.name), backdropImage(title, 'art')),
-      h('span', { class: 'hero-queue-text' }, h('span', { class: 'hero-queue-name', dir: 'auto' }, title.name), title.year ? h('span', { class: 'hero-queue-year' }, title.year) : ''),
+      h('span', { class: 'hero-queue-text' }, h('span', { class: 'hero-queue-name', dir: 'auto' }, title.name), title.year ? h('span', { class: 'hero-queue-year' }, displayYear(title.year)) : ''),
     );
     button.addEventListener('click', () => show(i));
     return button;
   });
 
   // Scrolls on its own when the picks don't all fit beside the banner (data-nav-scroller: see spatial.ts).
-  const queue = h('div', { class: 'hero-queue-list', 'data-nav-scroller': true }, ...upNext);
+  // Fades at its top or bottom where more picks are scrolled out of it, rather than cutting one in half.
+  const queue = scrollFade(h('div', { class: 'hero-queue-list', 'data-nav-scroller': true }, ...upNext), 'y');
   const queueId = `hero-queue-${++heroCount}`;
 
   const hero = h(
     'section',
     { class: 'hero', 'aria-roledescription': t('browse.hero.carousel'), 'aria-label': t('browse.hero.featured'), 'data-nav-banner': true },
     // One layer for the picture, so a banner that fades into the page can fade it as a whole (home.css).
-    h('div', { class: 'hero-media' }, ...slides, ...trailer.media, h('div', { class: 'hero-shade title-shade', 'aria-hidden': 'true' })),
+    // The art and trailer in a frame of their own: on the card banner it stops a pixel inside the banner's edge (home.css).
+    h('div', { class: 'hero-media' }, h('div', { class: 'hero-art-frame' }, ...slides, ...trailer.media), h('div', { class: 'hero-shade title-shade', 'aria-hidden': 'true' })),
     h(
       'div',
       { class: 'hero-content' },
@@ -177,12 +194,15 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
       name,
       meta,
       facts,
+      honour,
       description,
       h('div', { class: 'hero-actions' }, play, details, library, ...(extras.actions?.(() => items[index]!) ?? [])),
     ),
-    items.length > 1 ? h('div', { class: 'hero-dots' }, ...dots, timer) : '',
     items.length > 1 ? h('div', { class: 'hero-queue', role: 'group', 'aria-labelledby': `${queueId}-head` }, h('h2', { class: 'hero-queue-head', id: `${queueId}-head` }, t('homerows.hero.next')), queue) : '',
-    trailer.button,
+    // The dots and the speaker: one row in the Cinematic banner, so each sits beside the other whatever its
+    // size; the other banners place each on its own (home.css). The list of picks and the dots never show
+    // together, so moving the dots after it leaves the Tab order as it was.
+    h('div', { class: 'hero-controls' }, items.length > 1 ? h('div', { class: 'hero-dots' }, ...dots) : '', trailer.button),
   );
 
   function renderLibrary(): void {
@@ -190,7 +210,8 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
     const label = on ? t('browse.hero.remove-library') : t('browse.hero.add-library');
     library.title = label;
     library.setAttribute('aria-label', label);
-    library.replaceChildren(icon(on ? 'check' : 'plus'));
+    // The words show only in the Arc bar's banner (home.css); elsewhere it's the icon alone.
+    library.replaceChildren(icon(on ? 'check' : 'plus'), h('span', { class: 'hero-library-label', 'aria-hidden': 'true' }, label));
   }
 
   /**
@@ -254,7 +275,8 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
     // The router re-applies the page's data-hue whenever Home is shown again.
     const page = hero.closest<HTMLElement>('.home');
     if (page) page.dataset.hue = String(hue);
-    if (isShown(hero)) setAmbientHue(hue);
+    // A card the pointer rests on has the glow meanwhile (card-glow.ts); it hands it back when it leaves.
+    if (isShown(hero) && !cardGlowHeld()) setAmbientHue(hue);
   }
 
   function show(i: number): void {
@@ -271,15 +293,12 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
     });
     dots.forEach((dot, j) => dot.setAttribute('aria-current', String(j === index)));
     upNext.forEach((item, j) => item.setAttribute('aria-current', String(j === index)));
-    countText.textContent = `${index + 1} / ${items.length}`;
-    countLabel.textContent = t('orbitlook.hero.position', { index: index + 1, count: items.length });
     elapsed = 0;
-    // A new slide's ring starts empty at once rather than winding back.
-    hero.classList.add('hero-timer-reset');
-    hero.style.setProperty('--hero-elapsed', '0');
     revealInQueue(upNext[index]);
     const rank = actions.rank(title);
     const reason = actions.reason?.(title);
+    // A chart place gets the Arc bar's banner's trend arrow (home.css); a reason ("On your watchlist") doesn't.
+    badge.classList.toggle('ranked', !extras.eyebrow && !reason);
     badge.textContent = extras.eyebrow
       ? extras.eyebrow(title, index, items.length)
       : reason
@@ -290,10 +309,19 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
     nameText.textContent = title.name;
     renderLogo(title);
     qualities.replaceChildren(...actions.badges(title).map((text) => h('span', { class: 'hero-quality' }, text)));
-    const known = titleMeta(title);
-    meta.replaceChildren(...known, ageRatingSlot(title, { dot: known.length > 0 }), whereToWatchSlot(title), qualities);
+    // "IMDb 7.2 · 2026 · 118 min · R | Thriller, Mystery": the facts, then a thin rule, then the genres, quieter.
+    const known = titleMeta(title, { genres: false });
+    const genres = genreLine(title);
+    const genreParts = genres ? [h('span', { class: 'hero-meta-rule', 'aria-hidden': 'true' }), h('span', { class: 'hero-genres', dir: 'auto' }, genres)] : [];
+    meta.replaceChildren(...known, ageRatingSlot(title, { dot: known.length > 0, urgent: true }), ...(known.length ? genreParts : genreParts.slice(1)), whereToWatchSlot(title), qualities);
     renderFacts(title);
     description.textContent = title.description ?? '';
+    honour.hidden = true;
+    void honourText(title).then((text) => {
+      if (!text || items[index] !== title) return;
+      honour.replaceChildren(icon('award'), h('span', {}, text));
+      honour.hidden = false;
+    });
     play.replaceChildren(icon('play', { filled: true }), actions.primaryLabel(title));
     renderLibrary();
     extras.onShow?.(title);
@@ -329,13 +357,10 @@ export function createHero(items: Title[], actions: HeroActions, extras: HeroExt
         trailer.stop();
         return;
       }
-      hero.classList.remove('hero-timer-reset');
       // Not while nobody can see it (another page, or the window minimised or in the tray) or is looking (another window has focus, or ambient mode covers it).
       if (pageUnseen() || !isShown(hero) || hero.matches(':hover') || hero.contains(document.activeElement) || trailer.busy()) return;
       elapsed += TICK_MS;
       if (elapsed >= ROTATE_MS) return show(index + 1);
-      // Drawn only by the Arc bar's ring: elsewhere nothing restyles the banner four times a second.
-      if (document.documentElement.dataset.nav === 'arc') hero.style.setProperty('--hero-elapsed', String(elapsed / ROTATE_MS));
     }, TICK_MS);
   }
   return hero;

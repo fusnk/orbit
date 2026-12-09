@@ -17,8 +17,10 @@ const track = (kind: 'audio' | 'sub', lang: string | null, selected: boolean, se
 });
 
 describe('player layout', () => {
-  it('Orbit with the defaults is today’s player', () => {
-    expect(choosePreset({ ...DEFAULT_LAYOUT, clock: false }, 'orbit')).toEqual(DEFAULT_LAYOUT);
+  it('Stage with the defaults is a new install’s player, with Orbit’s switches', () => {
+    expect(choosePreset({ ...DEFAULT_LAYOUT, clock: false }, 'stage')).toEqual(DEFAULT_LAYOUT);
+    expect(choosePreset(DEFAULT_LAYOUT, 'arc')).toEqual({ ...DEFAULT_LAYOUT, preset: 'arc' });
+    expect(choosePreset(DEFAULT_LAYOUT, 'orbit')).toEqual({ ...DEFAULT_LAYOUT, preset: 'orbit' });
   });
 
   it('a preset sets its own options and keeps the clock', () => {
@@ -31,7 +33,7 @@ describe('player layout', () => {
   it('Theatre keeps the title, badges and next button, on an accent timeline', () => {
     expect(choosePreset({ ...DEFAULT_LAYOUT, clock: true }, 'theater')).toEqual({ ...DEFAULT_LAYOUT, preset: 'theater', timeline: 'accent', clock: true });
     expect(parsePlayerLayout({ ...DEFAULT_LAYOUT, preset: 'theater' }).preset).toBe('theater');
-    expect(parsePlayerLayout({ ...DEFAULT_LAYOUT, preset: 'theatre' }).preset).toBe('orbit');
+    expect(parsePlayerLayout({ ...DEFAULT_LAYOUT, preset: 'theatre' }).preset).toBe('stage');
     expect(layoutAttributes(choosePreset(DEFAULT_LAYOUT, 'theater')).layout).toBe('theater');
   });
 
@@ -42,7 +44,7 @@ describe('player layout', () => {
   });
 
   it('attributes: the Chapters timeline always shows its marks', () => {
-    expect(layoutAttributes(DEFAULT_LAYOUT)).toEqual({ layout: 'orbit', size: 'standard', controlsBg: 'gradient', timeline: 'line', titleInfo: 'on', badges: 'on', nextButton: 'on', chapterMarks: 'on', clock: 'off' });
+    expect(layoutAttributes(DEFAULT_LAYOUT)).toEqual({ layout: 'stage', size: 'standard', controlsBg: 'gradient', timeline: 'line', titleInfo: 'on', badges: 'on', nextButton: 'on', chapterMarks: 'on', clock: 'off' });
     expect(layoutAttributes({ ...DEFAULT_LAYOUT, chapters: false }).chapterMarks).toBe('off');
     expect(layoutAttributes({ ...DEFAULT_LAYOUT, chapters: false, timeline: 'chapters' }).chapterMarks).toBe('on');
   });

@@ -82,6 +82,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'האחסון המאובטח של המערכת נעול, לכן אי אפשר לפתוח את הקישור השמור.',
   'downloads.error.storage': 'Orbit לא הצליח לשמור את פרטי ההורדה.',
   'downloads.error.not-found': 'ההורדה הזו כבר לא קיימת.',
+  'downloads.error.cloud-gone': 'הקובץ הזה כבר לא נמצא בחשבון ה-Debrid שלך.',
   'downloads.error.missing': 'הקובץ הועבר או נמחק. ניסיון נוסף יוריד אותו מחדש.',
   'downloads.error.invalid': 'אי אפשר להוריד את הכותר הזה.',
   'downloads.error.unknown': 'ההורדה נעצרה באופן לא צפוי. אפשר לנסות שוב.',

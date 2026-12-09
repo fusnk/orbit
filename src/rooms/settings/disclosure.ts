@@ -11,21 +11,34 @@ import { h } from '../../lib/dom';
 
 /** Opened this session, by key. */
 const opened = new Set<string>();
-const drawn = new Set<{ el: HTMLElement; set(open: boolean): void }>();
+/**
+ * The disclosures drawn, held weakly: a page drawn again (each Look picked redraws General) drops its old ones,
+ * and holding them kept every old copy of the page, its rows and their listeners, for the rest of the session.
+ */
+const drawn = new Set<WeakRef<HTMLElement>>();
+/** Each disclosure's own opener, kept by the disclosure itself. */
+const setters = new WeakMap<HTMLElement, (open: boolean) => void>();
 let allOpen = false;
 
-/** Opens (or closes) every disclosure on a kept page, and those drawn from now on; ones a redraw dropped are forgotten. */
+/** The disclosures still about, forgetting those gone. */
+function* stillDrawn(): Generator<[HTMLElement, (open: boolean) => void]> {
+  for (const ref of drawn) {
+    const el = ref.deref();
+    const set = el && setters.get(el);
+    if (el && set) yield [el, set];
+    else drawn.delete(ref);
+  }
+}
+
+/** Opens (or closes) every disclosure on a kept page, and those drawn from now on. */
 export function setDisclosures(open: boolean): void {
   allOpen = open;
-  for (const d of drawn) {
-    if (d.el.closest('.settings-category')) d.set(open);
-    else drawn.delete(d);
-  }
+  for (const [el, set] of stillDrawn()) if (el.closest('.settings-category')) set(open);
 }
 
 /** Opens the disclosure `el` is in, if it is. */
 export function openDisclosureOf(el: HTMLElement): void {
-  for (const d of drawn) if (d.el.contains(el)) d.set(true);
+  for (const [drawnEl, set] of stillDrawn()) if (drawnEl.contains(el)) set(true);
 }
 
 /**
@@ -51,6 +64,7 @@ export function disclosure(key: string, label: string, children: readonly HTMLEl
   };
   toggle.addEventListener('click', () => set(toggle.getAttribute('aria-expanded') !== 'true'));
   set(allOpen || opened.has(key));
-  drawn.add({ el, set });
+  setters.set(el, set);
+  drawn.add(new WeakRef(el));
   return el;
 }

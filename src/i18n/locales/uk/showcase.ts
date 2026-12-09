@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 export const showcase: Catalog<typeof source> = {
   // Settings → Appearance → Title page.
   'showcase.setting.label': 'Сторінка фільму',
-  'showcase.setting.hint': '«Класична» тримає обкладинку в картці. «Вітрина» розтягує її на все вікно, а подробиці — у розділах нижче.',
+  'showcase.setting.hint': '«Класична» тримає обкладинку в картці. «Вітрина» розтягує її на все вікно, а подробиці — у розділах нижче. «Панель» ставить її на аркуш над розмитою обкладинкою, а серії — списком.',
   'showcase.setting.classic': 'Класична',
   'showcase.setting.showcase': 'Вітрина',
+  'showcase.setting.panel': 'Панель',
+  'panel.more': 'ще',
   // The hero.
   'showcase.start-episode': 'Почати S{season} · E{episode}',
   'showcase.ends-at': 'Закінчиться о {time}',

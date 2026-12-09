@@ -155,7 +155,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': 'لصق ملف مجموعات',
   'collections.import.read': 'قراءة',
   'collections.import.choose': 'اختر ملفًا…',
-  'collections.import.too-large': 'هذا الملف كبير جدًا (ملفات المجموعات أصغر من 2 MB).',
+  'collections.import.too-large': 'هذا الملف كبير جدًا (ملفات المجموعات أصغر من 8 MB).',
   'collections.import.not-json': 'هذا ليس ملف مجموعات يستطيع Orbit قراءته.',
   'collections.import.not-collections': 'لا توجد مجموعات في هذا الملف.',
   'collections.import.found.zero': 'في هذا الملف {count} مجموعة. اختر ما تريد إضافته.',

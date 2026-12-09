@@ -45,6 +45,7 @@ export const settingshome: Catalog<typeof source> = {
   'settingshome.updates.idle-manual-auto': 'Orbit kontroluje jen na požádání a aktualizaci nainstaluje, když ho ukončíte.',
   'settingshome.updates.checking': 'Kontrola aktualizací…',
   'settingshome.updates.up-to-date': 'Orbit je aktuální.',
+  'settingshome.updates.no-build': 'Pro tento počítač zatím žádná aktualizace není. Orbit to zkusí znovu později.',
   'settingshome.updates.downloading': 'Stahování Orbitu {version}…',
   'settingshome.updates.failed': 'Aktualizace se nepodařilo zkontrolovat. Zkuste to později.',
   'settingshome.updates.download-failed': 'Orbit {version} se nepodařilo stáhnout. Orbit to zkusí znovu později.',

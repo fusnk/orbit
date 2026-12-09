@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { expect, it } from 'vitest';
-import { breaksLimit, MAX_KEYWORDS, MAX_KEYWORD_LENGTH, parseKeywords, parseSourceRules, rankSources, type SourceTraits } from './ranking-fallback';
+import { breaksLimit, isUnplayable, MAX_KEYWORDS, MAX_KEYWORD_LENGTH, parseKeywords, parseSourceRules, rankSources, type SourceTraits } from './ranking-fallback';
 import { otherFilmYear, streamLabels } from './stream-traits';
 
 const options = { seed: 20261007, numRuns: 300 };
@@ -32,6 +32,25 @@ it('ranking preserves every source and orders limits before score, without mutat
         expect(previous.score).toBeGreaterThanOrEqual(current.score);
         if (previous.score === current.score) expect(previous.index).toBeLessThan(current.index);
       }
+    }
+  }), options);
+});
+
+it('on a TV, files it cannot decode go after every one it can, then limits, then score', () => {
+  const codecs = fc.subarray(['HEVC', 'AV1', 'H.264'] as const, { minLength: 1 });
+  fc.assert(fc.property(fc.array(traits, { maxLength: 80 }), resolution, fc.jsonValue(), codecs, (values, quality, rawRules, decoders) => {
+    const sources = values.map((value, index) => ({ index, traits: value }));
+    const device = { codecs: decoders, hdr: [], maxResolution: '2160p' as const };
+    const result = rankSources(sources, { preferredQuality: quality, language: 'en', rules: parseSourceRules(rawRules), device });
+    expect(result).toHaveLength(sources.length);
+    for (let i = 1; i < result.length; i++) {
+      const previous = result[i - 1]!;
+      const current = result[i]!;
+      const key = (s: typeof previous) => [Number(isUnplayable(s.signals)), Number(breaksLimit(s.signals)), -s.score, s.index];
+      const [a, b] = [key(previous), key(current)];
+      const first = a.findIndex((value, at) => value !== b[at]);
+      expect(first === -1 || a[first]! < b[first]!).toBe(true);
+      expect(isUnplayable(current.signals)).toBe(!decoders.includes(current.traits.codec!));
     }
   }), options);
 });

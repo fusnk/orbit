@@ -1,6 +1,6 @@
 /** The Settings profile header's service lines, apart from drawing them. */
 import type { LetterboxdProfile } from '../../catalog/letterboxd';
-import { t } from '../../i18n';
+import { formatList, t } from '../../i18n';
 import { agoText } from '../../lib/ago';
 import type { CloudAccount } from '../../library/cloud';
 import type { JellyfinStatus } from '../../library/jellyfin';
@@ -31,7 +31,7 @@ export function statusLines(c: Connections, now: number, tag: string): string[] 
   }
   if (c.jellyfin) lines.push(t('settingshome.jellyfin', { server: c.jellyfin.serverName }));
   if (c.plex) lines.push(t('settingshome.plex', { server: c.plex.serverName }));
-  if (c.cloud.length) lines.push(t('cloud.status-line', { providers: c.cloud.map((a) => a.name).join(', ') }));
+  if (c.cloud.length) lines.push(t('cloud.status-line', { providers: formatList(c.cloud.map((a) => a.name)) }));
   if (c.letterboxd) lines.push(t('settingshome.letterboxd', { name: c.letterboxd.name || c.letterboxd.user }));
   return lines.slice(0, MAX_STATUS_LINES);
 }

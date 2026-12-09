@@ -13,6 +13,12 @@ export const livetv: Catalog<typeof source> = {
   'livetv.surf.until': 'до {time}',
   'livetv.surf.next': 'Далі',
   'livetv.surf.no-guide': 'Для цього каналу немає телепрограми',
+  'livetv.recover.tuning': 'Налаштування каналу…',
+  'livetv.recover.reconnecting': 'Перепідключення…',
+  'livetv.recover.again-in': 'Повтор через {seconds} с',
+  'livetv.recover.feed': 'Пробуємо інший потік: {name}',
+  'livetv.recover.failed-title': '{name} не приймається',
+  'livetv.recover.failed-body': 'Orbit намагався близько хвилини. Можливо, у провайдера збій або канал зараз не мовить.',
   // The channel list beside the player
   'livetv.channels.title': 'Канали',
   'livetv.channels.button': 'Канали',

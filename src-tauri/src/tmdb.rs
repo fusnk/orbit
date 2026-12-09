@@ -6,14 +6,14 @@
 //! secrets.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 
 use reqwest::Url;
 use rusqlite::{OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::addons::{AddonError, net};
 use crate::db::Db;
@@ -39,6 +39,60 @@ type ImdbIds = HashMap<(bool, u64), Option<String>>;
 static IMDB_IDS: LazyLock<Mutex<ImdbIds>> = LazyLock::new(Default::default);
 /// Ids are small, and every poster row looks some up: a long session's worth fits.
 const MAX_IMDB_IDS: usize = 20_000;
+/// IMDb ids kept in the database between runs (the most recently seen), and so read back at start.
+const KEPT_IMDB_IDS: i64 = 10_000;
+/// Where IMDb ids found are kept between runs (`init`).
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// Reads back the IMDb ids earlier runs found, so Discover and Home's TMDB rows
+/// don't look every title up again (one request each) at every start.
+pub(crate) fn init(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let kept = app.state::<Db>().lock().and_then(|conn| kept_imdb_ids(&conn).map_err(|e| e.to_string()));
+        match kept {
+            Ok(kept) => {
+                if let Ok(mut cache) = IMDB_IDS.lock() {
+                    for (key, imdb_id) in kept {
+                        cache.entry(key).or_insert(Some(imdb_id));
+                    }
+                }
+            }
+            Err(e) => crate::diagnostics::warn(&format!("tmdb: could not read the kept IMDb ids: {e}")),
+        }
+    });
+}
+
+/// The ids kept, newest first; the oldest past `KEPT_IMDB_IDS` are dropped.
+fn kept_imdb_ids(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<((bool, u64), String)>> {
+    // Those past the newest `KEPT_IMDB_IDS`, by the `seen_at` index (db.rs v33): the
+    // NOT IN form sorted the whole table while the database was held, ~0.5 s per launch.
+    conn.execute("DELETE FROM tmdb_imdb_ids WHERE (tv, tmdb_id) IN (SELECT tv, tmdb_id FROM tmdb_imdb_ids ORDER BY seen_at DESC LIMIT -1 OFFSET ?1)", [KEPT_IMDB_IDS])?;
+    let mut stmt = conn.prepare("SELECT tv, tmdb_id, imdb_id FROM tmdb_imdb_ids")?;
+    let rows = stmt.query_map([], |r| Ok(((r.get::<_, bool>(0)?, r.get::<_, i64>(1)?), r.get::<_, String>(2)?)))?;
+    Ok(rows
+        .filter_map(Result::ok)
+        .filter_map(|((tv, id), imdb_id)| Some(((tv, u64::try_from(id).ok()?), imdb_id)))
+        .filter(|(_, imdb_id)| check_imdb_id(imdb_id).is_ok())
+        .collect())
+}
+
+/// `kept_imdb_ids` as `init` runs it at launch (db_bench.rs).
+#[cfg(test)]
+pub(crate) fn bench_kept_imdb_ids(conn: &rusqlite::Connection) {
+    assert!(kept_imdb_ids(conn).unwrap().len() >= 9_000);
+}
+
+fn keep_imdb_id(conn: &rusqlite::Connection, tv: bool, id: u64, imdb_id: &str, now: i64) -> rusqlite::Result<()> {
+    let id = i64::try_from(id).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(1, 0))?;
+    conn.execute(
+        "INSERT INTO tmdb_imdb_ids (tv, tmdb_id, imdb_id, seen_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(tv, tmdb_id) DO UPDATE SET imdb_id = excluded.imdb_id, seen_at = excluded.seen_at",
+        params![tv, id, imdb_id, now],
+    )?;
+    Ok(())
+}
 
 /// The token as last read from or written to the keychain (outer `None`:
 /// not read yet). Nearly every TMDB command needs it, and a keychain read is
@@ -224,6 +278,12 @@ async fn get<T: DeserializeOwned>(token: &str, path: &str, query: &[(&str, &str)
 /// `get`, for the few answers that can be larger than `LIMIT` (a long show's
 /// season or story arcs list every episode).
 async fn get_limited<T: DeserializeOwned>(token: &str, path: &str, query: &[(&str, &str)], limit: usize) -> Result<T, String> {
+    get_found(token, path, query, limit).await?.ok_or_else(|| "err.tmdb.unreachable".into())
+}
+
+/// `get_limited`, with TMDB's 404 as `None`: for the lookups that must tell
+/// "TMDB has no such title" (an answer) from a failure.
+async fn get_found<T: DeserializeOwned>(token: &str, path: &str, query: &[(&str, &str)], limit: usize) -> Result<Option<T>, String> {
     let mut url = Url::parse(API).and_then(|u| u.join(path)).map_err(|e| e.to_string())?;
     let language = LANGUAGE.lock().map(|l| l.clone()).unwrap_or_else(|_| "en-US".into());
     url.query_pairs_mut().extend_pairs(query).append_pair("language", &language);
@@ -237,14 +297,20 @@ async fn get_limited<T: DeserializeOwned>(token: &str, path: &str, query: &[(&st
         tokio::time::sleep(Duration::from_secs(wait)).await;
         fetched = net::fetch_text_authorized(url, token, limit, TIMEOUT).await;
     }
-    let body = match fetched {
-        Ok(body) => body,
-        Err(AddonError::RateLimited { .. }) => return Err(RATE_LIMITED.into()),
-        Err(AddonError::Http { status: 401 }) => return Err("err.tmdb.signed-out".into()),
-        Err(AddonError::Timeout) => return Err("err.tmdb.timeout".into()),
-        Err(_) => return Err("err.tmdb.unreachable".into()),
-    };
-    serde_json::from_str(&body).map_err(|_| "err.tmdb.invalid".into())
+    let Some(body) = found_body(fetched)? else { return Ok(None) };
+    serde_json::from_str(&body).map(Some).map_err(|_| "err.tmdb.invalid".into())
+}
+
+/// A TMDB request's body, `None` for its 404 (no such title), or the failure's code.
+fn found_body(fetched: Result<String, AddonError>) -> Result<Option<String>, String> {
+    match fetched {
+        Ok(body) => Ok(Some(body)),
+        Err(AddonError::Http { status: 404 }) => Ok(None),
+        Err(AddonError::RateLimited { .. }) => Err(RATE_LIMITED.into()),
+        Err(AddonError::Http { status: 401 }) => Err("err.tmdb.signed-out".into()),
+        Err(AddonError::Timeout) => Err("err.tmdb.timeout".into()),
+        Err(_) => Err("err.tmdb.unreachable".into()),
+    }
 }
 
 /// A TMDB image path ("/abc.jpg") as a full URL; anything else is dropped.
@@ -254,15 +320,17 @@ fn image(path: Option<&str>, size: &str) -> Option<String> {
     ok.then(|| format!("{IMAGES}{size}/{path}"))
 }
 
-async fn lookup_imdb_id(token: &str, tv: bool, id: u64) -> Option<String> {
+/// A title's IMDb id, `Ok(None)` when TMDB has none for it; a failed request
+/// is an error (and isn't remembered).
+async fn lookup_imdb_id(token: &str, tv: bool, id: u64) -> Result<Option<String>, String> {
     if let Some(known) = IMDB_IDS.lock().ok().and_then(|cache| cache.get(&(tv, id)).cloned()) {
-        return known;
+        return Ok(known);
     }
     let path = format!("{}/{id}/external_ids", if tv { "tv" } else { "movie" });
     // A row of 20 posters is 20 lookups: they share TMDB's few slots with the ratings, so a page doesn't burst into a 429.
     let found = {
-        let _slot = RATING_SLOTS.acquire().await.ok()?;
-        get::<ExternalIds>(token, &path, &[]).await.ok()?.imdb_id.filter(|i| check_imdb_id(i).is_ok())
+        let _slot = RATING_SLOTS.acquire().await.map_err(|_| "busy")?;
+        get_found::<ExternalIds>(token, &path, &[], LIMIT).await?.and_then(|ids| ids.imdb_id).filter(|i| check_imdb_id(i).is_ok())
     };
     if let Ok(mut cache) = IMDB_IDS.lock() {
         // Bounded like the other session caches (they start over when full).
@@ -271,7 +339,16 @@ async fn lookup_imdb_id(token: &str, tv: bool, id: u64) -> Option<String> {
         }
         cache.insert((tv, id), found.clone());
     }
-    found
+    // Kept for the next run too (a title without one may get one, so that's only remembered for the session).
+    if let (Some(imdb_id), Some(app)) = (found.clone(), APP.get()) {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) = app.state::<Db>().lock().and_then(|conn| keep_imdb_id(&conn, tv, id, &imdb_id, now_ms()).map_err(|e| e.to_string())) {
+                crate::diagnostics::warn(&format!("tmdb: could not keep an IMDb id: {e}"));
+            }
+        });
+    }
+    Ok(found)
 }
 
 /// Gives each item its IMDb id (looked up in parallel) and keeps the ones
@@ -286,7 +363,7 @@ async fn with_imdb_ids(token: &str, items: Vec<(bool, Item)>) -> Vec<TmdbTitle> 
         .collect();
     let mut found = Vec::with_capacity(items.len());
     for ((tv, item), lookup) in items.into_iter().zip(lookups) {
-        let Some(imdb_id) = lookup.await.ok().flatten() else { continue };
+        let Some(imdb_id) = lookup.await.ok().and_then(Result::ok).flatten() else { continue };
         found.push(to_title(imdb_id, tv, item));
     }
     found.retain(|t| !t.name.is_empty());
@@ -362,18 +439,33 @@ pub async fn tmdb_title_by_id(id: u64, kind: Option<String>) -> Result<Option<Ve
         Some(kind) => vec![kind_is_tv(kind)?],
     };
     let Some(token) = token()? else { return Ok(None) };
+    let found = first_found(kinds, |tv| {
+        let token = token.clone();
+        async move {
+            let path = format!("{}/{id}", if tv { "tv" } else { "movie" });
+            let Some(item) = get_found::<Item>(&token, &path, &[], LIMIT).await? else { return Ok(None) };
+            Ok(lookup_imdb_id(&token, tv, id).await?.map(|imdb_id| to_title(imdb_id, tv, item)))
+        }
+    });
+    Ok(Some(found.await?))
+}
+
+/// The first of `kinds` whose lookup finds a named title, as a list of at most
+/// one. TMDB's "no such title" tries the next kind; a failure (offline, say) is
+/// an error, so the page asks again later instead of keeping it as not found.
+async fn first_found<F, Fut>(kinds: Vec<bool>, mut lookup: F) -> Result<Vec<TmdbTitle>, String>
+where
+    F: FnMut(bool) -> Fut,
+    Fut: std::future::Future<Output = Result<Option<TmdbTitle>, String>>,
+{
     for tv in kinds {
-        let path = format!("{}/{id}", if tv { "tv" } else { "movie" });
-        // Not found is TMDB's 404, which reads as any other failure: try the next kind.
-        let Ok(item) = get::<Item>(&token, &path, &[]).await else { continue };
-        if let Some(imdb_id) = lookup_imdb_id(&token, tv, id).await {
-            let title = to_title(imdb_id, tv, item);
-            if !title.name.is_empty() {
-                return Ok(Some(vec![title]));
-            }
+        if let Some(title) = lookup(tv).await?
+            && !title.name.is_empty()
+        {
+            return Ok(vec![title]);
         }
     }
-    Ok(Some(Vec::new()))
+    Ok(Vec::new())
 }
 
 /// TMDB's id for a title known by its IMDb id.
@@ -390,16 +482,89 @@ fn kind_is_tv(kind: &str) -> Result<bool, String> {
     }
 }
 
+/// A kept answer older than this is fetched again (it's still shown meanwhile).
+const RECOMMENDATIONS_FRESH_MS: i64 = 24 * 60 * 60 * 1000;
+const LISTS_FRESH_MS: i64 = 60 * 60 * 1000;
+/// Kept answers nobody asked for in this long go.
+const ANSWERS_KEPT_MS: i64 = 14 * 24 * 60 * 60 * 1000;
+
+/// The answer kept for `key`, and when it was fetched.
+pub(crate) fn kept_answer(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<(serde_json::Value, i64)>> {
+    let row: Option<(String, i64)> = conn.query_row("SELECT body, fetched_at FROM tmdb_answers WHERE key = ?1", [key], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    Ok(row.and_then(|(body, at)| Some((serde_json::from_str(&body).ok()?, at))))
+}
+
+pub(crate) fn keep_answer(conn: &rusqlite::Connection, key: &str, body: &serde_json::Value, now: i64) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM tmdb_answers WHERE fetched_at < ?1", [now - ANSWERS_KEPT_MS])?;
+    conn.execute(
+        "INSERT INTO tmdb_answers (key, body, fetched_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at",
+        params![key, body.to_string(), now],
+    )?;
+    Ok(())
+}
+
+pub(crate) async fn with_db<T: Send + 'static>(work: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T> + Send + 'static) -> Option<T> {
+    let app = APP.get()?.clone();
+    tauri::async_runtime::spawn_blocking(move || app.state::<Db>().lock().ok().and_then(|conn| work(&conn).ok())).await.ok().flatten()
+}
+
+/// Fetches `fetch` and keeps the answer, giving back the JSON the page reads.
+async fn fetch_and_keep<F>(key: String, fetch: F) -> Result<Option<serde_json::Value>, String>
+where
+    F: std::future::Future<Output = Result<Option<Vec<TmdbTitle>>, String>>,
+{
+    let Some(titles) = fetch.await? else { return Ok(None) };
+    let body = serde_json::to_value(titles).map_err(|e| e.to_string())?;
+    let kept = body.clone();
+    with_db(move |conn| keep_answer(conn, &key, &kept, now_ms())).await;
+    Ok(Some(body))
+}
+
+/// Discover's banner and picks wait on these answers, and TMDB can be slow (each title is a lookup), so the last
+/// answer is kept and given at once; past `fresh_ms` a new one is fetched behind it for next time. Only the
+/// first ask ever waits for TMDB (or one whose kept answer is unreadable). A failed fetch keeps the old answer.
+async fn kept_or_fetch<F>(key: String, fresh_ms: i64, fetch: impl FnOnce() -> F + Send + 'static) -> Result<Option<serde_json::Value>, String>
+where
+    F: std::future::Future<Output = Result<Option<Vec<TmdbTitle>>, String>> + Send + 'static,
+{
+    let lookup = key.clone();
+    let Some((body, at)) = with_db(move |conn| kept_answer(conn, &lookup)).await.flatten() else {
+        return fetch_and_keep(key, fetch()).await;
+    };
+    if !crate::library::fresh(at, now_ms(), fresh_ms) {
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = fetch_and_keep(key, fetch()).await {
+                crate::diagnostics::warn(&format!("tmdb: could not refresh a kept answer: {e}"));
+            }
+        });
+    }
+    Ok(Some(body))
+}
+
+/// Kept answers are per language (titles and overviews come in it).
+fn answer_key(what: &str) -> String {
+    let language = LANGUAGE.lock().map(|l| l.clone()).unwrap_or_else(|_| "en-US".into());
+    format!("{what}|{language}")
+}
+
 /// TMDB's recommendations for a title (falling back to its "similar"
 /// titles), each with an IMDb id. `None` when no TMDB token is saved.
 #[tauri::command]
-pub async fn tmdb_recommendations(imdb_id: String, kind: String) -> Result<Option<Vec<TmdbTitle>>, String> {
+pub async fn tmdb_recommendations(imdb_id: String, kind: String) -> Result<Option<serde_json::Value>, String> {
     check_imdb_id(&imdb_id)?;
     let tv = match kind.as_str() {
         "movie" => false,
         "series" => true,
         _ => return Err("unknown kind".into()),
     };
+    if token()?.is_none() {
+        return Ok(None);
+    }
+    kept_or_fetch(answer_key(&format!("recommendations|{kind}|{imdb_id}")), RECOMMENDATIONS_FRESH_MS, move || fetch_recommendations(imdb_id, tv)).await
+}
+
+async fn fetch_recommendations(imdb_id: String, tv: bool) -> Result<Option<Vec<TmdbTitle>>, String> {
     let Some(token) = token()? else { return Ok(None) };
 
     let Some(id) = tmdb_id(&token, &imdb_id, tv).await? else { return Ok(Some(Vec::new())) };
@@ -418,13 +583,20 @@ pub async fn tmdb_recommendations(imdb_id: String, kind: String) -> Result<Optio
 /// "movies-today" and "series-today" (trending today), "trending-week"
 /// (movies and shows). `None` when no TMDB token is saved.
 #[tauri::command]
-pub async fn tmdb_list(list: String) -> Result<Option<Vec<TmdbTitle>>, String> {
+pub async fn tmdb_list(list: String) -> Result<Option<serde_json::Value>, String> {
     let (path, kind) = match list.as_str() {
         "movies-today" => ("trending/movie/day", Some(false)),
         "series-today" => ("trending/tv/day", Some(true)),
         "trending-week" => ("trending/all/week", None),
         _ => return Err("unknown list".into()),
     };
+    if token()?.is_none() {
+        return Ok(None);
+    }
+    kept_or_fetch(answer_key(&format!("list|{list}")), LISTS_FRESH_MS, move || fetch_list(path, kind)).await
+}
+
+async fn fetch_list(path: &'static str, kind: Option<bool>) -> Result<Option<Vec<TmdbTitle>>, String> {
     let Some(token) = token()? else { return Ok(None) };
     let mut items = get::<Page>(&token, path, &[]).await?.results;
     items.truncate(MAX_RESULTS);
@@ -442,7 +614,10 @@ pub async fn tmdb_list(list: String) -> Result<Option<Vec<TmdbTitle>>, String> {
 }
 
 /// Streaming services Orbit can show catalogs for: key, name and TMDB's
-/// provider ids (some services are listed under several).
+/// provider ids (some services are listed under several). The service's own
+/// listing comes first, a reseller's channel (Amazon's, Apple's) last: the tile's
+/// logo is the first one TMDB has, so Paramount+ no longer wore "prime video
+/// channels" once TMDB split its own listing into Premium (2303) and Essential (2616).
 const SERVICES: &[(&str, &str, &[u32])] = &[
     ("netflix", "Netflix", &[8]),
     ("disney", "Disney+", &[337]),
@@ -450,7 +625,7 @@ const SERVICES: &[(&str, &str, &[u32])] = &[
     ("max", "Max", &[1899, 384]),
     ("apple", "Apple TV+", &[350]),
     ("hulu", "Hulu", &[15]),
-    ("paramount", "Paramount+", &[531, 582]),
+    ("paramount", "Paramount+", &[2303, 2616, 531, 582]),
     ("peacock", "Peacock", &[386, 387]),
     ("crunchyroll", "Crunchyroll", &[283]),
 ];
@@ -522,7 +697,7 @@ fn services_from(providers: &[Provider], region: Option<&str>) -> Vec<Service> {
                 }
                 None => 0,
             };
-            let logo = providers.iter().find(|p| p.provider_id == ids[0]).or(provider).and_then(|p| image(p.logo_path.as_deref(), "w154"));
+            let logo = ids.iter().find_map(|id| providers.iter().find(|p| p.provider_id == *id)).and_then(|p| image(p.logo_path.as_deref(), "w154"));
             Some((rank, Service { key, name, logo }))
         })
         .collect();
@@ -1210,7 +1385,7 @@ async fn with_hit_imdb_ids(token: &str, hits: Vec<TitleHit>) -> Vec<TitleHit> {
         .collect();
     let mut found = Vec::with_capacity(hits.len());
     for (mut hit, lookup) in hits.into_iter().zip(lookups) {
-        hit.imdb_id = lookup.await.ok().flatten();
+        hit.imdb_id = lookup.await.ok().and_then(Result::ok).flatten();
         found.push(hit);
     }
     found
@@ -1276,6 +1451,9 @@ struct Images {
 #[derive(Deserialize)]
 struct ImageFile {
     file_path: Option<String>,
+    /// The language of any words on the picture; null (None) on one without words.
+    #[serde(default)]
+    iso_639_1: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1283,6 +1461,7 @@ struct TitleDetails {
     title: Option<String>,
     name: Option<String>,
     overview: Option<String>,
+    tagline: Option<String>,
     vote_average: Option<f64>,
     #[serde(default)]
     vote_count: u64,
@@ -1304,14 +1483,14 @@ struct TitleDetails {
     images: Images,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Logo {
     name: String,
     logo: String,
 }
 
 /// A YouTube video about the title (trailer, teaser, clip…).
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct MediaVideo {
     /// The 11-character YouTube id, the only thing the trailer player accepts.
     key: String,
@@ -1321,13 +1500,13 @@ pub struct MediaVideo {
 }
 
 /// An image at two sizes: one for the row, one for the full-size viewer.
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct MediaImage {
     thumb: String,
     full: String,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 pub struct MediaImages {
     backdrops: Vec<MediaImage>,
     posters: Vec<MediaImage>,
@@ -1336,7 +1515,7 @@ pub struct MediaImages {
 
 /// TMDB's score for a title, the logos of who made or airs it, the facts
 /// for its Details list, and its videos and images for the Media row.
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 pub struct Extras {
     /// TMDB's own id for the title, for the title page's "Open on TMDB" and "Open on Letterboxd" links.
     tmdb_id: Option<u64>,
@@ -1347,6 +1526,8 @@ pub struct Extras {
     /// The title's name and overview in Orbit's language, when TMDB has a translation.
     name: Option<String>,
     overview: Option<String>,
+    /// The title's tagline ("The key to the future lies in the past."), in Orbit's language; None where TMDB has none.
+    tagline: Option<String>,
     /// TMDB's status, as a key the page translates.
     status: Option<&'static str>,
     /// Studios (movies) or networks (shows), by name.
@@ -1359,6 +1540,8 @@ pub struct Extras {
     revenue: Option<u64>,
     videos: Vec<MediaVideo>,
     images: MediaImages,
+    /// TMDB's best backdrop with no words on it (no title painted in), for banners that set the title over it.
+    plain_backdrop: Option<String>,
 }
 
 /// Fewer votes than this and TMDB's average isn't shown.
@@ -1396,6 +1579,18 @@ fn video_kind(kind: &str) -> Option<&'static str> {
     })
 }
 
+/// A tagline on one line, without the quotes some entries wrap it in; None when it's empty.
+fn tagline(raw: Option<String>) -> Option<String> {
+    let line = raw?.split_whitespace().collect::<Vec<_>>().join(" ");
+    let quotes: &[char] = &['"', '\u{201c}', '\u{201d}'];
+    let line = match line.strip_prefix(quotes).and_then(|l| l.strip_suffix(quotes)) {
+        Some(inner) if !inner.contains(quotes) => inner.trim().to_string(),
+        _ => line,
+    };
+    let line: String = line.chars().filter(|c| !c.is_control()).take(200).collect();
+    (!line.is_empty()).then_some(line)
+}
+
 /// YouTube videos only (the trailer player finds them with yt-dlp), trailers and teasers first.
 fn media_videos(videos: Vec<Video>) -> Vec<MediaVideo> {
     let rank = |kind: Option<&str>| match kind {
@@ -1414,6 +1609,11 @@ fn media_videos(videos: Vec<Video>) -> Vec<MediaVideo> {
     found
 }
 
+/// TMDB lists backdrops best first; the first without a language has no words on it.
+fn plain_backdrop(backdrops: &[ImageFile]) -> Option<String> {
+    backdrops.iter().filter(|b| b.iso_639_1.is_none()).find_map(|b| image(b.file_path.as_deref(), "w1280"))
+}
+
 fn media_images(files: Vec<ImageFile>, thumb: &str, full: &str) -> Vec<MediaImage> {
     files
         .into_iter()
@@ -1429,12 +1629,28 @@ pub async fn tmdb_extras(imdb_id: String, kind: String) -> Result<Option<Extras>
     check_imdb_id(&imdb_id)?;
     let tv = kind_is_tv(&kind)?;
     let Some(token) = token()? else { return Ok(None) };
-    let Some(id) = tmdb_id(&token, &imdb_id, tv).await? else { return Ok(Some(Extras::default())) };
     // Images and videos in Orbit's language, English, and none (most backdrops have no text).
     let lang = LANGUAGE.lock().map(|l| l.get(..2).unwrap_or("en").to_string()).unwrap_or_else(|_| "en".into());
+    // A title page opened again draws its ratings at once, without asking TMDB twice.
+    let key = (imdb_id.clone(), tv, lang.clone());
+    if let Some(known) = EXTRAS.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
+        return Ok(Some(known));
+    }
+    let extras = fetch_extras(&token, &imdb_id, tv, &lang).await?;
+    remember(&EXTRAS, key, extras.clone());
+    Ok(Some(extras))
+}
+
+/// (IMDb id, is a show, language) → its extras.
+type ExtrasCache = HashMap<(String, bool, String), Extras>;
+/// Extras by title and language, for the session.
+static EXTRAS: LazyLock<Mutex<ExtrasCache>> = LazyLock::new(Default::default);
+
+async fn fetch_extras(token: &str, imdb_id: &str, tv: bool, lang: &str) -> Result<Extras, String> {
+    let Some(id) = tmdb_id(token, imdb_id, tv).await? else { return Ok(Extras::default()) };
     let languages = if lang == "en" { "en,null".to_string() } else { format!("{lang},en,null") };
     let query = [("append_to_response", "videos,images"), ("include_image_language", languages.as_str()), ("include_video_language", languages.as_str())];
-    let details: TitleDetails = get(&token, &format!("{}/{id}", if tv { "tv" } else { "movie" }), &query).await?;
+    let details: TitleDetails = get(token, &format!("{}/{id}", if tv { "tv" } else { "movie" }), &query).await?;
     let text = |s: Option<String>, max: usize| s.map(|s| s.trim().chars().filter(|c| !c.is_control()).take(max).collect::<String>()).filter(|s| !s.is_empty());
     // A show is known by its network; a movie by its studios.
     let (companies, max) = if tv && !details.networks.is_empty() { (details.networks, 2) } else { (details.production_companies, 3) };
@@ -1446,14 +1662,16 @@ pub async fn tmdb_extras(imdb_id: String, kind: String) -> Result<Option<Extras>
         .collect();
     let rating = details.vote_average.filter(|r| r.is_finite() && *r > 0.0 && details.vote_count >= MIN_VOTES);
     let images = details.images;
+    let plain_backdrop = plain_backdrop(&images.backdrops);
     // TMDB answers "" where there's no translation; then the addon's own text stays.
-    Ok(Some(Extras {
+    Ok(Extras {
         tmdb_id: Some(id),
         rating,
         votes: details.vote_count,
         logos,
         name: text(details.title.or(details.name), 300),
         overview: text(details.overview, 2000),
+        tagline: tagline(details.tagline),
         status: details.status.as_deref().and_then(status_key),
         companies: names,
         // "xx" is TMDB's "no language".
@@ -1467,7 +1685,8 @@ pub async fn tmdb_extras(imdb_id: String, kind: String) -> Result<Option<Extras>
             posters: media_images(images.posters, "w185", "w780"),
             logos: media_images(images.logos, "w300", "w500"),
         },
-    }))
+        plain_backdrop,
+    })
 }
 
 #[derive(Serialize)]
@@ -1509,11 +1728,26 @@ pub async fn tmdb_person(id: u64) -> Result<Option<Person>, String> {
     let Some(token) = token()? else { return Ok(None) };
     let details: PersonDetails = get(&token, &format!("person/{id}"), &[]).await?;
     let credits: CombinedCredits = get(&token, &format!("person/{id}/combined_credits"), &[]).await?;
+    let text = |t: Option<String>| t.filter(|v| !v.trim().is_empty());
+    Ok(Some(Person {
+        known_for: with_imdb_ids(&token, known_for(credits.cast)).await,
+        photo: image(details.profile_path.as_deref(), "h632"),
+        name: details.name,
+        biography: text(details.biography),
+        birthday: text(details.birthday),
+        deathday: text(details.deathday),
+        place_of_birth: text(details.place_of_birth),
+    }))
+}
+
+/// The films and shows a person's page lists (`tv` with each), most rated
+/// first: no talk-show or news appearances, no adult titles (every TMDB
+/// search in Orbit leaves those out too), each title once.
+fn known_for(cast: Vec<Item>) -> Vec<(bool, Item)> {
     let mut seen = std::collections::HashSet::new();
-    let mut titles: Vec<(bool, Item)> = credits
-        .cast
+    let mut titles: Vec<(bool, Item)> = cast
         .into_iter()
-        .filter(|i| !i.genre_ids.iter().any(|g| APPEARANCE_GENRES.contains(g)))
+        .filter(|i| !i.adult && !i.genre_ids.iter().any(|g| APPEARANCE_GENRES.contains(g)))
         .filter_map(|i| match i.media_type.as_deref() {
             Some("movie") => Some((false, i)),
             Some("tv") => Some((true, i)),
@@ -1523,16 +1757,7 @@ pub async fn tmdb_person(id: u64) -> Result<Option<Person>, String> {
         .collect();
     titles.sort_by(|a, b| b.1.vote_count.total_cmp(&a.1.vote_count));
     titles.truncate(MAX_KNOWN_FOR);
-    let text = |t: Option<String>| t.filter(|v| !v.trim().is_empty());
-    Ok(Some(Person {
-        known_for: with_imdb_ids(&token, titles).await,
-        photo: image(details.profile_path.as_deref(), "h632"),
-        name: details.name,
-        biography: text(details.biography),
-        birthday: text(details.birthday),
-        deathday: text(details.deathday),
-        place_of_birth: text(details.place_of_birth),
-    }))
+    titles
 }
 
 /// People in a search's answer.
@@ -1611,6 +1836,10 @@ static RATING_SLOTS: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| tokio::
 /// without any may get one, so it's asked about again sooner.
 const RATED_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const UNRATED_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// How long an expired row is still kept to answer with when TMDB can't be
+/// reached: a Kids profile's downloads must stay playable offline long after
+/// their rating was last fetched (a stale rating beats "unknown", which blocks).
+const STALE_KEEP_MS: i64 = 365 * 24 * 60 * 60 * 1000;
 const MAX_COUNTRIES: usize = 120;
 
 #[derive(Deserialize)]
@@ -1678,6 +1907,11 @@ pub(crate) fn clean_cert(text: &str) -> Option<String> {
 /// digital, limited, physical, TV, premiere.
 const RELEASE_ORDER: [u8; 6] = [3, 4, 2, 5, 6, 1];
 
+/// "NR", "Unrated", "Not Rated": a release TMDB lists without a rating.
+fn unrated(cert: &str) -> bool {
+    matches!(cert.to_ascii_lowercase().replace(['-', ' '], "").as_str(), "nr" | "unrated" | "notrated")
+}
+
 /// A movie's certification per country.
 fn movie_certs(dates: ReleaseDates) -> HashMap<String, String> {
     dates
@@ -1686,7 +1920,9 @@ fn movie_certs(dates: ReleaseDates) -> HashMap<String, String> {
         .filter(|country| check_region(&country.iso_3166_1).is_ok())
         .filter_map(|country| {
             let rank = |kind: u8| RELEASE_ORDER.iter().position(|k| *k == kind).unwrap_or(RELEASE_ORDER.len());
-            let best = country.release_dates.iter().filter_map(|r| Some((rank(r.kind), clean_cert(&r.certification)?))).min_by_key(|(rank, _)| *rank);
+            // An "NR" / "Unrated" release (a director's cut on disc) says nothing about the film's real rating: any
+            // other release's certification wins over it, whatever its type.
+            let best = country.release_dates.iter().filter_map(|r| Some((rank(r.kind), clean_cert(&r.certification)?))).min_by_key(|(rank, cert)| (unrated(cert), *rank));
             best.map(|(_, cert)| (country.iso_3166_1, cert))
         })
         .take(MAX_COUNTRIES)
@@ -1713,6 +1949,30 @@ async fn fetch_rating(token: &str, imdb_id: &str, tv: bool) -> Result<(HashMap<S
     Ok((certs, item.adult))
 }
 
+/// A title the TMDB addon names by its TMDB id ("tmdb:603"): its certifications and adult flag,
+/// as the kind asked for (TMDB numbers films and shows apart, so the kind is part of its name).
+async fn fetch_rating_by_id(token: &str, id: u64, tv: bool) -> Result<(HashMap<String, String>, bool), String> {
+    let _slot = RATING_SLOTS.acquire().await.map_err(|_| "busy")?;
+    let kind = if tv { "tv" } else { "movie" };
+    let item: Item = get(token, &format!("{kind}/{id}"), &[]).await?;
+    let certs = if tv { tv_certs(get(token, &format!("tv/{id}/content_ratings"), &[]).await?) } else { movie_certs(get(token, &format!("movie/{id}/release_dates"), &[]).await?) };
+    Ok((certs, item.adult))
+}
+
+/// The TMDB id in a "tmdb:603" title id; None for an IMDb id; an error for anything else.
+fn rated_tmdb_id(id: &str) -> Result<Option<u64>, String> {
+    let Some(digits) = id.strip_prefix("tmdb:") else {
+        check_imdb_id(id)?;
+        return Ok(None);
+    };
+    if digits.is_empty() || digits.len() > 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("invalid TMDB id".into());
+    }
+    let n: u64 = digits.parse().map_err(|_| "invalid TMDB id")?;
+    check_tmdb_id(n)?;
+    Ok(Some(n))
+}
+
 /// The title an IMDb id names, and whether it's a series: of the kind asked
 /// for, else of the other. The kind comes from an addon (untrusted), and the
 /// answer is cached by IMDb id alone: a series an addon lists as a movie must
@@ -1732,8 +1992,15 @@ fn fresh_certs(json: &str, fetched_at: i64, now: i64) -> Option<HashMap<String, 
     crate::library::fresh(fetched_at, now, ttl).then_some(certs)
 }
 
-/// Certifications for titles (by IMDb id) in every country TMDB lists (the
-/// page reads `region`'s first), from the cache or TMDB, for content limits on profiles. Titles whose lookup failed
+/// A cached row's certifications even when expired: what's answered when
+/// asking TMDB again fails (offline), instead of leaving the title out.
+fn stale_certs(json: &str) -> Option<HashMap<String, String>> {
+    serde_json::from_str(json).ok()
+}
+
+/// Certifications for titles (by IMDb id, or "tmdb:603" as the TMDB addon names
+/// them) in every country TMDB lists (the
+/// page reads `region`'s first), from the cache or TMDB, for content limits on profiles. Titles whose lookup failed with no earlier answer saved
 /// are left out (and asked about again next time). `None` without a TMDB token.
 #[tauri::command]
 pub async fn tmdb_certifications(db: State<'_, Db>, titles: Vec<RatingRequest>, region: String) -> Result<Option<Vec<Rating>>, String> {
@@ -1741,11 +2008,14 @@ pub async fn tmdb_certifications(db: State<'_, Db>, titles: Vec<RatingRequest>, 
     if titles.len() > MAX_RATED {
         return Err("too many titles".into());
     }
+    // Each with its cache key: the IMDb id, or the TMDB id with its kind ("tmdb:tv:1399").
     let wanted = titles
         .into_iter()
         .map(|t| {
-            check_imdb_id(&t.id)?;
-            Ok((t.id, kind_is_tv(&t.kind)?))
+            let tv = kind_is_tv(&t.kind)?;
+            let tmdb = rated_tmdb_id(&t.id)?;
+            let key = tmdb.map_or_else(|| t.id.clone(), |n| format!("tmdb:{}:{n}", if tv { "tv" } else { "movie" }));
+            Ok((t.id, key, tv, tmdb))
         })
         .collect::<Result<Vec<_>, String>>()?;
     let Some(token) = token()? else { return Ok(None) };
@@ -1759,29 +2029,42 @@ pub async fn tmdb_certifications(db: State<'_, Db>, titles: Vec<RatingRequest>, 
     {
         let conn = db.lock()?;
         let mut stmt = conn.prepare("SELECT certs, adult, fetched_at FROM title_ratings WHERE imdb_id = ?1").map_err(|e| e.to_string())?;
-        for (id, tv) in wanted {
-            let row: Option<(String, bool, i64)> = stmt.query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().map_err(|e| e.to_string())?;
-            match row.and_then(|(json, adult, at)| Some((fresh_certs(&json, at, now)?, adult))) {
+        for (id, key, tv, tmdb) in wanted {
+            let row: Option<(String, bool, i64)> = stmt.query_row([&key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().map_err(|e| e.to_string())?;
+            match row.as_ref().and_then(|(json, adult, at)| Some((fresh_certs(json, *at, now)?, *adult))) {
                 Some((certs, adult)) => found.push(pick(id, &certs, adult)),
-                None => missing.push((id, tv)),
+                None => {
+                    let stale = row.and_then(|(json, adult, _)| Some((stale_certs(&json)?, adult)));
+                    missing.push((id, key, tv, tmdb, stale));
+                }
             }
         }
     }
 
     let lookups: Vec<_> = missing
         .into_iter()
-        .map(|(id, tv)| {
+        .map(|(id, key, tv, tmdb, stale)| {
             let token = token.clone();
-            tauri::async_runtime::spawn(async move {
-                let result = fetch_rating(&token, &id, tv).await;
-                (id, result)
-            })
+            let imdb = id.clone();
+            let task = tauri::async_runtime::spawn(async move {
+                match tmdb {
+                    Some(n) => fetch_rating_by_id(&token, n, tv).await,
+                    None => fetch_rating(&token, &imdb, tv).await,
+                }
+            });
+            (id, key, stale, task)
         })
         .collect();
     let mut fetched = Vec::new();
-    for lookup in lookups {
-        if let Ok((id, Ok(rating))) = lookup.await {
-            fetched.push((id, rating));
+    for (id, key, stale, task) in lookups {
+        match task.await {
+            Ok(Ok(rating)) => fetched.push((id, key, rating)),
+            // Asking again failed (offline): the expired answer, if there is one.
+            _ => {
+                if let Some((certs, adult)) = stale {
+                    found.push(pick(id, &certs, adult));
+                }
+            }
         }
     }
     if !fetched.is_empty() {
@@ -1789,18 +2072,18 @@ pub async fn tmdb_certifications(db: State<'_, Db>, titles: Vec<RatingRequest>, 
         // One transaction: one disk sync for the batch, not one per title.
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         // Rows nobody asked about for a while go, so the cache stays small.
-        tx.execute("DELETE FROM title_ratings WHERE fetched_at < ?1", [now - RATED_TTL_MS]).map_err(|e| e.to_string())?;
-        for (id, (certs, adult)) in &fetched {
+        tx.execute("DELETE FROM title_ratings WHERE fetched_at < ?1", [now - STALE_KEEP_MS]).map_err(|e| e.to_string())?;
+        for (_, key, (certs, adult)) in &fetched {
             tx.execute(
                 "INSERT INTO title_ratings (imdb_id, certs, adult, fetched_at) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(imdb_id) DO UPDATE SET certs = excluded.certs, adult = excluded.adult, fetched_at = excluded.fetched_at",
-                params![id, serde_json::to_string(certs).map_err(|e| e.to_string())?, adult, now],
+                params![key, serde_json::to_string(certs).map_err(|e| e.to_string())?, adult, now],
             )
             .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;
     }
-    found.extend(fetched.into_iter().map(|(id, (certs, adult))| pick(id, &certs, adult)));
+    found.extend(fetched.into_iter().map(|(id, _, (certs, adult))| pick(id, &certs, adult)));
     Ok(Some(found))
 }
 
@@ -2270,6 +2553,49 @@ mod release_date_tests {
 mod tests {
     use super::*;
 
+    fn titled(tv: bool, name: &str) -> TmdbTitle {
+        let item: Item = serde_json::from_value(serde_json::json!({ "id": 1399, "name": name })).unwrap();
+        to_title("tt0944947".into(), tv, item)
+    }
+
+    #[test]
+    fn tells_tmdbs_not_found_from_a_failure() {
+        assert_eq!(found_body(Ok("{}".into())), Ok(Some("{}".into())));
+        assert_eq!(found_body(Err(AddonError::Http { status: 404 })), Ok(None));
+        assert_eq!(found_body(Err(AddonError::Http { status: 401 })), Err("err.tmdb.signed-out".into()));
+        assert_eq!(found_body(Err(AddonError::Http { status: 500 })), Err("err.tmdb.unreachable".into()));
+        assert_eq!(found_body(Err(AddonError::Timeout)), Err("err.tmdb.timeout".into()));
+        assert_eq!(found_body(Err(AddonError::RateLimited { retry_after_secs: None })), Err(RATE_LIMITED.into()));
+        assert_eq!(found_body(Err(AddonError::Network { message: "offline".into() })), Err("err.tmdb.unreachable".into()));
+    }
+
+    #[test]
+    fn a_tmdb_id_tries_the_next_kind_only_when_tmdb_has_no_such_title() {
+        let run = |answers: Vec<Result<Option<TmdbTitle>, String>>| {
+            let mut answers = answers.into_iter();
+            tauri::async_runtime::block_on(first_found(vec![false, true], move |_| std::future::ready(answers.next().unwrap())))
+        };
+        // Not a movie, but a show.
+        let found = run(vec![Ok(None), Ok(Some(titled(true, "Game of Thrones")))]).unwrap();
+        assert_eq!(found.iter().map(|t| (t.kind, t.name.as_str())).collect::<Vec<_>>(), [("series", "Game of Thrones")]);
+        // Neither: TMDB's answer, an empty list.
+        assert!(run(vec![Ok(None), Ok(None)]).unwrap().is_empty());
+        // A title without a name doesn't count.
+        assert!(run(vec![Ok(Some(titled(false, ""))), Ok(None)]).unwrap().is_empty());
+        // Offline (or signed out, or busy) is an error, not "not found", so the page asks again later.
+        assert_eq!(run(vec![Err("err.tmdb.unreachable".into()), Ok(None)]).err().as_deref(), Some("err.tmdb.unreachable"));
+        assert_eq!(run(vec![Ok(None), Err("err.tmdb.timeout".into())]).err().as_deref(), Some("err.tmdb.timeout"));
+    }
+
+    #[test]
+    fn rates_titles_by_imdb_id_or_by_the_tmdb_addons_tmdb_id() {
+        assert_eq!(rated_tmdb_id("tt0133093"), Ok(None));
+        assert_eq!(rated_tmdb_id("tmdb:603"), Ok(Some(603)));
+        for bad in ["tmdb:", "tmdb:+603", "tmdb:0", "tmdb:60a", "tmdb:12345678901", "tmdb:603:1:2", "kitsu:1", "603"] {
+            assert!(rated_tmdb_id(bad).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn a_title_asked_for_as_the_wrong_kind_is_still_found() {
         let find = |json: &str| serde_json::from_str::<Find>(json).unwrap();
@@ -2312,6 +2638,21 @@ mod tests {
         // No active profile: the check fails, and nothing is removed.
         assert!(clear_token_checked(&db, &crate::profiles::ActiveProfile::default(), None, remove).is_err());
         assert!(!removed.get());
+    }
+
+    #[test]
+    fn a_persons_page_leaves_adult_titles_out_as_every_search_does() {
+        let credits: CombinedCredits = serde_json::from_str(
+            r#"{"cast":[
+                {"id":1,"title":"Film","media_type":"movie","vote_count":10},
+                {"id":2,"title":"Adult","media_type":"movie","vote_count":900,"adult":true},
+                {"id":3,"name":"Show","media_type":"tv","vote_count":50},
+                {"id":4,"name":"Talk show","media_type":"tv","vote_count":800,"genre_ids":[10767]}
+            ]}"#,
+        )
+        .unwrap();
+        let titles: Vec<(bool, u64)> = known_for(credits.cast).iter().map(|(tv, i)| (*tv, i.id)).collect();
+        assert_eq!(titles, [(true, 3), (false, 1)]);
     }
 
     #[test]
@@ -2380,6 +2721,21 @@ mod tests {
         assert_eq!(certs.get("US").map(String::as_str), Some("PG-13"));
         assert_eq!(certs.get("GB").map(String::as_str), Some("12A"));
         assert_eq!(certs.len(), 2);
+
+        // An unrated cut on disc doesn't hide the theatrical R, even though it comes first or ranks higher.
+        let dates: ReleaseDates = serde_json::from_str(
+            r#"{"results":[
+                {"iso_3166_1":"US","release_dates":[{"certification":"NR","type":3},{"certification":"R","type":5}]},
+                {"iso_3166_1":"CA","release_dates":[{"certification":"Unrated","type":4},{"certification":"14A","type":6}]},
+                {"iso_3166_1":"AU","release_dates":[{"certification":"Not Rated","type":3}]}
+            ]}"#,
+        )
+        .unwrap();
+        let certs = movie_certs(dates);
+        assert_eq!(certs.get("US").map(String::as_str), Some("R"));
+        assert_eq!(certs.get("CA").map(String::as_str), Some("14A"));
+        // Alone, it's still what's listed.
+        assert_eq!(certs.get("AU").map(String::as_str), Some("Not Rated"));
 
         let ratings: ContentRatings = serde_json::from_str(r#"{"results":[{"iso_3166_1":"US","rating":"TV-14"},{"iso_3166_1":"AU","rating":"MA15+"},{"iso_3166_1":"BR","rating":""}]}"#).unwrap();
         let certs = tv_certs(ratings);
@@ -2489,6 +2845,49 @@ mod tests {
     }
 
     #[test]
+    fn expired_certifications_still_answer_offline() {
+        let day = 24 * 60 * 60 * 1000;
+        // Expired (31 days), yet still readable for when TMDB can't be asked.
+        assert!(fresh_certs(r#"{"US":"G"}"#, 0, 31 * day).is_none());
+        assert_eq!(stale_certs(r#"{"US":"G"}"#).and_then(|c| c.get("US").cloned()).as_deref(), Some("G"));
+        assert!(stale_certs("not json").is_none());
+        // Kept well past the 30-day expiry, so a download's rating outlives it.
+        const { assert!(STALE_KEEP_MS > RATED_TTL_MS * 6) };
+    }
+
+    #[test]
+    fn imdb_ids_are_kept_between_runs_newest_first() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        keep_imdb_id(&conn, false, 603, "tt0133093", 1).unwrap();
+        keep_imdb_id(&conn, true, 1399, "tt0944947", 2).unwrap();
+        // A movie and a show can share a TMDB number.
+        keep_imdb_id(&conn, true, 603, "tt0000603", 3).unwrap();
+        // Seen again: updated, not doubled.
+        keep_imdb_id(&conn, false, 603, "tt0133093", 4).unwrap();
+        conn.execute("INSERT INTO tmdb_imdb_ids VALUES (0, 7, 'not an id', 5)", []).unwrap();
+        let mut kept = kept_imdb_ids(&conn).unwrap();
+        kept.sort();
+        assert_eq!(kept, vec![((false, 603), "tt0133093".into()), ((true, 603), "tt0000603".into()), ((true, 1399), "tt0944947".into())]);
+    }
+
+    #[test]
+    fn answers_are_kept_and_old_ones_go() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        let day = 24 * 60 * 60 * 1000;
+        assert!(kept_answer(&conn, "list|trending-week|en-US").unwrap().is_none());
+        keep_answer(&conn, "old|en-US", &serde_json::json!([1]), 0).unwrap();
+        keep_answer(&conn, "list|trending-week|en-US", &serde_json::json!([{"imdbId": "tt0133093"}]), 20 * day).unwrap();
+        assert_eq!(kept_answer(&conn, "list|trending-week|en-US").unwrap(), Some((serde_json::json!([{"imdbId": "tt0133093"}]), 20 * day)));
+        // Fourteen days unasked: gone.
+        assert!(kept_answer(&conn, "old|en-US").unwrap().is_none());
+        // A newer answer replaces the kept one.
+        keep_answer(&conn, "list|trending-week|en-US", &serde_json::json!([]), 21 * day).unwrap();
+        assert_eq!(kept_answer(&conn, "list|trending-week|en-US").unwrap(), Some((serde_json::json!([]), 21 * day)));
+    }
+
+    #[test]
     fn languages_are_plain_tags() {
         assert!(valid_language("fr-FR") && valid_language("pt-BR"));
         assert!(!valid_language("fr") && !valid_language("fr-fr") && !valid_language("fr-FR&x=1") && !valid_language(""));
@@ -2531,6 +2930,30 @@ mod tests {
         assert_eq!(backdrops.len(), 1);
         assert_eq!((backdrops[0].thumb.as_str(), backdrops[0].full.as_str()), ("https://image.tmdb.org/t/p/w300/b.jpg", "https://image.tmdb.org/t/p/w1280/b.jpg"));
         assert!(details.images.posters.is_empty());
+    }
+
+    #[test]
+    fn picks_the_first_backdrop_without_words() {
+        let images: Images = serde_json::from_value(serde_json::json!({ "backdrops": [
+            { "file_path": "/titled.jpg", "iso_639_1": "en" },
+            { "file_path": "/../bad", "iso_639_1": null },
+            { "file_path": "/plain.jpg", "iso_639_1": null },
+            { "file_path": "/later.jpg" }
+        ] }))
+        .unwrap();
+        assert_eq!(plain_backdrop(&images.backdrops).as_deref(), Some("https://image.tmdb.org/t/p/w1280/plain.jpg"));
+        let titled: Images = serde_json::from_value(serde_json::json!({ "backdrops": [{ "file_path": "/titled.jpg", "iso_639_1": "en" }] })).unwrap();
+        assert_eq!(plain_backdrop(&titled.backdrops), None);
+    }
+
+    #[test]
+    fn cleans_taglines() {
+        assert_eq!(tagline(Some("  The key to the future\n lies in the past. ".into())).as_deref(), Some("The key to the future lies in the past."));
+        assert_eq!(tagline(Some("\u{201c}Be afraid.\u{201d}".into())).as_deref(), Some("Be afraid."));
+        assert_eq!(tagline(Some("\"He said\" \"no\"".into())).as_deref(), Some("\"He said\" \"no\""));
+        assert_eq!(tagline(Some("   ".into())), None);
+        assert_eq!(tagline(None), None);
+        assert_eq!(tagline(Some("x".repeat(500))).map(|t| t.chars().count()), Some(200));
     }
 }
 
@@ -2702,6 +3125,31 @@ mod episode_tests {
         assert_eq!(fr[0].logo.as_deref(), Some("https://image.tmdb.org/t/p/w154/prime.jpg"));
         // A logo path that isn't a plain file name is left out.
         assert_eq!(fr[2].logo, None);
+    }
+
+    #[test]
+    fn a_services_own_logo_wins_over_a_resellers_channel() {
+        // TMDB's US list as of 12-2026: Paramount+ only as Premium/Essential and an Amazon channel, listed first.
+        let providers: Providers = serde_json::from_str(
+            r#"{"results":[
+                {"provider_id":582,"logo_path":"/amazon-channel.jpg","display_priorities":{"US":10}},
+                {"provider_id":2616,"logo_path":"/essential.jpg","display_priorities":{"US":30}},
+                {"provider_id":2303,"logo_path":"/premium.jpg","display_priorities":{"US":20}}
+            ]}"#,
+        )
+        .unwrap();
+        let us = services_from(&providers.results, Some("US"));
+        assert_eq!(us.len(), 1);
+        assert_eq!(us[0].logo.as_deref(), Some("https://image.tmdb.org/t/p/w154/premium.jpg"));
+        // Only the channel there: its logo rather than none.
+        let channel_only: Providers = serde_json::from_str(r#"{"results":[{"provider_id":582,"logo_path":"/amazon-channel.jpg","display_priorities":{"GB":3}}]}"#).unwrap();
+        assert_eq!(services_from(&channel_only.results, Some("GB"))[0].logo.as_deref(), Some("https://image.tmdb.org/t/p/w154/amazon-channel.jpg"));
+        // The catalogs ask for the service's own listings as well as the channel.
+        assert_eq!(service_providers("paramount").unwrap(), "2303|2616|531|582");
+        // Every service lists its own provider first, so no channel is anyone's first choice.
+        for (key, _, ids) in SERVICES {
+            assert!(![582u32, 1825, 1853, 633, 2243].contains(&ids[0]), "{key}");
+        }
     }
 
     #[test]

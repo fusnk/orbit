@@ -242,7 +242,7 @@ export function createShortsPage(ctx: RoomContext): HTMLElement {
   }
 
   function makeSlide(title: Title): Slide {
-    const art = withHue(h('div', { class: 'shorts-art' }, backdropImage(title, 'shorts-backdrop')), fallbackHue(title.id));
+    const art = withHue(h('div', { class: 'shorts-art' }, backdropImage(title, 'shorts-backdrop', false, true)), fallbackHue(title.id));
     const status = h('p', { class: 'shorts-status', hidden: true }, t('shorts.no-trailer'));
     const action = (id: string, className: string, ...children: (Node | string)[]) => h('button', { class: className, 'data-shorts-action': id }, ...children);
     const play = action('play', 'button primary', icon('play', { filled: true }), t('shorts.play'));

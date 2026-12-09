@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => ({ kind: 'addon', url: 'https://a.example/manifest.json' })) }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
+/** What Rust's "deep-link" event calls: a link arriving while Orbit runs. */
+let arrive: () => void = () => {};
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: vi.fn(async (_name: string, handler: () => void) => {
+    arrive = handler;
+    return () => {};
+  }),
+}));
 vi.mock('../components/toast', () => ({ toast: vi.fn() }));
 vi.mock('../i18n', () => ({ t: (key: string) => key }));
 vi.mock('../rooms/addons/install', () => ({ ADDON_LINK: 'orbit:addon-link' }));
@@ -55,11 +62,16 @@ describe('install links', () => {
     vi.stubGlobal('document', { querySelector: () => panel });
     vi.mocked(invoke).mockClear();
     vi.mocked(toast).mockClear();
+    // Taken once: Rust hands a link over a single time.
+    vi.mocked(invoke).mockResolvedValueOnce({ kind: 'addon', url: 'https://a.example/manifest.json' }).mockResolvedValue(null);
     const go = vi.fn();
 
     setPlayerOpen(true);
     startDeepLinks(go);
     await new Promise((resolve) => setTimeout(resolve, 10));
+    // The look at startup knows of no link: nothing to announce.
+    expect(toast).not.toHaveBeenCalled();
+    arrive();
     // The video plays on; the link stays in Rust until the player closes.
     expect(invoke).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
@@ -68,6 +80,22 @@ describe('install links', () => {
     setPlayerOpen(false);
     await vi.waitFor(() => expect(received).toEqual(['https://a.example/manifest.json']));
     expect(go).toHaveBeenCalledWith('addons', { root: true });
+    vi.unstubAllGlobals();
+  });
+
+  it('say nothing when first-run setup ends during a video and no link came', async () => {
+    vi.stubGlobal('document', { querySelector: () => new EventTarget() });
+    vi.mocked(invoke).mockResolvedValue(null);
+    vi.mocked(toast).mockClear();
+
+    setSetupOpen(true);
+    setPlayerOpen(true);
+    startDeepLinks(vi.fn());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    setSetupOpen(false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(toast).not.toHaveBeenCalled();
+    setPlayerOpen(false);
     vi.unstubAllGlobals();
   });
 });

@@ -9,6 +9,7 @@ import { VIEW_DISCARDED, type RoomContext } from '../../app/router';
 import { regionName } from '../../catalog/streaming';
 import { servicePage, type StreamingService } from '../../catalog/tmdb';
 import type { Title } from '../../catalog/titles';
+import { scrollFade } from '../../components/scroll-fade';
 import { asyncRail, gridSkeletons, rankedCard } from '../../components/cards';
 import { artHue } from '../../lib/art-hue';
 import { h } from '../../lib/dom';
@@ -16,6 +17,7 @@ import { errorState, stateMessage } from '../../components/state-message';
 import { setAmbientHue } from '../../theme/ambient';
 import { titleHandlers } from '../detail/open';
 import { titleCard } from '../title-card';
+import { nearObserver } from '../../lib/near-view';
 import './service.css';
 
 type Tab = 'all' | 'movie' | 'series';
@@ -52,13 +54,16 @@ export function createServicePage(service: StreamingService, region: string, ctx
   let items = 0;
   let page = 0;
   let loading = false;
+  /** The last page failed: its message stays up until Try again (see `pager`). */
+  let failed = false;
   let done = false;
   let generation = 0;
   /** Titles already shown: TMDB's lists shift while you scroll, so a page can repeat one. */
   const seen = new Set<string>();
 
   const segments = h('div', { class: 'segments', role: 'group', 'aria-label': t('browse.service.show') });
-  const genres = h('div', { class: 'chips genre-row', role: 'group', 'aria-label': t('browse.service.genre') });
+  // One sideways-scrolling line: faded where more genres are out of sight, rather than cut through one.
+  const genres = scrollFade(h('div', { class: 'chips genre-row', role: 'group', 'aria-label': t('browse.service.genre') }));
   const body = h('div', { class: 'service-body' });
   const grid = h('div', { class: 'title-grid' });
   const status = h('div', { class: 'grid-status' });
@@ -170,6 +175,7 @@ export function createServicePage(service: StreamingService, region: string, ctx
     done = false;
     remaining = new Set(['movie', 'series']);
     loading = false;
+    failed = false;
     grid.removeAttribute('aria-busy');
     if (kind === 'all') {
       const top = (kind: Exclude<Tab, 'all'>, title: string) =>
@@ -213,7 +219,12 @@ export function createServicePage(service: StreamingService, region: string, ctx
       })
       .catch((err: unknown) => {
         if (current !== generation) return;
-        status.replaceChildren(errorState({ title: t('browse.service.failed', { name: service.name }), err, retry: loadMore, go: ctx.go, service: 'tmdb' }));
+        failed = true;
+        const retry = () => {
+          failed = false;
+          loadMore();
+        };
+        status.replaceChildren(errorState({ title: t('browse.service.failed', { name: service.name }), err, retry, go: ctx.go, service: 'tmdb' }));
       })
       .finally(() => {
         if (current !== generation) return;
@@ -222,9 +233,11 @@ export function createServicePage(service: StreamingService, region: string, ctx
       });
   }
 
-  const pager = new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting)) loadMore();
-  }, { rootMargin: '600px' });
+  // Not after a failure: its message moves the end of the grid into view, and asking again by itself put the
+  // skeletons back over the message each time (Movies and TV Shows do the same).
+  const pager = nearObserver((entries) => {
+    if (!failed && entries.some((e) => e.isIntersecting)) loadMore();
+  }, '200% 0px');
   pager.observe(sentinel);
   // A pushed page: once it's dropped, nothing should keep it (and its grid) alive.
   root.addEventListener(VIEW_DISCARDED, () => pager.disconnect(), { once: true });

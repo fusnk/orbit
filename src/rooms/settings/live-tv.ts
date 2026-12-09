@@ -18,6 +18,8 @@ import { accountLine, guidesPanel } from './live-tv-extras';
 import { choices, row, save } from './playback';
 import { createSourceCheck } from './source-check';
 import { classify, errorText } from '../../components/state-message';
+import { errorCode } from '../../lib/user-error';
+import { arm, confirmed } from '../../lib/confirm-press';
 
 /** "3 hours ago", "just now". */
 function ago(ms: number | null): string {
@@ -54,6 +56,8 @@ export function liveTvPanel(): HTMLElement {
   let drawn = 0;
   /** Sources whose guides are open, kept across redraws (a guide finishing redraws the list). */
   const openGuides = new Map<string, HTMLElement>();
+  /** Remove buttons armed (when), kept across redraws: a guide finishing mustn't make the second press arm it again. */
+  const armedRemoves = new Map<string, string>();
   async function draw(): Promise<void> {
     const generation = ++drawn;
     let failed: unknown = null;
@@ -71,9 +75,13 @@ export function liveTvPanel(): HTMLElement {
     list.replaceChildren(
       ...(sources.length ? sources.map(sourceRow) : [h('p', { class: 'muted' }, t('integrations.live-tv.empty'))]),
     );
-    // Focus stays where it was: in a kept guides panel, or on the same button of a redrawn row.
-    if (focused && !focused.isConnected && focused.dataset.focusId) list.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focused.dataset.focusId)}"]`)?.focus({ preventScroll: true });
-    else if (focused?.isConnected) focused.focus({ preventScroll: true });
+    // Focus stays where it was: in a kept guides panel, or on the same button of a redrawn row; a removed source's
+    // row is gone, so the first one left (or the list's message) takes it rather than nothing.
+    if (focused && !focused.isConnected) {
+      const same = focused.dataset.focusId ? list.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focused.dataset.focusId)}"]`) : null;
+      const shown = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('button, input')].find((el) => !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0);
+      (same ?? shown(list) ?? shown(panel))?.focus({ preventScroll: true });
+    } else if (focused?.isConnected) focused.focus({ preventScroll: true });
   }
 
   function sourceRow(source: TvSource): HTMLElement {
@@ -93,8 +101,41 @@ export function liveTvPanel(): HTMLElement {
             }),
         );
     });
-    const remove = h('button', { class: 'button danger', 'data-focus-id': `remove:${source.id}` }, t('integrations.common.remove'));
-    remove.addEventListener('click', () => void removeTvSource(source.id).then(draw, (err: unknown) => toast(errorText(err, { service: 'iptv' }))));
+    // Two presses, as an addon's Remove: it deletes the source's channels and starred favourites too (added again, it's a
+    // new source and they don't come back), and it sits beside Refresh. Leaving the button disarms it.
+    const removeLabel = t('integrations.common.remove');
+    const remove = h('button', { class: 'button danger', 'data-focus-id': `remove:${source.id}` }, removeLabel);
+    const armedAt = armedRemoves.get(source.id);
+    if (armedAt) {
+      remove.dataset.armed = armedAt;
+      remove.textContent = t('integrations.addons.confirm-remove');
+    }
+    const disarm = () => {
+      armedRemoves.delete(source.id);
+      delete remove.dataset.armed;
+      remove.textContent = removeLabel;
+    };
+    remove.addEventListener('click', () => {
+      if (remove.getAttribute('aria-disabled') === 'true') return;
+      if (!remove.dataset.armed) {
+        arm(remove);
+        armedRemoves.set(source.id, remove.dataset.armed!);
+        remove.textContent = t('integrations.addons.confirm-remove');
+        return;
+      }
+      // The second press of a double-click isn't a second look.
+      if (!confirmed(remove)) return;
+      // Once: a slow removal pressed again would ask Rust to remove what's already going. Not `disabled`, which drops
+      // focus to the page before the redraw can hand it to what's left.
+      remove.setAttribute('aria-disabled', 'true');
+      armedRemoves.delete(source.id);
+      void removeTvSource(source.id).then(draw, (err: unknown) => {
+        remove.removeAttribute('aria-disabled');
+        disarm();
+        toast(errorText(err, { service: 'iptv' }));
+      });
+    });
+    remove.addEventListener('blur', disarm);
     const guides = h('button', { class: 'button', 'aria-expanded': String(openGuides.has(source.id)), 'data-focus-id': `guides:${source.id}` }, t('livetv.guides.button'));
     const panel = openGuides.get(source.id);
     guides.addEventListener('click', () => {
@@ -107,8 +148,12 @@ export function liveTvPanel(): HTMLElement {
       }
       guides.setAttribute('aria-expanded', String(openGuides.has(source.id)));
     });
+    // With several guides, Rust says which one failed (`guide`, see iptv/mod.rs `guide_error`).
+    const failedGuide = source.epgError ? Number(errorCode(source.epgError)?.params.guide) : 0;
     const guide = source.epgError
-      ? t('integrations.live-tv.guide-error', { error: errorText(source.epgError) })
+      ? failedGuide
+        ? t('integrations.live-tv.guide-n-error', { n: failedGuide, error: errorText(source.epgError) })
+        : t('integrations.live-tv.guide-error', { error: errorText(source.epgError) })
       : source.epgAt
         ? t('integrations.live-tv.guide-updated', { when: ago(source.epgAt) })
         : t('integrations.live-tv.guide-pending');

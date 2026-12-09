@@ -13,7 +13,7 @@ export const movixMore = {
   'movix.next-up.style-panel': 'Panel',
   // Exact air times from TVmaze: the setting and "Out today at 21:00" (catalog/air-times.ts, rooms/settings/general.ts)
   'movix.air.setting': 'Look up exact air times',
-  'movix.air.setting-hint': 'Asks TVmaze, a free TV guide, when new episodes air, so Release Radar says “Out today at 21:00”, alerts arrive when an episode airs, and autoplay waits until it’s out. Sends only the show’s IMDb or TheTVDB id.',
+  'movix.air.setting-hint': 'Asks TVmaze, a free TV guide, when new episodes air, so Release Radar says “Out today at 21:00”, alerts arrive when an episode airs, and autoplay waits until it’s out. A show that streams before its TV airing is dated the day it streams. Sends only the show’s IMDb or TheTVDB id.',
   'movix.air.today': 'Out today at {time}',
   'movix.air.tomorrow': 'Out tomorrow at {time}',
   'movix.air.date': 'Out {date} at {time}',

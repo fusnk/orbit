@@ -6,7 +6,7 @@ vi.mock('../../library/history-pause', () => ({ historyPaused: () => privacy.pau
 vi.mock('../../catalog/parental', () => ({ limited: () => privacy.limited }));
 
 import { invoke } from '@tauri-apps/api/core';
-import { BUTTON_KEYS, createMediaKeyGate, createMediaSession, isMediaButton, mediaGroup, mediaInfo, runMediaSeek, SAME_PRESS_MS, unnamed, type NowPlaying } from './media-session';
+import { BUTTON_KEYS, createMediaKeyGate, createMediaSession, isMediaButton, mediaGroup, mediaInfo, onThisPc, runMediaSeek, SAME_PRESS_MS, unnamed, type NowPlaying } from './media-session';
 
 const playing: NowPlaying = { title: 'Secret Show', detail: 'S1 · E2 · Pilot', poster: 'https://img.example/p.jpg', local: false, canNext: true, canPrevious: false };
 const sent = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'media_controls_set').map(([, args]) => (args as { playing: unknown }).playing);
@@ -137,5 +137,17 @@ describe('seeks from the desktop’s media controls', () => {
     for (const junk of [null, 'seek', { seconds: Number.NaN, relative: true }, { seconds: -1, relative: false }, { seconds: 5 }, { seconds: Infinity, relative: true }]) runMediaSeek(junk, p);
     expect(p.seekBy).not.toHaveBeenCalled();
     expect(p.seekTo).not.toHaveBeenCalled();
+  });
+});
+
+// An unmatched file from the debrid cloud plays as `local` (kept out of history and sync), and the player took that
+// for "on this PC": offline, it said "couldn't play" and never played again once the connection came back.
+describe('what plays without a connection', () => {
+  const at = (url: string, local = false) => ({ local, source: { url } });
+  it('is a file on this PC or a download, not a cloud file kept out of history', () => {
+    expect(onThisPc(at('orbit-local://k', true))).toBe(true);
+    expect(onThisPc(at('orbit-download:7'))).toBe(true);
+    expect(onThisPc(at('orbit-debrid://torbox/t7/0', true))).toBe(false);
+    expect(onThisPc(at('https://cdn.example/film.mkv'))).toBe(false);
   });
 });

@@ -17,6 +17,9 @@ describe('needingGenres', () => {
   ];
 
   it('picks titles without genres, most recently watched first, up to the limit', () => {
+    // An anime addon's title (typed anime) can be asked about too: its genres were never filled in.
+    expect(needingGenres([{ title: title('kitsu:9', { type: 'anime' }), updatedAt: 9 }], new Set(), 5).map((t) => t.id)).toEqual(['kitsu:9']);
+
     expect(needingGenres(entries, new Set(), 2).map((t) => t.id)).toEqual(['new', 'mid']);
   });
 

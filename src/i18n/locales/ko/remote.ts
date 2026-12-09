@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': '휴대폰 리모컨',
   'remote.settings.enabled': '휴대폰 리모컨',
-  'remote.settings.enabled-hint': '같은 Wi-Fi에 연결된 휴대폰 브라우저로 Orbit을 조작해요: 재생, 일시정지, 탐색, 볼륨, 자막, 검색, 방향키 이동. 끄거나 Orbit을 닫을 때까지 켜져 있어요.',
+  'remote.settings.enabled-hint': '같은 Wi-Fi에 있는 휴대폰 브라우저로 Orbit을 조작하거나 휴대폰에서 직접 볼 수 있어요: 재생, 일시정지, 탐색, 볼륨, 자막, 검색, 이동용 화살표. Orbit을 다시 시작해도 끌 때까지 켜져 있어요.',
   'remote.settings.scan': '휴대폰 카메라로 스캔해서 페어링하세요.',
   'remote.settings.or-type': '또는 휴대폰에서 {address}을(를) 열고 이 코드를 입력하세요:',
   'remote.settings.code': '페어링 코드',

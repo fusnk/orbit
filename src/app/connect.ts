@@ -24,10 +24,15 @@ function episodeOf(title: Title, play: ConnectPlay): EpisodeRef | undefined {
   return episode ? { season: play.season, episode } : undefined;
 }
 
+/** Counts the titles sent here: one looked up after a newer one arrived gives way to it. */
+let received = 0;
+
 /** Plays what another device asked for: looked up with this device's addons, then as if Play were pressed here. */
 async function receive(from: string, play: ConnectPlay, ctx: RoomContext): Promise<void> {
   const device = from || t('connect.another-device');
+  const turn = ++received;
   const title = await loadMeta(play.type, play.id).catch(() => null);
+  if (turn !== received) return;
   const episode = title?.type === 'series' ? episodeOf(title, play) : undefined;
   if (!title || (title.type === 'series' && !episode)) return toast(t('connect.toast.not-found', { device }));
   // Said before the sources are found, so the person here knows why something is starting.

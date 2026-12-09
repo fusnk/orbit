@@ -58,6 +58,8 @@ export const playerplus: Catalog<typeof source> = {
   'playerplus.keys.number-jump-keys': "0 – 9",
   'playerplus.keys.hold-boost': "按住时以 2× 速度播放",
   'playerplus.keys.hold-boost-keys': "按住 {key}",
+  'playerplus.keys.channel-previous': "上一个频道",
+  'playerplus.keys.channel-next': "下一个频道",
   'playerplus.lock.action': "锁定控件",
   'playerplus.lock.unlock': "解锁",
   'playerplus.lock.hint': "控件已锁定。连按三次 Esc 解锁。",

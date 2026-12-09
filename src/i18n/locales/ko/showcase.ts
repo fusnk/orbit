@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 export const showcase: Catalog<typeof source> = {
   // Settings → Appearance → Title page.
   'showcase.setting.label': '작품 페이지',
-  'showcase.setting.hint': '클래식은 이미지를 카드 안에 보여 줘요. 쇼케이스는 이미지를 창 전체에 펼치고 상세 정보는 아래 섹션에 보여 줘요.',
+  'showcase.setting.hint': '클래식은 이미지를 카드 안에 보여 줘요. 쇼케이스는 이미지를 창 전체에 펼치고 상세 정보는 아래 섹션에 보여 줘요. 패널은 흐린 이미지 위 시트에 보여 주고 에피소드는 목록으로 보여 줘요.',
   'showcase.setting.classic': '클래식',
   'showcase.setting.showcase': '쇼케이스',
+  'showcase.setting.panel': '패널',
+  'panel.more': '더 보기',
   // The hero.
   'showcase.start-episode': 'S{season} · E{episode} 시작',
   'showcase.ends-at': '{time} 종료',

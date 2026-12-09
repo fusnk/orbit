@@ -13,10 +13,11 @@ import { invoke } from '@tauri-apps/api/core';
 import * as v from 'valibot';
 import { isShown } from '../lib/shown';
 import { settleWithin } from '../lib/timeout';
+import { blockableCard, isBlocked, loadBlocked } from './blocked';
 import { activeProfileId, listProfiles } from '../library/profiles';
 import { allows, limitFor, NO_LIMIT, serverCertificationBand, shownCertification, titleBand, type Band, type ContentLimit } from './ratings';
 import { streamingRegion } from './streaming';
-import type { Title } from './titles';
+import { showKind, type Title } from './titles';
 
 type Rated = Pick<Title, 'id' | 'type'>;
 
@@ -50,6 +51,8 @@ export function loadContentLimit(): Promise<void> {
       limit = limitFor('kids');
     }
     if (limit.level !== 'off') await loadLookups();
+    // Titles the person blocked are left out of the same lists (catalog/blocked.ts).
+    await loadBlocked();
   })().finally(() => {
     loaded = true;
     const cards = early;
@@ -100,8 +103,13 @@ const lookupFailed = (id: string) => {
 let queue: { id: string; kind: string }[] = [];
 let pumping = false;
 
-/** TMDB is asked about IMDb ids of movies and series; anything else is unrated. */
-const rateable = (title: Rated) => /^tt\d{1,10}$/.test(title.id) && (title.type === 'movie' || title.type === 'series');
+/** TMDB is asked about movies and series (an addon's "anime" is a series) by IMDb id, or by TMDB id as the TMDB addon names them ("tmdb:603"); anything else is unrated. */
+const rateable = (title: Rated) => (/^tt\d{1,10}$/.test(title.id) || tmdbNumber(title.id) !== null) && showKind(title.type) !== null;
+/** The TMDB id in "tmdb:603", within what Rust takes (one it refuses would fail the whole batch); null otherwise. */
+const tmdbNumber = (id: string): number | null => {
+  const digits = /^tmdb:([1-9]\d{0,9})$/.exec(id)?.[1];
+  return digits && Number(digits) <= 1_000_000_000 ? Number(digits) : null;
+};
 
 /** Ratings the person's own Jellyfin or Plex server gave titles TMDB can't rate (see `noteServerRating`). */
 const serverRatings = new Map<string, string>();
@@ -152,7 +160,8 @@ function request(title: Rated, urgent = false): Promise<void> {
   let resolve!: () => void;
   const promise = new Promise<void>((r) => (resolve = r));
   pending.set(title.id, { promise, resolve });
-  const entry = { id: title.id, kind: title.type };
+  // Rust knows movie and series only: an addon's "anime" is asked as the series it is.
+  const entry = { id: title.id, kind: showKind(title.type) ?? title.type };
   if (urgent) queue.unshift(entry);
   else queue.push(entry);
   if (!pumping) void pump();
@@ -227,6 +236,13 @@ const effective = (rule: ContentLimit): ContentLimit => (tmdb || !rule.allowUnra
 /** What the limit says about `title` now; 'pending' while its rating is being looked up (which this starts). */
 export const verdictNow = (title: Rated): Verdict => verdictUnder(limit, title);
 
+/**
+ * Whether `title` may be put in front of the person now: the limit's verdict,
+ * and blocked whatever it says when they blocked the title (catalog/blocked.ts).
+ * For lists and suggestions only; opening or playing a title asks `verdictNow`.
+ */
+export const offeredNow = (title: Rated): Verdict => (isBlocked(title.id) ? 'blocked' : verdictNow(title));
+
 /** What the player is asked to open, as the limit sees it (see rooms/player's PlayRequest). */
 export interface Played {
   title: Rated;
@@ -289,10 +305,12 @@ export async function verdictOnceRated(title: Rated): Promise<Exclude<Verdict, '
  * `also` is another profile's limit they must pass too: the avatar picker
  * choosing for a profile other than the active one.
  */
-export async function allowedTitles<T extends Rated>(titles: readonly T[], waitMs = ROW_WAIT_MS, also: ContentLimit = NO_LIMIT): Promise<T[]> {
+export async function allowedTitles<T extends Rated>(all: readonly T[], waitMs = ROW_WAIT_MS, also: ContentLimit = NO_LIMIT): Promise<T[]> {
   await loadContentLimit();
+  // Titles the person blocked are never listed, whatever the limit.
+  const titles = all.filter((title) => !isBlocked(title.id));
   const rules = [limit, also].filter((rule) => rule.level !== 'off');
-  if (!rules.length) return [...titles];
+  if (!rules.length) return titles;
   // The active profile may have no limit, in which case the lookups weren't read yet.
   await loadLookups();
   // Any limit waits on the same lookups.
@@ -306,8 +324,10 @@ export async function allowedTitles<T extends Rated>(titles: readonly T[], waitM
  * is left out until it's known (failing closed), and `redraw` runs once those
  * lookups end, so it appears then. Nothing is removed from the list itself.
  */
-export function shownNow<T>(entries: readonly T[], titleOf: (entry: T) => Rated, redraw: () => void): T[] {
-  if (loaded && limit.level === 'off') return [...entries];
+export function shownNow<T>(all: readonly T[], titleOf: (entry: T) => Rated, redraw: () => void): T[] {
+  // Titles the person blocked are never listed, whatever the limit.
+  const entries = all.filter((entry) => !isBlocked(titleOf(entry).id));
+  if (loaded && limit.level === 'off') return entries;
   const pendingTitles: Rated[] = [];
   let failedAt = Infinity;
   const shown = entries.filter((entry) => {
@@ -372,12 +392,13 @@ export const isAdult = (title: Rated): boolean => adult.has(title.id);
  * The certification to show on `title`'s age-rating badge, looking it up if
  * need be: the same batched lookup the limit uses (cached by Rust for weeks,
  * here for the session), so a page full of badges is a few small requests.
- * Null when unrated, unknown to TMDB, or without a TMDB token.
+ * An `urgent` one (the title a page is about) is asked ahead of the cards
+ * already queued. Null when unrated, unknown to TMDB, or without a TMDB token.
  */
-export async function certificationFor(title: Rated): Promise<string | null> {
+export async function certificationFor(title: Rated, urgent = false): Promise<string | null> {
   await loadLookups();
   if (!tmdb || !rateable(title)) return null;
-  if (!bands.has(title.id)) await request(title);
+  if (!bands.has(title.id)) await request(title, urgent);
   return certificationOf(title);
 }
 
@@ -470,9 +491,12 @@ globalThis.addEventListener?.('online', () => {
 
 /**
  * Keeps a card for `title` hidden unless the profile's limit allows the
- * title (see the cards in components/cards.ts). A no-op without a limit.
+ * title (see the cards in components/cards.ts), and while the person has it
+ * blocked (catalog/blocked.ts).
  */
 export function guardCard<T extends HTMLElement>(card: T, title: Rated): T {
+  // Hidden too while the person has the title blocked (catalog/blocked.ts).
+  blockableCard(card, title.id);
   if (loaded && limit.level === 'off') return card;
   cardTitles.set(card, title);
   applyCard(card);
@@ -485,8 +509,11 @@ export function guardCard<T extends HTMLElement>(card: T, title: Rated): T {
  * rather than shrinking as ratings arrive. A row whose cards are all still
  * hidden comes back empty (and hides).
  */
-export async function settleCards(cards: HTMLElement[], waitMs = ROW_WAIT_MS): Promise<HTMLElement[]> {
-  if (loaded && limit.level === 'off') return cards;
+export async function settleCards(all: HTMLElement[], waitMs = ROW_WAIT_MS): Promise<HTMLElement[]> {
+  await loadContentLimit();
+  // Cards of titles the person blocked are left out of the row.
+  const cards = all.filter((card) => !card.dataset.blockId || !isBlocked(card.dataset.blockId));
+  if (limit.level === 'off') return cards;
   const titles = cards.flatMap((card) => cardTitles.get(card) ?? []);
   await settle(titles, waitMs);
   const kept = cards.filter((card) => {

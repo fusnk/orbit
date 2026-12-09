@@ -90,3 +90,9 @@
 .connect-device-state.online {
   color: var(--color-text-muted);
 }
+
+/* Settings: the parts of Orbit Connect that are redrawn, around the pairing card that isn't; laid out as if they weren't wrapped. */
+.connect-top,
+.connect-lower {
+  display: contents;
+}

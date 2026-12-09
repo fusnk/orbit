@@ -12,13 +12,14 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import * as v from 'valibot';
-import { exactAirTime, loadAirTimes } from '../catalog/air-times';
-import { verdictNow } from '../catalog/parental';
+import { exactAirTime, loadAirTimes, withStreamingDays } from '../catalog/air-times';
+import { offeredNow } from '../catalog/parental';
 import { loadMeta } from '../catalog/service';
 import type { Title } from '../catalog/titles';
 import { t, tn } from '../i18n';
 import { releasedAt } from '../lib/air-date';
 import { formatClock } from '../lib/clock';
+import { cutText } from '../lib/cut-text';
 import { settings } from '../lib/ipc';
 import { settleWithin } from '../lib/timeout';
 import { profileSetting } from './profiles';
@@ -99,7 +100,7 @@ export async function setReminder(title: Pick<Title, 'id' | 'name'>, days: Remin
   if (days !== null && !saved.shows[title.id] && Object.keys(saved.shows).length >= MAX_SHOWS) return false;
   const shows = { ...saved.shows };
   if (days === null) delete shows[title.id];
-  else shows[title.id] = { days, name: title.name.slice(0, 300) };
+  else shows[title.id] = { days, name: cutText(title.name, 300) };
   saved = { ...saved, shows };
   await store();
   if (days !== null) void checkReminders().catch((err: unknown) => console.warn('Could not check episode reminders', err));
@@ -185,11 +186,13 @@ export function checkReminders(now = Date.now()): Promise<void> {
     for (const id of ids) {
       const show = saved.shows[id];
       if (!show) continue;
-      const full = await settleWithin(loadMeta('series', id), META_TIMEOUT_MS, null);
-      if (!full) continue;
-      await settleWithin(loadAirTimes(full), META_TIMEOUT_MS, false);
+      const meta = await settleWithin(loadMeta('series', id), META_TIMEOUT_MS, null);
+      if (!meta) continue;
+      await settleWithin(loadAirTimes(meta), META_TIMEOUT_MS, false);
+      // A show that streams before its TV airing is reminded of for the day it streams.
+      const full = withStreamingDays(meta);
       // A content limit asked again per show: one it doesn't allow (or can't rate right now) gets no notification.
-      if (verdictNow({ id, type: 'series' }) !== 'allowed') continue;
+      if (offeredNow({ id, type: 'series' }) !== 'allowed') continue;
       for (const due of dueReminders(full, show.days, now, sent)) {
         sent[due.videoId] = now;
         changed = true;

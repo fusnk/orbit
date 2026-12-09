@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} dari {duration}',
   'player.controls.time-toggle': 'Tampilkan sisa waktu atau waktu berjalan',
   'player.controls.episodes': 'Episode',
-  'player.controls.speed': 'Pemutaran & gambar',
-  'player.controls.speed-value': 'Pemutaran & gambar ({speed}×)',
+  'player.controls.speed': 'Kecepatan',
+  'player.controls.speed-value': 'Kecepatan ({speed}×)',
   'player.controls.switch-source': 'Ganti sumber',
-  'player.controls.source': 'Sumber:',
   'player.controls.info': 'Info stream',
 
   // Loading screen, title line
   'player.loading.episode': 'Musim {season}, Episode {episode}',
   'player.loading.from': 'Memuat dari {addon}…',
+  'player.loading.last-time': 'Sebelumnya · {episode}',
   'player.badge.live': 'Live',
   'player.badge.catch-up': 'Siaran ulang',
   'player.badge.trailer': 'Trailer',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'Sumber ini tidak dapat diputar',
   'player.error.back': 'Kembali',
   'player.error.another': 'Coba sumber lain',
+  'player.misnumbered': 'File ini berdurasi {minutes} mnt, lebih panjang dari episode ini: mungkin penomorannya berbeda.',
   'player.error.seek': 'Tidak dapat melompat',
   'player.error.skip': 'Tidak dapat melewati',
   'player.error.pause': 'Tidak dapat menjeda',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'Film',
   'player.presence.something': 'sesuatu',
   'player.presence.paused-plain': 'Dijeda',
+  'player.presence.imdb': 'Lihat di IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'Sumber tersebut tidak dapat diputar. Mencoba {addon} ({place} dari {total})…',
   'player.failover.slow': 'Sumber tersebut terlalu lama dimulai. Mencoba {addon} ({place} dari {total})…',
   'player.failover.stalled': 'Sumber tersebut berhenti memuat. Mencoba {addon} ({place} dari {total})…',
   'player.failover.placeholder': 'Sumber tersebut mengirim klip pengganti, bukan videonya. Mencoba {addon} ({place} dari {total})…',
+  'player.failover.too-long': 'File itu kira-kira sepanjang dua episode. Mencoba {addon} ({place} dari {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'Waktu subtitle {delay}',
@@ -202,6 +205,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'Tidak dapat diputar · terlalu lama dimulai',
   'player.source.failure.stalled': 'Tidak dapat diputar · berhenti memuat',
   'player.source.failure.placeholder': 'Tidak dapat diputar · klip pengganti',
+  'player.source.failure.too-long': 'Dilewati · kira-kira dua episode',
   'player.episodes.season-group': 'Musim',
   'player.episodes.specials': 'Spesial',
   'player.episodes.season': 'Musim {number}',
@@ -211,7 +215,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': 'Anda sedang menonton',
-  'player.pause.episode': 'Musim {season}, Episode {episode} · {title}',
   'player.pause.left': 'Sisa {minutes} mnt',
 
   // Resume prompt
@@ -232,6 +235,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'Berikutnya · mencari sumber…',
   'player.next-up.countdown': 'Berikutnya · {seconds} dtk',
   'player.next-up.label': 'Berikutnya',
+  'player.next-up.new-season': 'Musim {season} dimulai',
+  'player.next-up.new-season-countdown': 'Musim {season} dimulai · {seconds} dtk',
+  'player.next-up.finale-countdown': '{finale} · {seconds} dtk',
 
   // Torrents
   'player.torrent.looking': 'Mencari orang yang membagikan torrent ini…',
@@ -290,6 +296,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'frame rate dikoreksi',
   'player.sync.split': 'disesuaikan per bagian',
   'player.sync.in-sync': 'Sudah sinkron dengan video',
+  'player.sync.check.in-sync': 'Sinkron dengan video ini',
+  'player.sync.check.fits': 'Cocok untuk video ini · bergeser {delay}',
+  'player.sync.check.mismatch': 'Disesuaikan untuk versi lain',
+  'player.sync.check.switched': 'Beralih ke subtitle yang sesuai dengan video ini',
   'player.sync.auto-done': 'Disinkronkan otomatis · {result}',
   'player.sync.label': 'Tersinkron',
   'player.sync.error.no-subtitle': 'Pilih subtitle tambahan terlebih dahulu.',
@@ -352,4 +362,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': 'Batal',
   'player.copy-link.copied': 'Tautan stream disalin',
   'player.copy-link.failed': 'Tidak dapat menyalin tautan',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Peringatan konten",
+  'player.advisory.nudity': "Ketelanjangan",
+  'player.advisory.violence': "Kekerasan",
+  'player.advisory.profanity': "Kata kasar",
+  'player.advisory.alcohol': "Alkohol/Narkoba",
+  'player.advisory.frightening': "Adegan menakutkan",
+  'player.advisory.severe': "Berat",
+  'player.advisory.moderate': "Sedang",
+  'player.advisory.mild': "Ringan",
+
 };

@@ -44,14 +44,28 @@ pub trait Source {
     async fn read(&mut self, offset: u64, len: usize) -> Result<Vec<u8>, SourceError>;
 }
 
-pub struct Web(Url);
+pub struct Web {
+    url: Url,
+    /// The whole file's size, from the last part's `Content-Range` (or a whole-file reply's length).
+    total: Option<u64>,
+}
 
 impl Web {
     pub fn new(url: &str) -> Result<Self, SourceError> {
         let url = Url::parse(url).map_err(|_| SourceError::Blocked)?;
         crate::addons::net::check_origin(&url).map_err(|_| SourceError::Blocked)?;
-        Ok(Self(url))
+        Ok(Self { url, total: None })
     }
+
+    /// The file's size, once a read has told it.
+    pub fn total(&self) -> Option<u64> {
+        self.total
+    }
+}
+
+/// The total in a `Content-Range: bytes 0-99/1234` header (not `*`).
+fn range_total(value: &str) -> Option<u64> {
+    value.trim().strip_prefix("bytes ")?.split_once('/')?.1.trim().parse().ok()
 }
 
 impl Source for Web {
@@ -62,11 +76,15 @@ impl Source for Web {
         let client = CLIENT.as_ref().ok_or(SourceError::Failed)?;
         let last = offset.checked_add(len as u64 - 1).ok_or(SourceError::Failed)?;
         let range = format!("bytes={offset}-{last}");
-        let mut response = client.get(self.0.clone()).header(header::RANGE, range).timeout(TIMEOUT).send().await.map_err(|_| SourceError::Failed)?;
+        let mut response = client.get(self.url.clone()).header(header::RANGE, range).timeout(TIMEOUT).send().await.map_err(|_| SourceError::Failed)?;
         match response.status().as_u16() {
-            206 => {}
+            206 => {
+                if let Some(total) = response.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(range_total) {
+                    self.total = Some(total);
+                }
+            }
             // The whole file: fine for its start, useless (and huge) for anything else.
-            200 if offset == 0 => {}
+            200 if offset == 0 => self.total = response.content_length(),
             200 => return Err(SourceError::NoRanges),
             416 => return Ok(Vec::new()),
             _ => return Err(SourceError::Failed),

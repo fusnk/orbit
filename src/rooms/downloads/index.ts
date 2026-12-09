@@ -4,6 +4,7 @@
  * once the profile has a download, and opened at startup when Orbit starts
  * without a connection.
  */
+import { qualityLine } from './quality-line';
 import type { Room, RoomContext } from '../../app/router';
 import { icon } from '../../components/icons';
 import { errorState } from '../../components/state-message';
@@ -28,6 +29,7 @@ import {
   retryDownload,
   revealDownload,
   resumeDownload,
+  savedBytes,
   savedPoster,
   secondsLeft,
   storage,
@@ -38,6 +40,7 @@ import { shownNow } from '../../catalog/parental';
 import { openSettingsTo } from '../settings';
 import { playDownload } from './actions';
 import './downloads.css';
+import { arm, confirmed } from '../../lib/confirm-press';
 
 /** How often the space used is read again while a download makes progress. */
 const STORAGE_REFRESH_MS = 2000;
@@ -126,11 +129,15 @@ function downloadsPage(ctx: RoomContext): HTMLElement {
     return b;
   }
 
-  /** Delete takes two presses: the first arms it, leaving the button disarms it. */
-  function deleteButton(item: DownloadItem, label: string): HTMLButtonElement {
-    const remove = button(label, 'trash', `delete-${item.id}`, () => {
-      if (remove.dataset.armed) return act(() => removeDownload(item.id));
-      remove.dataset.armed = 'true';
+  /**
+   * Delete takes two presses: the first arms it, leaving the button disarms it. Cancel (a download still running)
+   * is the same action with a cross: the bin read as throwing a finished file away.
+   */
+  function deleteButton(item: DownloadItem, label: string, glyph: Parameters<typeof icon>[0] = 'trash'): HTMLButtonElement {
+    const remove = button(label, glyph, `delete-${item.id}`, () => {
+      // The second press of a double-click isn't a second look.
+      if (remove.dataset.armed) return confirmed(remove) ? act(() => removeDownload(item.id)) : undefined;
+      arm(remove);
       remove.lastChild!.textContent = t('downloads.action.confirm-delete');
     }, 'button danger');
     remove.addEventListener('blur', () => {
@@ -152,7 +159,7 @@ function downloadsPage(ctx: RoomContext): HTMLElement {
     if (item.state === 'running' || item.state === 'queued') actions.push(button(t('downloads.action.pause'), 'pause', `pause-${item.id}`, () => act(() => pauseDownload(item.id))));
     else if (item.state === 'paused') actions.push(button(t('downloads.action.resume'), 'play', `resume-${item.id}`, () => act(() => resumeDownload(item.id))));
     else actions.push(button(t('downloads.action.retry'), 'rewind', `retry-${item.id}`, () => act(() => retryDownload(item))));
-    actions.push(deleteButton(item, t('downloads.action.cancel')));
+    actions.push(deleteButton(item, t('downloads.action.cancel'), 'close'));
 
     return h(
       'div',
@@ -162,7 +169,7 @@ function downloadsPage(ctx: RoomContext): HTMLElement {
         'div',
         { class: 'download-text' },
         h('span', { class: 'download-name' }, item.title.name),
-        h('span', { class: 'download-sub' }, [episodeLine(item), item.label].filter(Boolean).join(' · ')),
+        h('span', { class: 'download-sub' }, [episodeLine(item), qualityLine(item.label, !!item.totalBytes)].filter(Boolean).join(' · ')),
         track,
         status,
       ),
@@ -170,24 +177,33 @@ function downloadsPage(ctx: RoomContext): HTMLElement {
     );
   }
 
-  function savedItem(item: DownloadItem): HTMLElement {
+  /** `alone`: a film's one row, drawn as the whole card (its name, quality and size), as a download in progress is. */
+  function savedItem(item: DownloadItem, alone = false): HTMLElement {
     const play = button(t('downloads.action.play'), 'play', `play-${item.id}`, () => void playDownload(item, ctx), 'button primary');
     const reveal = button(t('downloads.action.reveal'), 'folder', `reveal-${item.id}`, () => act(() => revealDownload(item.id)));
-    const size = item.totalBytes ? formatBytes(item.totalBytes) : '';
+    const remove = deleteButton(item, t('downloads.action.delete'));
+    // Each copy names its own size, once (the label's addon size gives way to it): a film saved twice in two
+    // qualities can't tell its copies apart by the group's total alone.
+    // (A web download that never said its size has only what came: all of it, once it's done.)
+    const bytes = savedBytes(item);
+    const size = bytes ? formatBytes(bytes) : '';
     return h(
       'div',
       { class: 'download-saved' },
-      // A film's one row sits under its own name already (the group's head): it shows just its quality and size.
-      h('div', { class: 'download-text' }, item.season === null ? '' : h('span', { class: 'download-name' }, episodeLine(item) || item.title.name), h('span', { class: 'download-sub' }, [item.label, size].filter(Boolean).join(' · '))),
-      h('div', { class: 'download-actions' }, play, reveal, deleteButton(item, t('downloads.action.delete'))),
+      // A film's copies sit under its own name already (the group's head): each shows just its quality and size.
+      h('div', { class: 'download-text' }, item.season === null && !alone ? '' : h('span', { class: 'download-name' }, episodeLine(item) || item.title.name), h('span', { class: 'download-sub' }, [qualityLine(item.label, !!bytes), size].filter(Boolean).join(' · '))),
+      // An episode's Play is last, at the row's end, beside the two that show when it's pointed at (downloads.css).
+      h('div', { class: 'download-actions' }, ...(item.season === null ? [play, reveal, remove] : [reveal, remove, play])),
     );
   }
 
   function savedGroup(items: DownloadItem[]): HTMLElement {
     const first = items[0]!;
-    const total = items.reduce((sum, i) => sum + (i.totalBytes ?? 0), 0);
+    const total = items.reduce((sum, i) => sum + savedBytes(i), 0);
     const series = first.season !== null;
-    const meta = [series ? tn('downloads.page.episodes', items.length) : '', formatBytes(total)].filter(Boolean).join(' · ');
+    // A film is one download: a big poster over a head and a single rule-topped row left most of its card empty.
+    if (!series && items.length === 1) return h('article', { class: 'download-group film' }, poster(first, 'small'), savedItem(first, true));
+    const meta = [series ? tn('downloads.page.episodes', items.length) : '', total ? formatBytes(total) : ''].filter(Boolean).join(' · ');
     return h(
       'article',
       { class: 'download-group' },
@@ -196,7 +212,7 @@ function downloadsPage(ctx: RoomContext): HTMLElement {
         'div',
         { class: 'download-group-body' },
         h('div', { class: 'download-group-head' }, h('h3', { class: 'download-group-title' }, first.title.name), h('span', { class: 'download-sub' }, meta)),
-        h('div', { class: 'download-group-items' }, ...items.map(savedItem)),
+        h('div', { class: 'download-group-items' }, ...items.map((item) => savedItem(item))),
       ),
     );
   }
@@ -213,7 +229,10 @@ function downloadsPage(ctx: RoomContext): HTMLElement {
     const done = all.filter((d) => d.state === 'done');
 
     const sections: HTMLElement[] = [];
-    if (!navigator.onLine && done.length) sections.push(h('p', { class: 'downloads-offline' }, t('downloads.page.offline')));
+    const offlineNote = !navigator.onLine && done.length > 0;
+    if (offlineNote) sections.push(h('p', { class: 'downloads-offline' }, t('downloads.page.offline')));
+    // Said on the page itself, for the app's offline banner to step aside (downloads.css, via page-state.ts).
+    page.classList.toggle('offline-note', offlineNote);
     if (active.length) {
       sections.push(h('section', { class: 'downloads-section' }, h('h2', { class: 'downloads-heading' }, t('downloads.page.active')), h('div', { class: 'download-list' }, ...active.map(activeRow))));
     }

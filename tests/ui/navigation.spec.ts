@@ -3,6 +3,7 @@
  * to what's nearest that way on screen (src/app/spatial.ts), Enter activates, Back returns.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { lookQuery } from './setups';
 
 /** Opens the fixture with `query`, motion reduced so focus moves and scrolls land at once. */
 async function openApp(page: Page, query = ''): Promise<void> {
@@ -35,19 +36,26 @@ test("a pad's moves show the focus ring after a mouse click, on the title page's
 test('Right and Left from the title bar stay in it', async ({ page }) => {
   // Thirteen page loads, each a few seconds of unbundled modules from Vite: more than the default 30s on a busy runner.
   test.slow();
-  // Glass's pill and capsule float below the bar's own strip; Aurora's pill is at the bottom.
-  for (const look of ['', 'look=glass&', 'look=aurora&']) {
+  // Glass's pill and capsule float below the bar's own strip; a pill at the bottom too.
+  for (const look of ['', 'look=glass&', `${lookQuery('bottom-pill')}&`]) {
     for (const room of ['home', 'library', 'live', 'addons']) {
       await openApp(page, `${look}room=${room}`);
-      // The last button in the bar: nothing in the bar lies further right. Down goes to the page.
-      await focusByKeys(page, '.titlebar .settings-button');
+      // The last button in the bar: nothing in the bar lies further right. Down goes to the page. Which one that is
+      // depends on the Look (Glass's liquid bar puts the avatar last), so it's found by where it sits.
+      const last = await page.evaluate(() => {
+        const tools = [...document.querySelectorAll<HTMLElement>('.titlebar :is(.titlebar-tools, .ab-actions) > button')].filter((b) => b.checkVisibility({ visibilityProperty: true }));
+        const right = tools.reduce((a, b) => (b.getBoundingClientRect().right > a.getBoundingClientRect().right ? b : a));
+        right.dataset.lastTool = '';
+        return '.titlebar [data-last-tool]';
+      });
+      await focusByKeys(page, last);
       await page.keyboard.press('ArrowRight');
-      expect(await page.evaluate(() => document.activeElement?.className), `${look}${room}`).toContain('settings-button');
+      expect(await page.evaluate((sel) => document.activeElement === document.querySelector(sel), last), `${look}${room}`).toBe(true);
     }
   }
   // Left from the pill's first page reaches the wordmark's side of the bar, not the page under it.
   await openApp(page, 'look=glass&room=home');
-  await focusByKeys(page, '.nav-item[data-room="home"]');
+  await focusByKeys(page, '.titlebar [data-room="home"]');
   await page.keyboard.press('ArrowLeft');
   expect(await page.evaluate(() => !!document.activeElement?.closest('.titlebar'))).toBe(true);
 });
@@ -56,7 +64,7 @@ test('Up from the top of a bar that floats over the page goes nowhere, not to a 
   // Afterglow's Cinematic bar floats over the page, as the TV's does; the page scrolls under it.
   await openApp(page, 'look=afterglow&room=movies');
   await page.evaluate(() => document.querySelector('.outlet')!.scrollBy({ top: 900, behavior: 'instant' }));
-  await page.locator('.titlebar .wordmark').focus();
+  await page.locator('.titlebar [data-bar="home"]').focus();
   await page.keyboard.press('ArrowUp');
   expect(await page.evaluate(() => !!document.activeElement?.closest('.titlebar'))).toBe(true);
 });
@@ -108,9 +116,9 @@ const ringCut = (page: Page) =>
   });
 
 test("a title page's cast and pictures rows leave room for the focus ring", async ({ page }) => {
-  // Couch's TV ring is the widest (6px).
-  for (const look of ['orbit', 'couch']) {
-    await openApp(page, `look=${look}&title=Blackwater County`);
+  // The largest type and posters too.
+  for (const look of ['arc', 'largest']) {
+    await openApp(page, `${lookQuery(look)}&title=Blackwater County`);
     for (const selector of ['.cast-row .cast-member', '.media-row .media-card']) {
       const first = page.locator(selector).first();
       await first.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -123,9 +131,9 @@ test("a title page's cast and pictures rows leave room for the focus ring", asyn
 });
 
 test('with the menu beside the page, Up and Down go row to row in the page, not into the menu', async ({ page }) => {
-  // Couch: a sidebar; Marquee: a rail of icons.
-  for (const look of ['couch', 'marquee']) {
-    await openApp(page, `look=${look}`);
+  // A sidebar, and a rail of icons.
+  for (const look of ['side-menu', 'rail']) {
+    await openApp(page, lookQuery(look));
     const path: string[] = [];
     for (const key of [...Array(10).fill('ArrowDown'), ...Array(4).fill('ArrowUp')]) {
       await page.keyboard.press(key);
@@ -223,7 +231,7 @@ test('Enter held on a card opens its page without pressing Play there too', asyn
   // The player's modules load on the last press, on top of the app's.
   test.slow();
   await openApp(page, 'room=movies');
-  const card = page.locator('.outlet [data-focus-id^="poster:"]').filter({ visible: true }).nth(3);
+  const card = page.locator('.outlet > .view-shown [data-focus-id^="poster:"]').filter({ visible: true }).nth(3);
   await page.keyboard.press('ArrowDown');
   await card.focus();
   // Held: the key repeats (a remote's OK held down does the same), landing on what the press opened.

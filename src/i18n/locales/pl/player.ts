@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} z {duration}',
   'player.controls.time-toggle': 'Pokaż czas pozostały lub upływający',
   'player.controls.episodes': 'Odcinki',
-  'player.controls.speed': 'Odtwarzanie i obraz',
-  'player.controls.speed-value': 'Odtwarzanie i obraz ({speed}×)',
+  'player.controls.speed': 'Prędkość',
+  'player.controls.speed-value': 'Prędkość ({speed}×)',
   'player.controls.switch-source': 'Zmień źródło',
-  'player.controls.source': 'Źródło:',
   'player.controls.info': 'Informacje o strumieniu',
 
   // Loading screen, title line
   'player.loading.episode': 'Sezon {season}, odcinek {episode}',
   'player.loading.from': 'Wczytywanie z {addon}…',
+  'player.loading.last-time': 'Ostatnio · {episode}',
   'player.badge.live': 'Na żywo',
   'player.badge.catch-up': 'Archiwum',
   'player.badge.trailer': 'Zwiastun',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'Nie udało się odtworzyć tego źródła',
   'player.error.back': 'Wstecz',
   'player.error.another': 'Spróbuj innego źródła',
+  'player.misnumbered': 'Ten plik trwa {minutes} min, dłużej niż ten odcinek: może być inaczej numerowany.',
   'player.error.seek': 'Nie udało się przewinąć',
   'player.error.skip': 'Nie udało się pominąć',
   'player.error.pause': 'Nie udało się wstrzymać',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'Film',
   'player.presence.something': 'coś',
   'player.presence.paused-plain': 'Wstrzymano',
+  'player.presence.imdb': 'Zobacz w IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'Nie udało się odtworzyć tego źródła. Próba: {addon} ({place} z {total})…',
   'player.failover.slow': 'To źródło uruchamiało się zbyt długo. Próba: {addon} ({place} z {total})…',
   'player.failover.stalled': 'To źródło przestało się wczytywać. Próba: {addon} ({place} z {total})…',
   'player.failover.placeholder': 'To źródło wysłało film zastępczy zamiast właściwego. Próba: {addon} ({place} z {total})…',
+  'player.failover.too-long': 'Ten plik trwa mniej więcej dwa odcinki. Próba {addon} ({place} z {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'Synchronizacja napisów {delay}',
@@ -205,6 +208,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'Nie udało się odtworzyć · zbyt wolny start',
   'player.source.failure.stalled': 'Nie udało się odtworzyć · przestało się ładować',
   'player.source.failure.placeholder': 'Nie udało się odtworzyć · klip zastępczy',
+  'player.source.failure.too-long': 'Pominięto · około dwóch odcinków',
   'player.episodes.season-group': 'Sezon',
   'player.episodes.specials': 'Odcinki specjalne',
   'player.episodes.season': 'Sezon {number}',
@@ -214,7 +218,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': 'Oglądasz',
-  'player.pause.episode': 'Sezon {season}, odcinek {episode} · {title}',
   'player.pause.left': 'Zostało {minutes} min',
 
   // Resume prompt
@@ -235,6 +238,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'Następny · szukanie źródła…',
   'player.next-up.countdown': 'Następny · {seconds} s',
   'player.next-up.label': 'Następny',
+  'player.next-up.new-season': 'Początek sezonu {season}',
+  'player.next-up.new-season-countdown': 'Początek sezonu {season} · {seconds} s',
+  'player.next-up.finale-countdown': '{finale} · {seconds} s',
 
   // Torrents
   'player.torrent.looking': 'Szukanie osób udostępniających ten torrent…',
@@ -299,6 +305,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'poprawiono liczbę klatek',
   'player.sync.split': 'dopasowano fragmentami',
   'player.sync.in-sync': 'Już zsynchronizowane z wideo',
+  'player.sync.check.in-sync': 'Zsynchronizowane z tym wideo',
+  'player.sync.check.fits': 'Pasują do tego wideo · przesunięte o {delay}',
+  'player.sync.check.mismatch': 'Dopasowane do innej wersji',
+  'player.sync.check.switched': 'Przełączono na napisy dopasowane do tego wideo',
   'player.sync.auto-done': 'Zsynchronizowano automatycznie · {result}',
   'player.sync.label': 'Zsynchronizowane',
   'player.sync.error.no-subtitle': 'Najpierw wybierz dodane napisy.',
@@ -363,5 +373,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': "Anuluj",
   'player.copy-link.copied': "Skopiowano link do strumienia",
   'player.copy-link.failed': "Nie udało się skopiować linku",
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Ostrzeżenie o treści",
+  'player.advisory.nudity': "Nagość",
+  'player.advisory.violence': "Przemoc",
+  'player.advisory.profanity': "Wulgaryzmy",
+  'player.advisory.alcohol': "Alkohol/Narkotyki",
+  'player.advisory.frightening': "Przerażające sceny",
+  'player.advisory.severe': "Silne",
+  'player.advisory.moderate': "Umiarkowane",
+  'player.advisory.mild': "Łagodne",
 
 };

@@ -47,7 +47,7 @@ function setup() {
   const api = createPlayerTooltips(root as unknown as HTMLElement);
   const tip = root.children[1]!;
   const emit = (name: string) => { const event = new Event(name); Object.defineProperty(event, 'target', { value: button }); root.dispatchEvent(event); };
-  return { api, tip, emit };
+  return { api, tip, emit, button };
 }
 it('delays hover, reads the current binding, and cancels pending work on dispose', () => {
   vi.useFakeTimers();
@@ -88,3 +88,11 @@ it('keeps tooltip coordinates inside the viewport and omits unassigned shortcuts
   vi.stubGlobal('window', { innerWidth: 800, innerHeight: 600 });
 });
 
+it('shows below a button at the top edge rather than over it', () => {
+  const { api, tip, emit, button } = setup();
+  button.getBoundingClientRect = () => ({ left: 10, top: 4, width: 40, height: 20 });
+  emit('focusin');
+  // 4 + 20 + 8: under the button, not clamped to 8px where it would cover it.
+  expect(tip.style.top).toBe('32px');
+  api.dispose();
+});

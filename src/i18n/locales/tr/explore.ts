@@ -148,6 +148,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': "Çıkış",
   'explore.filters.any-time': "Her zaman",
   'explore.filters.decade': "{decade}’ler",
+  'explore.filters.years-range': "{from}–{to}",
+  'explore.filters.years-since': "{year} ve sonrası",
+  'explore.filters.years-until': "{year} yılına kadar",
   'explore.filters.year': "Yıl",
   'explore.filters.any-year': "Her yıl",
   'explore.filters.certification': "Yaş sınırı",
@@ -163,4 +166,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': "Filtreleri temizle",
   'explore.filters.empty': "Bu filtrelere uyan bir şey yok",
   'explore.filters.empty-detail': "Bazılarını gevşetmeyi veya temizlemeyi dene.",
+  'explore.for-you.title': 'Bunu seveceğini düşünüyoruz',
+  'explore.platforms.title': 'Platforma göre gözat',
+  'explore.themes.label': 'Temalı satırlar, bölüm {n}',
+  'explore.talked-about.title': 'Herkes bunu konuşuyor',
 };

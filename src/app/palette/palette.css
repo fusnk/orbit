@@ -17,6 +17,7 @@
 }
 
 .palette {
+  --palette-key-ink: color-mix(in srgb, var(--color-text) 45%, var(--color-text-muted));
   position: relative;
   z-index: 1;
   display: flex;
@@ -32,20 +33,32 @@
   backdrop-filter: blur(28px);
 }
 
+/* The field sits in a box of its own, with the key that opens the palette at its end
+   (as on the keyboard), so it reads as the place to type before anything is typed. */
 .palette-field {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-2);
-  padding-inline: var(--space-4);
-  border-block-end: 1px solid var(--color-border);
+  gap: var(--space-3);
+  height: var(--space-12);
+  margin: var(--space-3) var(--space-3) 0;
+  padding-inline: var(--space-4) var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
   color: var(--color-text-muted);
+}
+
+.palette-field > svg {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
 }
 
 /* "Settings": the palette was opened to search Settings only. */
 .palette-scope {
   flex: none;
-  padding: 3px 8px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--color-surface-raised);
   color: var(--color-text-muted);
@@ -56,7 +69,7 @@
 .palette-input {
   flex: 1;
   min-width: 0;
-  height: 56px;
+  height: 100%;
   border: 0;
   outline: none;
   background: transparent;
@@ -74,20 +87,96 @@
   color: var(--color-text-faint);
 }
 
+/* Keycaps: the field's own key, a row's shortcut, and Enter on the highlighted row. */
+:is(.palette-field-keys, .palette-item-keys, .palette-item-enter) {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+:is(.palette-field-keys, .palette-item-keys, .palette-item-enter) kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--space-6);
+  height: var(--space-6);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 -1px 0 var(--color-border-strong);
+  /* Between muted and full text: muted alone measured 3.5-4.3:1 at 12px on the raised cap (light themes,
+     the tinted active row, Premiere's blue). */
+  color: var(--palette-key-ink);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* The chips: All, Titles, Settings, Actions (Tab moves between them). Spread across the width, as one control. */
+.palette-filters {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+}
+
+.palette-filter {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--control-chip);
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.palette-filter svg {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.palette-filter:hover {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.palette-filter[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 70%, transparent);
+  color: var(--color-text);
+}
+
 .palette-results {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px;
+  padding: var(--space-2);
 }
 
 .palette-group + .palette-group {
-  margin-block-start: 6px;
+  margin-block-start: var(--space-2);
 }
 
 .palette-group-label {
-  padding: 8px var(--space-3) 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: var(--space-2) var(--space-3) var(--space-1);
   color: var(--color-text-faint);
   font-size: var(--font-size-xs);
   font-weight: 600;
@@ -95,57 +184,79 @@
   text-transform: uppercase;
 }
 
+/* Two lines, as a command reads: what it does, then where it's from. */
 .palette-item {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: 40px;
-  padding: 6px var(--space-3);
+  /* Two lines' height whether or not it has the second, so rows never jump as results change. */
+  min-height: calc(var(--space-12) + var(--space-2));
+  padding: var(--space-2) var(--space-3);
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-ui);
   text-align: start;
 }
 
-.palette-item svg {
+.palette-item > svg {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: var(--space-5);
+  height: var(--space-5);
   color: var(--color-text-muted);
 }
 
+/* The highlighted row: the accent's own tint and edge, the Look's colour, at once (no fade: it follows the keys). */
 .palette-item.active {
-  background: var(--color-surface-overlay);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
 
-.palette-item.active svg {
-  color: var(--color-accent);
+.palette-item.active > svg {
+  color: var(--color-text);
+}
+
+.palette-item-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.palette-item-label,
+.palette-item-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .palette-item-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .palette-item-detail {
-  flex: none;
-  max-width: 45%;
-  overflow: hidden;
   color: var(--color-text-faint);
   font-size: var(--font-size-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.palette-item.active .palette-item-detail {
+  color: var(--color-text-muted);
+}
+
+/* Enter on the highlighted row, in place of its shortcut. */
+.palette-item-enter,
+.palette-item.active .palette-item-keys {
+  display: none;
+}
+
+.palette-item.active .palette-item-enter {
+  display: flex;
 }
 
 .palette-note {
-  padding: 8px var(--space-3);
+  padding: var(--space-2) var(--space-3);
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
@@ -155,16 +266,69 @@
   flex: none;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
-  padding: 10px var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border-block-start: 1px solid var(--color-border);
+  line-height: var(--space-5);
   color: var(--color-text-faint);
   font-size: var(--font-size-xs);
 }
 
+.palette-footer > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The same keycaps as the rows', smaller. */
 .palette-footer kbd {
-  margin-inline-end: 6px;
-  padding: 2px 6px;
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--space-5);
+  height: var(--space-5);
+  padding-inline: var(--space-1);
   border-radius: var(--radius-sm);
   background: var(--color-surface-raised);
-  font-family: var(--font-mono);
+  box-shadow: inset 0 -1px 0 var(--color-border-strong);
+  color: var(--palette-key-ink);
+  font-family: var(--font-ui);
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* On a 1440p screen and up, a 640px box of 13px rows sat small in the middle of the window: one step up
+   (width, field, rows), as the pages behind it grew. */
+@media (min-width: 2000px) {
+  .palette {
+    width: min(800px, 100%);
+    max-height: min(720px, 76vh);
+  }
+
+  .palette-field {
+    height: var(--space-14);
+  }
+
+  .palette-input {
+    font-size: var(--font-size-lg);
+  }
+
+  .palette-filter {
+    height: var(--control-compact);
+    font-size: var(--font-size-ui);
+  }
+
+  .palette-item {
+    min-height: calc(var(--space-14) + var(--space-2));
+    font-size: var(--font-size-md);
+  }
+
+  .palette-item > svg {
+    width: var(--space-6);
+    height: var(--space-6);
+  }
+
+  .palette-item-detail,
+  .palette-group-label,
+  .palette-footer {
+    font-size: var(--font-size-sm);
+  }
 }

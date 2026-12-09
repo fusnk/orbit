@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Controle pelo celular',
   'remote.settings.enabled': 'Controle pelo celular',
-  'remote.settings.enabled-hint': 'Controle o Orbit pelo navegador do celular na mesma rede Wi-Fi: reproduzir, pausar, avançar, volume, legendas, busca e setas para navegar. Fica ligado até você desligar ou fechar o Orbit.',
+  'remote.settings.enabled-hint': 'Controle o Orbit pelo navegador do celular na mesma Wi-Fi, ou assista no próprio celular: reproduzir, pausar, avançar, volume, legendas, busca e setas para navegar. Fica ligado, mesmo quando o Orbit reinicia, até você desligar.',
   'remote.settings.scan': 'Escaneie com a câmera do celular para parear.',
   'remote.settings.or-type': 'Ou abra {address} no celular e digite este código:',
   'remote.settings.code': 'Código de pareamento',

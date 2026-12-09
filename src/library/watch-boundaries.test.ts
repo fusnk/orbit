@@ -71,6 +71,13 @@ describe('handing off to the next episode', () => {
     expect(resumePosition(show, ep(1))).toBe(0);
   });
 
+  it('shows an episode played before its listed air date as watched, not as still to come', async () => {
+    await setWatchPrefs({ watchedAt: 0.9 });
+    const early: Episode = { ...ep(2), airs: 'Airs Sun, Nov 1' };
+    recordProgress(show, { season: 1, episode: early }, leftAt(1300, 1320, false), 1320);
+    expect(episodeState(show, 1, early).kind).toBe('watched');
+  });
+
   it('keeps an episode in progress when Next is pressed part-way', async () => {
     await setWatchPrefs({ watchedAt: 0.9 });
     recordProgress(show, first, leftAt(400, 1320, false), 1320);

@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': 'Prázdné pole hledání střídá ukázková hledání.',
   'fun.settings.seasonal': 'Sezónní detaily',
   'fun.settings.seasonal-hint': "Kolem Halloweenu, Díkůvzdání a Vánoc: malý symbol u loga, teplejší záře na Domů a stránkách titulů, sváteční filmy na Domů a pár svátečních hlášek při načítání. Symbol a záře se skryjí se zapnutým Omezit vizuální efekty.",
+  'fun.settings.snow': "Vánoční sníh",
+  'fun.settings.snow-hint': "O Vánocích padá přes stránky pomalý sníh a na plakátech leží trocha sněhu. Nikdy v přehrávači. Vyžaduje zapnuté Sezónní detaily. Padající sníh se zastaví se zapnutým Omezením pohybu; obojí zmizí s Omezit vizuální efekty.",
   'fun.seasonal.halloween': 'Veselý Halloween',
   'fun.seasonal.winter': 'Krásné svátky',
   'fun.seasonal.thanksgiving': "Šťastné Díkůvzdání",

@@ -2,6 +2,57 @@
 
 All notable changes to Orbit are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Orbit uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.2.0] - 2026-12-09
+
+### Added
+
+- **Player:** Stage, the new default player, plus Bar, Pills and Reel styles in Settings → Player. About this title over the video (A): plot, cast with photos and More like this. A content advisory as a title starts, a pause screen with a title card, the title's logo in the controls, and Skip intro, recap and credits with an ✕ to let a segment play on.
+- **Moments:** save a scene with B, see it on the seek bar and the title page, and find every saved moment under My Library → Moments.
+- **Phone remote:** watch on the phone itself (torrents included), with subtitle and audio picks, Continue Watching and resume; also reachable over Tailscale.
+- **Simkl** sign-in and history sync. **Letterboxd** export of watched films and ratings.
+- **Continue Watching:** Hide for now. **Block** a movie or show on a profile.
+- **Discover:** themed rows with spotlights, genre rows and browse by platform. **Home:** Picks rows, Build your own rows, Mix up my Home and Because you watched rows.
+- **Title pages:** taglines, title logos, an episode ratings strip, season and midseason finale tags, time left for a season or show, per-season watched progress, and a full-window artwork view (⤢).
+- **Subtitles:** a preferred subtitle addon. Language flags in the player and Settings.
+- **Command palette:** filter chips, keycaps and the current title's actions first; Start on a controller opens it.
+- Drag-to-scroll rows, Ember and Marquee top bars for Afterglow and Premiere, a badge pack, Glass tint sliders, a redesigned Stats page, seasonal touches, a launch ident, and the episode score and an IMDb button in Discord.
+- **Christmas:** snow falling over the page in December, with snow caps on cards, and a Holiday effects switch in Quick settings to turn the season's touches off.
+- **macOS:** every release now comes with a universal `.dmg` for Apple silicon and Intel Macs (macOS 11 or later). It isn't notarized yet, and Mac updates are downloaded by hand for now.
+
+### Changed
+
+- **Looks:** Orbit Arc is the default for a new install, with a floating bar and inset banner. Glass was rebuilt as clear glass on the Arc bar.
+- **Player:** updating moves every player to Stage, keeping the switches changed by hand.
+- **Playback:** sources from another show, double-episode files, undecodable files and uncached debrid sources are ranked last; automatic picks wait for the preferred quality; a stuttering source hands over to the next one.
+- **Subtitles:** addons get the file's OpenSubtitles hash, and the best matches are listed first.
+- **Speed:** smoother scrolling on Discover and endless grids, title pages readied on hover, kept TMDB answers, a faster launch, and lighter Glass and Crimson.
+- **Episode dates** follow the streaming release day in the local time zone. Search ranks the titles being watched first.
+- **Backups** carry a checksum, work across versions, and a safety copy is made before migrations and restores.
+- Menus with icons and sections, Quick settings as tiles, Downloads as a shelf, Live TV as one list, and larger layouts from 2000px.
+
+### Removed
+
+- **Looks:** Orbit, Marquee, Aurora and Couch. Five Looks remain: Orbit Arc, Crimson, Premiere, Glass and Afterglow. Their menus, banners, players, themes, fonts and the 150% scale stay in Settings to pick by hand. Couch's TV mode went with it. Someone on a cut Look moves to Orbit Arc once, keeping anything changed by hand.
+
+### Fixed
+
+- Streams that stop near the end no longer count as finished; a late Stremio push no longer rolls back progress from another device.
+- A debrid "Not ready yet" clip never plays as the episode; season packs play the right episode.
+- Continue Watching keeps a rewatch stopped part way; a caught-up show opens the coming season.
+- Picture in picture, muted volume, Esc, and settings changed just before quitting.
+- Offline Simkl, AniList and Stremio changes are sent once back online; stalled torrent downloads let go of their slot.
+- A crashed page reloads instead of freezing the window; a failed start says why; a malformed Stremio date can't crash sync.
+- An IMDb link to a title without a TMDB match no longer opens a different film.
+- Many layout, focus, contrast and translation fixes across every Look, window size and scale.
+
+### Security
+
+- Logs redact header-style secrets and quoted tokens, and ffmpeg errors go through the redacting log.
+- A local address allowed for one service no longer opens every port on that machine to addons.
+- Phone streaming's ffmpeg opens network protocols only.
+
 ## [0.1.0] - 2026-10-22
 
 Orbit's first public release, for Windows 10 and 11 (64-bit). Orbit bundles no content and no content addons: it ships with Cinemeta for catalogs and metadata and OpenSubtitles for subtitles, and plays what your own addons, services, media servers and files provide.
@@ -37,4 +88,5 @@ Orbit's first public release, for Windows 10 and 11 (64-bit). Orbit bundles no c
 - The installer isn't code-signed yet, so Windows SmartScreen shows a warning on first install. See [docs/INSTALL.md](docs/INSTALL.md).
 - Whether a title plays, downloads or has subtitles depends on the addons and services you add. Orbit itself provides none.
 
+[0.2.0]: https://github.com/fusnk/orbit/releases/tag/v0.2.0
 [0.1.0]: https://github.com/fusnk/orbit/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { merge, normalize, type LooseSegment } from './skip';
-import { aniSkipFits, aniSkipSegments, buttonDue, landing, parseAniSkip, parseSegmentColors, parseSkipButtonDelay, parseSkipLanding, parseSmoothSkip } from './skip-tuning';
+import { aniSkipFits, aniSkipSegments, introDbSegments, MIN_CONFIDENCE, buttonDue, landing, parseAniSkip, parseSegmentColors, parseSkipButtonDelay, parseSkipLanding, parseSmoothSkip } from './skip-tuning';
 
 describe('skip settings', () => {
   it('keeps AniSkip off and the smooth skip on unless chosen otherwise', () => {
@@ -66,5 +66,24 @@ describe('AniSkip times', () => {
       { kind: 'intro', start: 85, end: 175 },
       { kind: 'credits', start: 1300, end: 1390 },
     ]);
+  });
+});
+
+describe('TheIntroDB times', () => {
+  const intro = { kind: 'intro' as const, start: 111.321, end: 131.982 };
+  it('are used when at least half the submissions agree, from a cut of about this length', () => {
+    expect(introDbSegments([{ ...intro, length: 1308, confidence: 0.82, submissions: 13 }], 1297)).toEqual([intro]);
+    expect(introDbSegments([{ ...intro, length: 1308, confidence: MIN_CONFIDENCE }], 1297)).toEqual([intro]);
+  });
+  it('are left out when fewer agree, or one person sent them', () => {
+    // The Office S5E4 (2026-11-14), off by about 50 s on the file.
+    expect(introDbSegments([{ ...intro, length: 1308, confidence: 0.4464298752796511, submissions: 5 }], 1296.98)).toEqual([]);
+    expect(introDbSegments([{ ...intro, confidence: 0.1, submissions: 1 }], 1297)).toEqual([]);
+  });
+  it('are left out when taken from a cut of another length', () => {
+    expect(introDbSegments([{ ...intro, length: 1337, confidence: 0.9 }], 1297)).toEqual([]);
+  });
+  it('are kept without a score or a length (an older answer)', () => {
+    expect(introDbSegments([intro], 1297)).toEqual([intro]);
   });
 });

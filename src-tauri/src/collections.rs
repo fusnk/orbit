@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
-use crate::backup::chrono_date;
 use crate::db::Db;
 use crate::library::{MAX_SNAPSHOT_BYTES, check_id, now_ms};
 use crate::profiles::ActiveProfile;
@@ -260,7 +259,7 @@ fn move_to(conn: &mut Connection, profile: &str, id: &str, to: usize) -> Result<
 #[tauri::command]
 pub async fn collection_all(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> Result<Vec<Collection>, String> {
     let profile = active.id()?;
-    all(&*db.lock()?, &profile).map_err(sql)
+    all(&*db.read()?, &profile).map_err(sql)
 }
 
 #[tauri::command]
@@ -313,14 +312,22 @@ pub async fn collection_add(db: State<'_, Db>, active: State<'_, ActiveProfile>,
     let profile = active.id()?;
     let conn = db.lock()?;
     owned(&conn, &profile, &collection_id)?;
-    if count(&conn, "SELECT COUNT(*) FROM collection_items WHERE collection_id = ?1", &collection_id)? >= MAX_ITEMS {
+    add(&conn, &collection_id, &item.title_id, &json)
+}
+
+/// Adds a title at the end, or refreshes its snapshot if the collection has it already (even a full one).
+fn add(conn: &Connection, collection_id: &str, title_id: &str, json: &str) -> Result<(), String> {
+    let others: i64 = conn
+        .query_row("SELECT COUNT(*) FROM collection_items WHERE collection_id = ?1 AND title_id <> ?2", params![collection_id, title_id], |row| row.get(0))
+        .map_err(sql)?;
+    if others >= MAX_ITEMS {
         return Err(crate::user_error::coded("collections.item-limit", &[("max", &MAX_ITEMS.to_string())]));
     }
     conn.execute(
         "INSERT INTO collection_items (collection_id, title_id, position, title)
          VALUES (?1, ?2, (SELECT COALESCE(MAX(position) + 1, 0) FROM collection_items WHERE collection_id = ?1), ?3)
          ON CONFLICT(collection_id, title_id) DO UPDATE SET title = excluded.title",
-        params![collection_id, item.title_id, json],
+        params![collection_id, title_id, json],
     )
     .map_err(sql)?;
     Ok(())
@@ -345,9 +352,10 @@ pub async fn collection_import(db: State<'_, Db>, active: State<'_, ActiveProfil
 /// Asks where to save an export (built by the page; Downloads suggested),
 /// writes it there and returns the path, or `None` if the person cancelled.
 #[tauri::command]
-pub async fn collection_export_save(app: AppHandle, text: String) -> Result<Option<String>, String> {
+/// `utc_offset`: the page's `getTimezoneOffset()`, so the file is named after the person's day.
+pub async fn collection_export_save(app: AppHandle, text: String, utc_offset: Option<i64>) -> Result<Option<String>, String> {
     check_export(&text)?;
-    let Some(path) = crate::dialog::save_json(&app, &format!("orbit-collections-{}", chrono_date(now_ms()))).await else { return Ok(None) };
+    let Some(path) = crate::dialog::save_json(&app, &crate::backup::dated_name("orbit-collections", now_ms(), utc_offset)).await else { return Ok(None) };
     std::fs::write(&path, text).map_err(|_| "err.file.save")?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
@@ -380,6 +388,18 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::migrate(&mut conn).unwrap();
         conn
+    }
+
+    #[test]
+    fn a_full_collection_still_refreshes_a_title_it_has() {
+        let conn = db();
+        let fixed = check(&input("Everything", json!([]))).unwrap();
+        let items: Vec<(String, String)> = (0..MAX_ITEMS).map(|i| (format!("tt{i}"), r#"{"name":"Old"}"#.to_string())).collect();
+        let id = insert(&conn, "main", &fixed, &items, 1).unwrap();
+        add(&conn, &id, "tt7", r#"{"name":"New"}"#).unwrap();
+        let name: String = conn.query_row("SELECT json_extract(title, '$.name') FROM collection_items WHERE title_id = 'tt7'", [], |row| row.get(0)).unwrap();
+        assert_eq!(name, "New");
+        assert!(add(&conn, &id, "tt999999", r#"{"name":"One more"}"#).is_err());
     }
 
     #[test]

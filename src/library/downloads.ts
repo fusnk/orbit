@@ -94,7 +94,11 @@ export const downloadsLoadError = (): unknown => loadError;
 export async function loadDownloads(): Promise<void> {
   if (!listening) {
     listening = true;
-    await listen<unknown>('downloads://event', (event) => onEvent(event.payload));
+    // Not subscribed after all: the next load tries again, rather than no live progress for the rest of the run.
+    await listen<unknown>('downloads://event', (event) => onEvent(event.payload)).catch((err: unknown) => {
+      listening = false;
+      throw err;
+    });
     // Once per run, in the app (tests have no page): Settings → Downloads' limits reach Rust.
     if (typeof document !== 'undefined') {
       void applyDownloadSchedule().catch((err: unknown) => console.warn('Could not apply the download schedule', err));
@@ -225,14 +229,19 @@ export const blockReason = (block: 'live' | 'playlist'): string => t(block === '
  * The best source to download from a ranked list: the first that can be
  * downloaded and isn't above `cap`. Sources of unknown quality are allowed.
  */
-export function pickForDownload<T extends { stream: { url: string }; traits: { resolution?: Resolution | undefined } }>(ranked: readonly T[], cap: MaxQuality, titleType: string): T | undefined {
+export function pickForDownload<T extends { stream: { url: string }; traits: { resolution?: Resolution | undefined; uncached?: boolean | undefined } }>(ranked: readonly T[], cap: MaxQuality, titleType: string): T | undefined {
   return downloadCandidates(ranked, cap, titleType)[0];
 }
 
-/** Every source that can be downloaded within `cap`, best first (the next ones are tried if the first turns out to be junk). */
-export function downloadCandidates<T extends { stream: { url: string }; traits: { resolution?: Resolution | undefined } }>(ranked: readonly T[], cap: MaxQuality, titleType: string): T[] {
+/**
+ * Every source that can be downloaded within `cap`, best first (the next ones are tried if the first turns out to be junk).
+ * A debrid source not cached yet ("[RD download]", ⏳) goes after the rest, as for "Download best" and Play
+ * (`firstStartable`): first, it fetched the service's "downloading" clip, failed as junk and moved on.
+ */
+export function downloadCandidates<T extends { stream: { url: string }; traits: { resolution?: Resolution | undefined; uncached?: boolean | undefined } }>(ranked: readonly T[], cap: MaxQuality, titleType: string): T[] {
   const limit = cap === 'original' ? Infinity : HEIGHT[cap];
-  return ranked.filter((s) => !downloadBlock(s.stream, titleType) && (!s.traits.resolution || HEIGHT[s.traits.resolution] <= limit));
+  const fit = ranked.filter((s) => !downloadBlock(s.stream, titleType) && (!s.traits.resolution || HEIGHT[s.traits.resolution] <= limit));
+  return [...fit.filter((s) => !s.traits.uncached), ...fit.filter((s) => s.traits.uncached)];
 }
 
 /**
@@ -321,6 +330,9 @@ export async function downloadNow(id: string): Promise<void> {
   changed();
 }
 
+/** A torrent offline never reaches a peer: it fails as not finding its files in time, not as a network error. */
+const CONNECTION_FAILURES = new Set(['network', 'torrent-timeout']);
+
 /**
  * Downloads that stopped because the connection dropped (Wi-Fi gone, the
  * computer asleep) go on from where they were once it's back, rather than
@@ -331,7 +343,7 @@ export async function downloadNow(id: string): Promise<void> {
  */
 export function resumeAfterReconnect(): void {
   for (const item of items.values()) {
-    if (item.state === 'failed' && item.error?.kind === 'network') void resumeDownload(item.id).catch(() => undefined);
+    if (item.state === 'failed' && CONNECTION_FAILURES.has(item.error?.kind ?? '')) void resumeDownload(item.id).catch(() => undefined);
   }
 }
 
@@ -354,10 +366,14 @@ const posters = new Map<string, Promise<string | null>>();
 export function savedPoster(id: string): Promise<string | null> {
   let poster = posters.get(id);
   if (!poster) {
-    poster = invoke<ArrayBuffer>('download_art', { id })
+    const asked = invoke<ArrayBuffer>('download_art', { id })
       .then((bytes) => (bytes.byteLength ? URL.createObjectURL(new Blob([bytes])) : null))
       .catch(() => null);
-    posters.set(id, poster);
+    poster = asked;
+    posters.set(id, asked);
+    // None yet while it's still downloading (its poster is fetched as it starts): asked again next time. Once
+    // it's done, none is final (one saved before posters were kept), so a redraw doesn't ask every time.
+    void asked.then((url) => url === null && items.get(id)?.state !== 'done' && posters.get(id) === asked && posters.delete(id));
   }
   return poster;
 }
@@ -406,6 +422,10 @@ const ERRORS: Record<string, MessageKey> = {
   'not-found': 'downloads.error.not-found',
   missing: 'downloads.error.missing',
   invalid: 'downloads.error.invalid',
+  // A cloud (debrid) file whose link couldn't be made: gone from the account, a key no longer accepted, or slow down.
+  'cloud-gone': 'downloads.error.cloud-gone',
+  'cloud-signed-out': 'states.auth.debrid',
+  'cloud-busy': 'states.cause.busy',
 };
 
 /** A failure from Rust (a rejected command or a stopped download) in words. */
@@ -417,7 +437,7 @@ export function failureText(error: unknown): string {
   return key ? t(key) : t('downloads.error.unknown');
 }
 
-/** "1.4 GB", "820 MB" in the interface's language. */
+/** "1.4 GB", "820 MB", "0 bytes" in the interface's language. */
 export function formatBytes(bytes: number): string {
   const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;
   let value = Math.max(0, bytes);
@@ -426,7 +446,8 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit++;
   }
-  return new Intl.NumberFormat(locale(), { style: 'unit', unit: units[unit], unitDisplay: 'short', maximumFractionDigits: value < 10 && unit > 1 ? 1 : 0 }).format(value);
+  // Bytes in full: the short form has no plural in English ("0 byte used").
+  return new Intl.NumberFormat(locale(), { style: 'unit', unit: units[unit], unitDisplay: unit ? 'short' : 'long', maximumFractionDigits: value < 10 && unit > 1 ? 1 : 0 }).format(value);
 }
 
 /** "5.2 MB/s". */
@@ -434,6 +455,9 @@ export function formatSpeed(bytesPerSecond: number): string {
   const mb = Math.max(0, bytesPerSecond) / (1024 * 1024);
   return new Intl.NumberFormat(locale(), { style: 'unit', unit: 'megabyte-per-second', unitDisplay: 'short', maximumFractionDigits: mb < 10 ? 1 : 0 }).format(mb);
 }
+
+/** A finished download's size: as the source said it, or (one that never said, or said 0) what came. */
+export const savedBytes = (item: Pick<DownloadItem, 'doneBytes' | 'totalBytes'>): number => item.totalBytes || item.doneBytes;
 
 /** Seconds until done at the current speed, or null when it can't be told. */
 export function secondsLeft(item: Pick<DownloadItem, 'doneBytes' | 'totalBytes' | 'speed'>): number | null {

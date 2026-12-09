@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { statusLines, type Connections } from './status-lines';
+
+vi.mock('../../lib/ipc', () => ({ settings: { get: vi.fn(), set: vi.fn() } }));
 
 const now = Date.UTC(2026, 9, 4, 12, 0, 0);
 const none: Connections = { stremio: { signedIn: null, lastSync: null }, jellyfin: null, plex: null, cloud: [], letterboxd: null };
@@ -28,6 +30,22 @@ describe('statusLines', () => {
 
   it('names the connected debrid accounts on one line', () => {
     expect(statusLines({ ...none, cloud: [{ name: 'Real-Debrid' }, { name: 'TorBox' }], letterboxd }, now, 'en-US')).toEqual(['My cloud · Real-Debrid, TorBox', 'Letterboxd · Sam']);
+  });
+
+  // A hard-coded ", " put a Latin comma between the names in Arabic, and in Japanese where "、" is written.
+  it('lists the debrid accounts as the language writes a list', { timeout: 60_000 }, async () => {
+    const { setLanguage } = await import('../../i18n');
+    const cloud = [{ name: 'Real-Debrid' }, { name: 'TorBox' }];
+    try {
+      await setLanguage('ar').catch(() => {});
+      const [arabic] = statusLines({ ...none, cloud }, now, 'ar');
+      expect(arabic).not.toContain(', ');
+      expect(arabic).toContain('\u2068Real-Debrid\u2069');
+      await setLanguage('ja').catch(() => {});
+      expect(statusLines({ ...none, cloud }, now, 'ja')[0]).toContain('Real-Debrid、TorBox');
+    } finally {
+      await setLanguage('en').catch(() => {});
+    }
   });
 
   it('falls back to the Letterboxd username without a display name', () => {

@@ -81,6 +81,6 @@ export const avatars = {
   'profile.stats.watchlist': 'Watchlist',
   'profile.stats.watching': 'Watching',
   'profile.stats.completed': 'Completed',
-  'profile.stats.hours': 'Hours watched',
+  'profile.stats.hours': 'Hours',
   'profile.stats.open-named': 'Open {tab} in My Library',
 };

@@ -13,6 +13,7 @@ import { connectTmdbButton, errorState, stateMessage } from '../../components/st
 import { t, tn } from '../../i18n';
 import { h } from '../../lib/dom';
 import { isWatched } from '../../library/watch';
+import { reducedMotion } from '../../theme/appearance';
 import { titleHandlers } from '../detail/open';
 import { titleCard } from '../title-card';
 import { playInOrder, queueInOrder } from './parts';
@@ -28,12 +29,22 @@ function actions(franchise: Franchise, ctx: RoomContext, withOpen: boolean): HTM
   return h('div', { class: 'hero-actions' }, play, queue, open);
 }
 
-/** A film's card, with its watched mark, and "This one" on the title being looked at. */
+/**
+ * A film's card, with its watched mark, and "This one" on the title being looked at. That one goes back up to its
+ * page's top (its focus to the page's main control) rather than opening the same page again on top of it, which
+ * looked like nothing happened and took two Backs to leave.
+ */
 function partCard(title: Title, current: string | undefined, ctx: RoomContext): HTMLElement {
   const { openDetail, withMenu } = titleHandlers(ctx);
   const here = title.id === current;
-  return titleCard(title, () => openDetail(title), { watched: isWatched(title), ...(here ? { badge: t('collections.franchise.this-one') } : {}) }, (card) => {
+  let self: HTMLElement | null = null;
+  const backUp = () => {
+    self?.closest('.outlet')?.scrollTo({ top: 0, behavior: reducedMotion() ? 'instant' : 'smooth' });
+    self?.closest('.outlet > *')?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+  };
+  return titleCard(title, here ? backUp : () => openDetail(title), { watched: isWatched(title), ...(here ? { badge: t('collections.franchise.this-one') } : {}) }, (card) => {
     if (here) {
+      self = card;
       card.classList.add('franchise-current');
       card.setAttribute('aria-current', 'true');
     }

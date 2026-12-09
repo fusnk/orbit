@@ -13,6 +13,12 @@ export const livetv: Catalog<typeof source> = {
   'livetv.surf.until': '{time}まで',
   'livetv.surf.next': '次',
   'livetv.surf.no-guide': 'このチャンネルの番組表はありません',
+  'livetv.recover.tuning': 'チャンネルに接続中…',
+  'livetv.recover.reconnecting': '再接続中…',
+  'livetv.recover.again-in': '{seconds} 秒後に再試行',
+  'livetv.recover.feed': '別の配信を試しています：{name}',
+  'livetv.recover.failed-title': '{name} を受信できません',
+  'livetv.recover.failed-body': 'Orbit が約 1 分間試しました。プロバイダーに問題があるか、チャンネルが放送していない可能性があります。',
   // The channel list beside the player
   'livetv.channels.title': 'チャンネル',
   'livetv.channels.button': 'チャンネル',

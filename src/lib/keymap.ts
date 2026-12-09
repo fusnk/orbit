@@ -11,6 +11,10 @@
  * such as "?" already says whether Shift was held (and which keys need it
  * depends on the keyboard layout).
  *
+ * On a Mac, Cmd plays Ctrl's part: Cmd+K is the combo "Ctrl+K" (and the
+ * Control key is "Meta"), so the defaults, the keys kept for text fields and
+ * saved shortcuts mean what a Mac user expects; labels say ⌘K.
+ *
  * Some keys never move (see `isReserved`): arrow keys, Enter, Space and Tab
  * move focus and activate things outside the player, and Escape/Backspace
  * are Back everywhere. Media keys stay with their meaning.
@@ -18,6 +22,7 @@
 import * as v from 'valibot';
 import { t, type MessageKey } from '../i18n';
 import { settings } from './ipc';
+import { isMac } from './platform';
 
 export type Scope = 'app' | 'player';
 
@@ -52,6 +57,8 @@ export const ACTIONS = {
   'player.pip': { scope: 'player', keys: ['I'] },
   'player.tracks': { scope: 'player', keys: ['C'] },
   'player.transcript': { scope: 'player', keys: ['T'] },
+  // The About sheet over the playing video: plot, cast, More like this (about-sheet.ts).
+  'player.about': { scope: 'player', keys: ['A'] },
   'player.subtitles': { scope: 'player', keys: ['V'] },
   'player.next-subtitle': { scope: 'player', keys: ['Shift+V'] },
   'player.replay': { scope: 'player', keys: ['R'] },
@@ -63,6 +70,7 @@ export const ACTIONS = {
   'player.chapter-next': { scope: 'player', keys: ['PageDown'] },
   'player.fit': { scope: 'player', keys: ['Z'] },
   'player.screenshot': { scope: 'player', keys: ['S'] },
+  'player.moment': { scope: 'player', keys: ['B'] },
   'player.next': { scope: 'player', keys: ['N'] },
   'player.previous': { scope: 'player', keys: ['P'] },
   'player.channels': { scope: 'player', keys: ['E'] },
@@ -135,9 +143,10 @@ export interface KeyLike {
   getModifierState?(key: string): boolean;
 }
 
-/** The combo a key press is, or null for a modifier on its own (or a key with no name). */
-export function comboFromEvent(event: KeyLike): string | null {
+/** The combo a key press is, or null for a modifier on its own (or a key with no name). On a Mac, Cmd is "Ctrl" and Control is "Meta". */
+export function comboFromEvent(event: KeyLike, mac = isMac): string | null {
   if (!event.key || MODIFIER_KEYS.has(event.key)) return null;
+  if (mac) return combo(event.key, { ctrl: event.metaKey, alt: event.altKey, shift: event.shiftKey, meta: event.ctrlKey });
   // AltGr arrives as Ctrl+Alt on Windows: the character it typed is the key.
   const altGraph = event.getModifierState?.('AltGraph') === true;
   return combo(event.key, { ctrl: event.ctrlKey && !altGraph, alt: event.altKey && !altGraph, shift: event.shiftKey, meta: event.metaKey });
@@ -169,9 +178,11 @@ export function undoRedo(event: KeyLike): 'undo' | 'redo' | null {
 /**
  * Whether a key press is a command (Ctrl, Alt or Win held) rather than
  * typing. AltGr types characters (on Windows it arrives as Ctrl+Alt), so it
- * never counts: in a text field it must never fire a shortcut.
+ * never counts: in a text field it must never fire a shortcut. On a Mac,
+ * Option is typing too: it makes characters (é, ™) and moves by word.
  */
-export function isCommand(event: KeyLike): boolean {
+export function isCommand(event: KeyLike, mac = isMac): boolean {
+  if (mac) return event.metaKey || event.ctrlKey;
   const altGraph = event.getModifierState?.('AltGraph') === true;
   return event.metaKey || (!altGraph && (event.ctrlKey || event.altKey));
 }
@@ -397,13 +408,37 @@ const KEY_NAMES: Record<string, MessageKey> = {
 };
 const ARROWS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
 
-/** A combo as people read it, in the interface's language: "Ctrl+K", "Umschalt+G", "→". */
-export function keyLabel(value: string): string {
-  return splitCombo(value).map((p) => ARROWS[p] ?? (KEY_NAMES[p] ? t(KEY_NAMES[p]) : p)).join('+');
+/** A Mac's modifier symbols, in the order Macs write them (⌃⌥⇧⌘). "Ctrl" is Cmd there (see `comboFromEvent`). */
+const MAC_MODIFIERS: readonly [string, string][] = [
+  ['Meta', '⌃'],
+  ['Alt', '⌥'],
+  ['Shift', '⇧'],
+  ['Ctrl', '⌘'],
+];
+
+/** A combo as people read it, in the interface's language: "Ctrl+K", "Umschalt+G", "→"; on a Mac "⌘K", "⇧G". */
+export function keyLabel(value: string, mac = isMac): string {
+  return keyCaps(value, mac).join(mac ? '' : '+');
+}
+
+const keyName = (p: string): string => ARROWS[p] ?? (KEY_NAMES[p] ? t(KEY_NAMES[p]) : p);
+
+/** A key or combo's parts as people read them, one per keycap: "Ctrl+K" → ["Ctrl", "K"]; on a Mac ["⌘", "K"]. */
+export function keyCaps(value: string, mac = isMac): string[] {
+  const parts = splitCombo(value);
+  if (!mac || parts.length < 2) return parts.map(keyName);
+  const key = parts.pop()!;
+  return [...MAC_MODIFIERS.filter(([m]) => parts.includes(m)).map(([, symbol]) => symbol), keyName(key)];
+}
+
+/** An action's first key as keycaps, or none when it has no key. */
+export function firstKeyCaps(id: ActionId): string[] {
+  const key = current[id][0];
+  return key ? keyCaps(key) : [];
 }
 
 /** An action's keys as people read them, or '' when it has none. */
-export const keysLabel = (keys: readonly string[]) => keys.map(keyLabel).join('  ·  ');
+export const keysLabel = (keys: readonly string[]) => keys.map((k) => keyLabel(k)).join('  ·  ');
 
 // ── The keymap in use ──
 
@@ -424,9 +459,16 @@ export function firstKey(id: ActionId): string | null {
  */
 export function showShortcut(element: HTMLElement, label: string | (() => string), id: ActionId): void {
   const refresh = () => {
-    const key = firstKey(id);
+    const raw = current[id][0];
+    const key = raw ? keyLabel(raw) : null;
     const text = typeof label === 'function' ? label() : label;
-    element.title = key ? t('browse.nav.with-shortcut', { label: text, shortcut: key }) : text;
+    const title = key ? t('browse.nav.with-shortcut', { label: text, shortcut: key }) : text;
+    // The app's tooltip (components/tooltips.ts) draws the key as keycaps; while it holds the title, it's updated there.
+    element.dataset.tipLabel = text;
+    if (raw) element.dataset.tipKey = raw;
+    else delete element.dataset.tipKey;
+    if (element.dataset.tipTitle !== undefined) element.dataset.tipTitle = title;
+    else element.title = title;
   };
   refresh();
   element.addEventListener('pointerenter', refresh);

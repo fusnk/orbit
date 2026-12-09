@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': '予告編を自動再生',
   'quick.trailers-partly': '作品ページまたはバナーのみオンです。オンにすると両方で予告編を再生します。',
   'quick.skip-intros': 'オープニングを自動でスキップ',
+  'quick.holiday': "ホリデー演出",
+  'quick.holiday-hint': "雪、ロゴ横のマーク、ホームの季節の映画。",
   'quick.all-settings': 'すべての設定',
   'quick.chip': '履歴を一時停止中',
   'quick.chip-label': '視聴履歴は一時停止中です。クイック設定を開く',

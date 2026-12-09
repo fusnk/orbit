@@ -11,9 +11,9 @@
 import './quick-settings.css';
 import { onBack } from './back';
 import { reportError } from './errors';
-import { icon } from '../components/icons';
+import { icon, type IconName } from '../components/icons';
 import { pushLayer } from '../components/layers';
-import { placeMenu } from '../components/menu';
+import { followWindow, placeMenu } from '../components/menu';
 import { toast } from '../components/toast';
 import { isRtl, t } from '../i18n';
 import { h } from '../lib/dom';
@@ -30,6 +30,9 @@ import { choices, pressChoice, save } from '../rooms/settings/playback';
 import { appearance, effectsReduced, ROW_STYLE_CHANGED, setAppearance, type CardShape } from '../theme/appearance';
 import { autoReason, effectsSwitchValue } from '../theme/auto-effects';
 import { activeLook, applyLook, LOOKS } from '../theme/looks';
+import { seasonOn } from '../lib/fun';
+import { funPrefs, setFun } from './fun-settings';
+import { seasonGlyph } from './seasonal';
 import { skipIntrosOn, trailerState, withSkipIntros } from './quick-state';
 import { errorText } from '../components/state-message';
 import { connectState, startConnect, stopConnect } from './connect-state';
@@ -57,11 +60,17 @@ export function createHistoryChip(open: (anchor: HTMLElement) => void): HTMLElem
 }
 
 /**
- * An on/off row with the shared switch's look. Unlike `createSwitch` it
- * reads its state back after saving, so a failed save shows what's true.
+ * An on/off tile: its icon, its name, and the shared switch's track in small. Unlike
+ * `createSwitch` it reads its state back after saving, so a failed save shows what's true.
  */
-function toggle(label: string, isOn: () => boolean, change: (on: boolean) => Promise<unknown>): HTMLButtonElement {
-  const button = h('button', { class: 'switch wide quick-switch', role: 'switch' }, h('span', { class: 'switch-label' }, label), h('span', { class: 'switch-track', 'aria-hidden': 'true' }, h('span', { class: 'switch-knob' })));
+function toggle(label: string, glyph: IconName | SVGSVGElement, isOn: () => boolean, change: (on: boolean) => Promise<unknown>): HTMLButtonElement {
+  const button = h(
+    'button',
+    { class: 'switch quick-tile', role: 'switch' },
+    h('span', { class: 'switch-label' }, label),
+    h('span', { class: 'quick-tile-icon', 'aria-hidden': 'true' }, typeof glyph === 'string' ? icon(glyph) : glyph),
+    h('span', { class: 'switch-track', 'aria-hidden': 'true' }, h('span', { class: 'switch-knob' })),
+  );
   const sync = () => button.setAttribute('aria-checked', String(isOn()));
   button.addEventListener('click', () => {
     const next = !isOn();
@@ -169,7 +178,7 @@ function autoplayRow(): HTMLElement {
 function trailersToggle(): HTMLElement[] {
   let on = false;
   const partly = h('p', { class: 'quick-hint quick-sub-hint', hidden: true }, t('quick.trailers-partly'));
-  const button = toggle(t('quick.trailers'), () => on, async (next) => {
+  const button = toggle(t('quick.trailers'), 'film', () => on, async (next) => {
     await Promise.all([settings.set(HERO_TRAILER_KEY, next), settings.set(BANNER_TRAILER_KEY, next)]);
     on = next;
     partly.hidden = true;
@@ -188,7 +197,7 @@ function trailersToggle(): HTMLElement[] {
 /** Skip intros automatically: intros and recaps skipped without asking, or with a Skip button (Settings → Playback → Skipping). */
 function skipIntrosToggle(): HTMLElement {
   let modes = parseSkipModes(null, false);
-  const button = toggle(t('quick.skip-intros'), () => skipIntrosOn(modes), async (next) => {
+  const button = toggle(t('quick.skip-intros'), 'forward', () => skipIntrosOn(modes), async (next) => {
     const changed = withSkipIntros(modes, next);
     await settings.set(SKIP_MODES_KEY, changed);
     modes = changed;
@@ -203,12 +212,29 @@ function skipIntrosToggle(): HTMLElement {
 }
 
 /**
+ * Holiday effects: while the date is in a season (Halloween, Thanksgiving, Christmas), one switch along
+ * the bottom of the tiles for everything the holiday brings (Settings → Appearance → Little extras'
+ * Seasonal touches, and at Christmas the snow). On only when all of it is; turning it on turns all of it
+ * on, off turns Seasonal touches off (the snow needs it), so the snow's own switch keeps its choice.
+ * Out of season there's nothing for it to change, so it isn't there.
+ */
+function holidayToggle(): HTMLElement | null {
+  const season = seasonOn(new Date());
+  if (!season) return null;
+  const isOn = () => funPrefs().seasonal && (season !== 'christmas' || funPrefs().snow);
+  const button = toggle(t('quick.holiday'), seasonGlyph(season, false), isOn, (on) => setFun(on ? { seasonal: true, snow: true } : { seasonal: false }));
+  button.classList.add('quick-tile-wide');
+  button.title = t('quick.holiday-hint');
+  return button;
+}
+
+/**
  * Phone remote: on turns it on and shows its pairing code in Settings (the
  * QR code needs the room); off turns it off.
  */
 function phoneRemoteToggle(showPairing: () => void): HTMLElement {
   let on = false;
-  const button = toggle(t('remote.palette'), () => on, async (next) => {
+  const button = toggle(t('remote.palette'), 'phone', () => on, async (next) => {
     if (next) {
       try {
         await startRemote();
@@ -238,7 +264,7 @@ function phoneRemoteToggle(showPairing: () => void): HTMLElement {
  */
 function connectToggle(showDevices: () => void): HTMLElement {
   let on = connectState().running;
-  const button = toggle(t('connect.palette'), () => on, async (next) => {
+  const button = toggle(t('connect.palette'), 'cast', () => on, async (next) => {
     if (next) {
       try {
         await startConnect();
@@ -258,12 +284,20 @@ function connectToggle(showDevices: () => void): HTMLElement {
 /** Opens Quick settings under `anchor`. `allSettings` goes to the full Settings page, `addons` to the Addons page, `tonight` opens Tonight, `phoneRemote` Settings' phone remote section, `connect` its Orbit Connect section. */
 export function openQuickSettings(anchor: HTMLElement, allSettings: () => void, addons: () => void, tonight: () => void, phoneRemote: () => void, connect: () => void): void {
   const returnFocus = document.activeElement;
+  // Opened with the mouse, focus goes back without a ring (Esc would otherwise light one, as a key was pressed).
+  const fromKeyboard = returnFocus instanceof HTMLElement && returnFocus.matches(':focus-visible');
 
-  const pause = toggle(t('quick.pause-history'), historyPaused, (on) => setHistoryPaused(on).then(() => toast(t(on ? 'quick.paused' : 'quick.resumed'))));
-  const stopPauseSync = onHistoryPauseChange(() => pause.setAttribute('aria-checked', String(historyPaused())));
+  const pause = toggle(t('quick.pause-history'), 'pause', historyPaused, (on) => setHistoryPaused(on).then(() => toast(t(on ? 'quick.paused' : 'quick.resumed'))));
+  pause.title = t('quick.pause-history-hint');
+  const pauseHint = h('p', { class: 'quick-hint quick-tile-hint', hidden: !historyPaused() }, t('quick.pause-history-hint'));
+  const stopPauseSync = onHistoryPauseChange(() => {
+    pause.setAttribute('aria-checked', String(historyPaused()));
+    pauseHint.hidden = !historyPaused();
+  });
 
   const effects = toggle(
     t('settings.appearance.effects'),
+    'bolt',
     () => effectsReduced(),
     // Off goes back to Auto where Auto keeps the full look anyway, so the low-end detection isn't lost for good.
     (on) => setAppearance({ effects: effectsSwitchValue(on, autoReason() !== null) }),
@@ -293,16 +327,19 @@ export function openQuickSettings(anchor: HTMLElement, allSettings: () => void, 
     'div',
     { class: 'quick-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('quick.heading'), tabindex: '-1' },
     profileHead(() => close()),
-    h('div', { class: 'quick-section quick-history' }, pause, h('p', { class: 'quick-hint' }, t('quick.pause-history-hint'))),
     looksRow(),
     cardShape.element,
     autoplayRow(),
+    // Six on/off tiles, two by two, rather than a column of same-looking switch rows. What pausing
+    // history means is said under the tiles while it's on, and on hover before.
     h(
       'div',
       { class: 'quick-section quick-toggles' },
+      pause,
+      pauseHint,
+      effects,
       ...trailersToggle(),
       skipIntrosToggle(),
-      effects,
       phoneRemoteToggle(() => {
         close();
         phoneRemote();
@@ -311,6 +348,7 @@ export function openQuickSettings(anchor: HTMLElement, allSettings: () => void, 
         close();
         connect();
       }),
+      ...[holidayToggle()].filter((tile) => tile !== null),
     ),
     h('div', { class: 'quick-foot' }, tonightButton, addonsPage, more),
   );
@@ -325,10 +363,11 @@ export function openQuickSettings(anchor: HTMLElement, allSettings: () => void, 
     cardShape.stop();
     document.removeEventListener('pointerdown', onOutside, true);
     resized.disconnect();
+    stopFollowing();
     panel.remove();
     scrim.remove();
     anchor.setAttribute('aria-expanded', 'false');
-    if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+    if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus({ preventScroll: true, focusVisible: fromKeyboard });
   }
   const removeBack = onBack(close);
   const onOutside = (event: PointerEvent) => {
@@ -353,6 +392,8 @@ export function openQuickSettings(anchor: HTMLElement, allSettings: () => void, 
   // The rows filled in later (profile, autoplay) change its height.
   const resized = new ResizeObserver(place);
   resized.observe(panel);
+  // And the window's (restored, snapped): it keeps to the new window, by its button.
+  const stopFollowing = followWindow(place);
   anchor.setAttribute('aria-expanded', 'true');
   const removeLayer = pushLayer(panel, close);
   pause.focus({ preventScroll: true });

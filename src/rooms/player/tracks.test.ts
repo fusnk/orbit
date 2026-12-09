@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseRelease } from './subtitle-match';
 import { subtitleChoice } from './track-memory';
+import { videoRelease } from './subtitle-match';
 import { audioLabel, autoSubtitle, bestOffers, forcedApplies, forcedFix, groupSubtitles, isAvoided, isSdh, matchLabel, parseAvoidWords, replacementTrack, subtitleToShow, subtitleTrackOption, titleOffers, UPLOADED_GROUP, type TrackInfo } from './tracks';
 
 const track = (over: Partial<TrackInfo>): TrackInfo => ({
@@ -54,6 +55,24 @@ describe('groupSubtitles', () => {
     const english = groups.find((g) => g.key === 'en')!;
     expect(english.options).toHaveLength(1);
     expect(english.options[0]).toMatchObject({ kind: 'track', label: 'OS' });
+  });
+
+  it('lists a language\'s offers best first, as the automatic pick ranks them, not in the order the addons answered', () => {
+    const french = titleOffers([
+      { url: 'https://aio/1', lang: 'fre', addon: 'AIOStreams', release: { name: 'https://aio/1' } },
+      { url: 'https://aio/2', lang: 'fre', addon: 'AIOStreams', release: { name: 'https://aio/2' } },
+      { url: 'https://os/1', lang: 'fre', addon: 'OpenSubtitles v3', release: { name: 'Dexter.S01E01.720p.HDTV.x264' }, name: 'Dexter.S01E01.720p.HDTV.x264' },
+      { url: 'https://os/2', lang: 'fre', addon: 'OpenSubtitles v3', release: { name: 'Dexter S01E02 Crocodile DVDRip XviD-SAiNTS' }, name: 'Dexter S01E02 Crocodile DVDRip XviD-SAiNTS' },
+    ]);
+    const video = videoRelease('Dexter.S01E02.Crocodile.1080p.BluRay.x264-SAiNTS.mkv');
+    const groups = groupSubtitles([], french, ['fr'], new Set(), video);
+    const urls = groups[0]!.options.map((o) => (o.kind === 'addon' ? o.sub.url : ''));
+    expect(urls).toEqual(['https://os/2', ...urls.slice(1)]);
+    // Another episode's sorts below the ones that say nothing.
+    expect(urls.at(-1)).toBe('https://os/1');
+    // A timing test outranks names.
+    const tested = groupSubtitles([], french, ['fr'], new Set(), video, new Map([['https://aio/2', { verdict: 'in-sync' as const, shift: 0 }]]));
+    expect(tested[0]!.options[0]).toMatchObject({ kind: 'addon', sub: { url: 'https://aio/2' } });
   });
 
   it('puts files the user added first', () => {

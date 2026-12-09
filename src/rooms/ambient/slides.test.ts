@@ -69,6 +69,9 @@ describe('continueNote', () => {
   it('resumes an episode', () => {
     expect(continueNote(cw(title('s', { type: 'series' }), { sub: 'S2 · E4' }))).toBe('Resume S2 · E4 · 23m left');
   });
+  it("resumes an anime addon's episode (a show it types as anime)", () => {
+    expect(continueNote(cw(title('a', { type: 'anime' }), { sub: 'S1 · E7' }))).toBe('Resume S1 · E7 · 23m left');
+  });
   it('resumes a movie without repeating its year', () => {
     expect(continueNote(cw(title('m'), { sub: '2019 · 2h 10m' }))).toBe('Resume · 23m left');
   });

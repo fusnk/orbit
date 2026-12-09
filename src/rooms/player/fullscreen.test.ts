@@ -31,3 +31,18 @@ describe('the top bar as a drag region', () => {
     expect(topDragsWindow({ fullscreen: true, maximized: true })).toBe(false);
   });
 });
+
+describe('leaving picture in picture', () => {
+  it('goes back to full screen when it was entered from full screen', async () => {
+    const { backToFullscreen } = await import('./fullscreen');
+    expect(backToFullscreen({ wasFullscreen: true, closing: false, before: false, keep: false })).toBe(true);
+    expect(backToFullscreen({ wasFullscreen: false, closing: false, before: false, keep: false })).toBe(false);
+  });
+
+  it('closing the player from it, only to a full screen closing would have kept', async () => {
+    const { backToFullscreen } = await import('./fullscreen');
+    expect(backToFullscreen({ wasFullscreen: true, closing: true, before: true, keep: false })).toBe(true);
+    expect(backToFullscreen({ wasFullscreen: true, closing: true, before: false, keep: true })).toBe(true);
+    expect(backToFullscreen({ wasFullscreen: true, closing: true, before: false, keep: false })).toBe(false);
+  });
+});

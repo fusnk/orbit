@@ -5,6 +5,7 @@ export const palette: Catalog<typeof source> = {
   'palette.label': 'לוח פקודות',
   'palette.placeholder': 'חיפוש כותרים, הגדרות, תוספים ופעולות',
   // כותרות קבוצה
+  'palette.group.context': 'הכותר הזה',
   'palette.group.recent': 'אחרונים',
   'palette.group.suggested': 'מוצעים',
   'palette.group.yours': 'הדברים שלך',
@@ -42,9 +43,14 @@ export const palette: Catalog<typeof source> = {
   'palette.action.install-addon': 'התקנת תוסף…',
   'palette.action.addon-updates': 'בדיקת עדכונים לתוספים',
   // רמזי המקשים בתחתית
+  'palette.context.library-add': 'לשמור לצפייה מאוחר יותר',
+  'palette.context.library-remove': 'להסיר מהרשימה שלך',
+  'palette.context.download': 'לשמור עותק לצפייה במצב לא מקוון',
+  'palette.context.more': 'לבחור מקור, להוסיף לרשימה ועוד',
   'palette.hint.move': 'מעבר',
   'palette.hint.open': 'פתיחה',
   'palette.hint.groups': 'הקבוצה הבאה',
+  'palette.hint.filter': 'סינון',
   'palette.hint.close': 'סגירה',
   // מילים נוספות שאנשים עשויים להקליד לכל קטגוריית הגדרות
   'palette.keywords.general': 'שפה הפעלה פתיחה סגירה חלון מגש קנה מידה זום תנועה אפקטים נגישות התראות גיבוי שחזור אבחון יומנים ייבוא trakt letterboxd',

@@ -179,7 +179,7 @@ fn remove(conn: &mut Connection, profile: &str, title_id: &str, video_ids: Optio
 #[tauri::command]
 pub async fn watch_list(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> Result<WatchState, String> {
     let profile = active.id()?;
-    let conn = db.lock()?;
+    let conn = db.read()?;
     list(&conn, &profile).map_err(|e| e.to_string())
 }
 

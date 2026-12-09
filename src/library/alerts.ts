@@ -18,8 +18,8 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import * as v from 'valibot';
-import { exactAirTime, loadAirTimes } from '../catalog/air-times';
-import { allowedTitles, verdictNow } from '../catalog/parental';
+import { exactAirTime, loadAirTimes, withStreamingDays } from '../catalog/air-times';
+import { allowedTitles, offeredNow } from '../catalog/parental';
 import { loadMeta } from '../catalog/service';
 import { isShowType, type Title } from '../catalog/titles';
 import { formatList, t, tn } from '../i18n';
@@ -29,7 +29,7 @@ import { settleWithin } from '../lib/timeout';
 import { libraryEntries } from './library';
 import { profileSetting } from './profiles';
 import { episodeName, hiddenFor } from './spoilers';
-import { episodeState, lastWatchedAt, onWatchChange, recentlyWatched } from './watch';
+import { episodeState, followedTitles, lastWatchedAt, onWatchChange } from './watch';
 
 export const ALERT_PREFS_KEY = 'alerts.prefs';
 export const ALERT_SEEN_KEY = 'alerts.seen';
@@ -148,9 +148,15 @@ export function onAlertsChange(listener: () => void): () => void {
 }
 
 export const alertPrefs = (): AlertPrefs => prefs;
-/** Announced episodes, newest first (read ones too, dimmed). */
-export const alertItems = (): AlertItem[] => [...seen.items].sort((a, b) => b.airedAt - a.airedAt);
-export const unreadAlerts = (): number => seen.items.filter((item) => !item.read).length;
+/** Whether an announced episode has been watched since (here, on another device, or before Orbit last started). */
+const watchedSince = (item: AlertItem): boolean =>
+  episodeState({ id: item.titleId, type: 'series', name: item.show, genres: [], origins: [] }, item.season, { id: item.videoId, number: item.episode, title: item.title }).kind === 'watched';
+/**
+ * Announced episodes, newest first (read ones too, dimmed). One watched since isn't listed: the bell offered
+ * Play on Dexter: Resurrection episodes already seen, synced from Stremio before Orbit started.
+ */
+export const alertItems = (): AlertItem[] => seen.items.filter((item) => !watchedSince(item)).sort((a, b) => b.airedAt - a.airedAt);
+export const unreadAlerts = (): number => seen.items.filter((item) => !item.read && !watchedSince(item)).length;
 
 /** Reads the profile's choices and announced episodes; call once at startup. */
 export async function loadAlerts(): Promise<void> {
@@ -201,9 +207,17 @@ export function markRead(videoId: string): void {
  * An announced episode the person has since watched (from Continue Watching,
  * its title page, another device's sync) no longer waits on the badge.
  */
+let watchedListed = 0;
 onWatchChange(() => {
-  const watched = seen.items.filter((item) => !item.read && episodeState({ id: item.titleId, type: 'series', name: item.show, genres: [], origins: [] }, item.season, { id: item.videoId, number: item.episode, title: item.title }).kind === 'watched');
-  if (!watched.length) return;
+  const all = seen.items.filter(watchedSince);
+  // One read already and watched now still leaves the list: the bell redraws without it.
+  const redraw = all.length !== watchedListed;
+  watchedListed = all.length;
+  const watched = all.filter((item) => !item.read);
+  if (!watched.length) {
+    if (redraw) changed();
+    return;
+  }
   const ids = new Set(watched.map((item) => item.videoId));
   seen = { ...seen, items: seen.items.map((item) => (ids.has(item.videoId) ? { ...item, read: true } : item)) };
   changed();
@@ -215,7 +229,7 @@ onWatchChange(() => {
  * plus every saved series when the scope is the whole library. Most recently
  * watched first, so the cap keeps the ones that matter.
  */
-export function followedSeries(scope: AlertScope, library: Title[] = libraryEntries().map((e) => e.title), watched: Title[] = recentlyWatched()): Title[] {
+export function followedSeries(scope: AlertScope, library: Title[] = libraryEntries().map((e) => e.title), watched: Title[] = followedTitles()): Title[] {
   const ids = new Set<string>();
   const all = scope === 'library' ? [...watched, ...library] : watched;
   return all.filter((title) => isShowType(title.type) && !ids.has(title.id) && ids.add(title.id)).slice(0, MAX_SERIES);
@@ -328,9 +342,11 @@ export async function checkNewEpisodes(now = Date.now(), { quiet = false } = {})
     let soonest: number | undefined;
     const worker = async () => {
       for (let title = queue.shift(); title; title = queue.shift()) {
-        const full = await settleWithin(loadMeta(title.type, title.id), META_TIMEOUT_MS, null, () => failures++);
-        if (!full) continue;
-        await settleWithin(loadAirTimes(full), META_TIMEOUT_MS, false);
+        const meta = await settleWithin(loadMeta(title.type, title.id), META_TIMEOUT_MS, null, () => failures++);
+        if (!meta) continue;
+        await settleWithin(loadAirTimes(meta), META_TIMEOUT_MS, false);
+        // A show that streams before its TV airing is new the day it streams.
+        const full = withStreamingDays(meta);
         found.push(...freshEpisodes(full, Math.max(since, follows[title.id] ?? since), now, known));
         const next = nextAirTime(full, now);
         if (next !== undefined && (soonest === undefined || next < soonest)) soonest = next;
@@ -355,7 +371,7 @@ export async function checkNewEpisodes(now = Date.now(), { quiet = false } = {})
     await saveSeen();
     if (first || quiet || !prefs.toasts) return;
     // The limit is asked again per show: one whose rating isn't known right now gets no notification.
-    const shown = found.filter((item) => verdictNow({ id: item.titleId, type: 'series' }) === 'allowed');
+    const shown = found.filter((item) => offeredNow({ id: item.titleId, type: 'series' }) === 'allowed');
     for (const toast of toastsFor(shown)) await invoke('alerts_notify', toast).catch((err: unknown) => console.warn('Could not show a notification', err));
   })().finally(() => {
     checking = null;

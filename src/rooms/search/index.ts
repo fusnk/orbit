@@ -3,11 +3,11 @@ import { rotateSearchHints } from '../../components/fun-lines';
 import { canPlayLink, linkIn, linkLine, openTorrentSetting, playLink } from '../../app/play-link';
 import { VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
 import { GENRE_LABELS, type GenreKey } from '../../catalog/explore';
-import { mergeResults, normalize, rankResults, recentSearches, searchableCatalogs, searchLeniently } from '../../catalog/search';
-import { genreNames as genreNamesFrom, intentChips, intentStands, parseSearchIntent, type DiscoverIntent, type IntentChip, type LikeIntent, type SearchIntent } from '../../catalog/search-intent';
+import { mergeResults, normalize, rankResults, recentSearches, searchableCatalogs, searchLeniently, withPopularity } from '../../catalog/search';
+import { genreNames as genreNamesFrom, intentChips, intentStands, parseSearchIntent, personGuessStands, type DiscoverIntent, type IntentChip, type LikeIntent, type SearchIntent } from '../../catalog/search-intent';
 import { allowedTitles } from '../../catalog/parental';
 import { parseTitleRef, resolveTitleRef } from '../../catalog/title-ref';
-import { loadCatalog, usableAddons } from '../../catalog/service';
+import { loadCatalog, popularityOf, usableAddons } from '../../catalog/service';
 import { onAddonsChange } from '../../addons/registry';
 import { searchPeople, tmdbConnected, type PersonHit } from '../../catalog/tmdb';
 import { isShowType, showKind, type CatalogRef, type Title } from '../../catalog/titles';
@@ -19,7 +19,9 @@ import { isAndroid } from '../../lib/platform';
 import { errorState, errorText, isOffline, retryWhenOnline, stateMessage } from '../../components/state-message';
 import { beginEditing, createTextField } from '../../components/text-field';
 import { settings } from '../../lib/ipc';
+import { inLibrary } from '../../library/library';
 import { profileSetting } from '../../library/profiles';
+import { watchRecord } from '../../library/watch';
 import { h } from '../../lib/dom';
 import type { PastedLink } from '../../lib/pasted-link';
 import { firstKey } from '../../lib/keymap';
@@ -37,6 +39,8 @@ import './search.css';
 const DEBOUNCE_MS = 380;
 /** How long people and a person's suggestions are waited for after the addons' results are in. */
 const EXTRAS_GRACE_MS = 1500;
+/** Results under All a row shows whole even in Orbit's smallest window, so they get no "See all". */
+const ALL_FIT = 5;
 const RECENT_KEY = 'search.recent';
 
 const FILTERS: [Tab, string][] = [
@@ -154,7 +158,12 @@ export const searchRoom: Room = {
     if (asked) searchNow?.(asked);
     pendingQuery = null;
     // Android: a search that arrived (voice, the system's) shows its results, not the on-screen keyboard over them.
-    if (field?.isConnected && !(isAndroid && asked)) beginEditing(field);
+    if (field?.isConnected && !(isAndroid && asked)) {
+      beginEditing(field);
+      // Back with the last search still in the box: it's selected, so typing starts a new one (it went on the end of
+      // the old one). Its results stay on show until then.
+      if (!asked && field.value) field.select();
+    }
   },
 };
 
@@ -286,8 +295,13 @@ function searchPage(ctx: RoomContext): HTMLElement {
       if (outcome.status === 'rejected') failures.set(catalogs[i]!.addon.manifest.name, errorText(outcome.reason));
     });
     const lists = settled.map((outcome) => (outcome.status === 'fulfilled' ? outcome.value : []));
-    // Only titles the profile's content limit allows (this waits briefly for their ratings).
-    const titles = await allowedTitles(rankResults(mergeResults(lists), rankAs));
+    // Only titles the profile's content limit allows (this waits briefly for their ratings), while how
+    // watched the leading ones are is looked up: films and shows come in two lists, and that's what puts them in one order.
+    const merged = mergeResults(lists);
+    const [known, allowed] = await Promise.all([withPopularity(merged, rankAs, popularityOf), allowedTitles(merged)]);
+    const kept = new Set(allowed.map((title) => title.id));
+    // The person's own (saved or watched) lead the names the query gives whole, then those it starts.
+    const titles = rankResults(known.filter((title) => kept.has(title.id)), rankAs, undefined, (title) => inLibrary(title.id) || !!watchRecord(title.id));
     const allFailed = settled.length > 0 && settled.every((outcome) => outcome.status === 'rejected');
     return { titles, failures: [...failures].map(([name, reason]) => ({ name, reason })), allFailed, noneCanSearch: !catalogs.length };
   }
@@ -353,8 +367,9 @@ function searchPage(ctx: RoomContext): HTMLElement {
       const extra = <T>(promise: Promise<T>): Promise<T | null> => Promise.race([promise, addons.then(() => new Promise<null>((resolve) => window.setTimeout(() => resolve(null), EXTRAS_GRACE_MS)))]);
       let suggestFailed: unknown;
       const suggested = read
-        // A reading as filters loads movies and shows alike, whichever tab is open, so switching tabs needs no reload.
-        .then((r) => (r ? suggestionsFor(r, query, smart ? 'all' : filter, searchWords) : null))
+        // Every reading (filters, "like", a person) loads movies and shows alike, whichever tab is open, so switching
+        // tabs needs no reload: a person searched on Movies had no shows on TV Shows.
+        .then((r) => (r ? suggestionsFor(r, query, 'all', searchWords) : null))
         .catch((err: unknown) => {
           console.warn('Could not load suggestions', err);
           suggestFailed = err;
@@ -372,7 +387,9 @@ function searchPage(ctx: RoomContext): HTMLElement {
       if (smart && suggestions && stands) {
         results = { query, ...found, people: [], suggestions: null, smart: { intent: smart, found: suggestions } };
       } else {
-        const person = !smart && suggestions && stands && suggestions.titles.length ? suggestions : null;
+        // A person guessed from a bare name ("dex") gives way to a title that starts with it ("Dexter").
+        const personStands = reading !== undefined || intent?.kind === 'person' || personGuessStands(query, found.titles);
+        const person = !smart && suggestions && stands && personStands && suggestions.titles.length ? suggestions : null;
         results = { query, ...found, people: people ?? [], suggestions: person, needsTmdb: !connected && !!parsed && parsed.kind !== 'person', smartFailed: smart ? suggestFailed : undefined };
       }
     } catch (err) {
@@ -388,6 +405,8 @@ function searchPage(ctx: RoomContext): HTMLElement {
   /** After a filter was removed: focus the chip that took its place (or the next best thing), so the keyboard isn't left on nothing. */
   function restoreFocus(index: number | null): void {
     if (index === null) return;
+    // Unless focus has moved on while the search ran (TMDB can take seconds): the removed chip left it on nothing.
+    if (document.activeElement && document.activeElement !== document.body) return;
     const removes = [...body.querySelectorAll<HTMLElement>('.smart-chip .recent-remove')];
     const target = removes[Math.min(index, removes.length - 1)] ?? body.querySelector<HTMLElement>('.smart-plain') ?? body.querySelector<HTMLElement>('button, [tabindex="0"]');
     target?.focus({ preventScroll: true });
@@ -428,6 +447,10 @@ function searchPage(ctx: RoomContext): HTMLElement {
     );
 
     const typing = !!results || loading || !!error || !!link;
+    // "Searching N addons" only while a search is out: left up, it read as still searching long after the results came.
+    // Having no addon that can search is said whatever's going on. Quiet keeps its room (search.css): in a narrow
+    // window it has a line of its own, and taking it away moved everything under it on every search.
+    note.classList.toggle('quiet', note.dataset.kind === 'searching' && !loading);
     recentSlot.replaceChildren(typing ? '' : recentSection());
     notice.replaceChildren(!typing && tmdb === false ? noTmdbNotice() : '');
     const padded = (el: HTMLElement) => h('div', { class: 'search-pad' }, el);
@@ -498,7 +521,7 @@ function searchPage(ctx: RoomContext): HTMLElement {
     const series = shown.filter((title) => isShowType(title.type) && title !== top);
     // Someone searched for by name comes before titles that only mention them.
     const people = filter === 'all' && found.people.length ? peopleRow(found.people, found.query) : '';
-    if (found.people[0] && isPerson(found.people[0], found.query)) parts.push(people);
+    if (found.people[0] && isPerson(found.people[0], found.query) && personGuessStands(found.query, found.titles)) parts.push(people);
     if (movies.length) parts.push(group('movie', movies, found.query));
     if (series.length) parts.push(group('series', series, found.query));
     if (!parts.includes(people)) parts.push(people);
@@ -577,9 +600,15 @@ function searchPage(ctx: RoomContext): HTMLElement {
     };
   }
 
+  /** The top result's Play label, which says where it resumes: playing the title from here moves that on. */
+  let topPlay: { title: Title; label: ChildNode } | null = null;
+  page.addEventListener(VIEW_SHOWN, () => {
+    if (topPlay?.label.isConnected) topPlay.label.textContent = primaryLabel(topPlay.title);
+  });
+
   function topResult(title: Title, query: string, suggested: boolean, exact = false): HTMLElement {
     const eyebrow = exact ? t('pages.ref.top') : suggested ? t('search.suggestions.top') : t(isShowType(title.type) ? 'browse.search.top-series' : 'browse.search.top-movie');
-    return withMenu(
+    const card = withMenu(
       topResultCard(title, {
         eyebrow,
         playLabel: primaryLabel(title),
@@ -591,6 +620,9 @@ function searchPage(ctx: RoomContext): HTMLElement {
       }),
       title,
     );
+    const label = card.querySelector('.hero-actions .primary')?.lastChild;
+    topPlay = label ? { title, label } : null;
+    return card;
   }
 
   const posters = (titles: Title[], query: string) => titles.map((title) => titleCard(title, opener(title, query), {}, (card) => withMenu(card, title)));
@@ -603,11 +635,16 @@ function searchPage(ctx: RoomContext): HTMLElement {
         title: label,
         source: String(titles.length),
         cards: posters(titles, query),
-        onSeeAll: () => {
-          filter = kind;
-          render();
-          segments.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
-        },
+        // The tab shows these same titles: a row short enough to fit a small window has nothing more to see.
+        ...(titles.length > ALL_FIT
+          ? {
+              onSeeAll: () => {
+                filter = kind;
+                render();
+                segments.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+              },
+            }
+          : {}),
       });
     }
     return h(
@@ -729,6 +766,8 @@ function searchPage(ctx: RoomContext): HTMLElement {
         if (asked !== noteRun) return;
         const count = new Set(catalogs.map((r) => r.addon.key)).size;
         note.textContent = count ? tn('browse.search.searching', count) : t('browse.search.none-can-search');
+        note.dataset.kind = count ? 'searching' : 'none';
+        note.classList.toggle('quiet', !!count && !loading);
       })
       .catch(() => asked === noteRun && (note.textContent = ''));
   }

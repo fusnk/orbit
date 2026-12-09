@@ -16,6 +16,7 @@ import type { Stream } from '../addons/types';
 import { mergeResults, searchableCatalogs } from '../catalog/search';
 import { loadCatalog, loadMeta, usableAddons } from '../catalog/service';
 import type { Episode, Title } from '../catalog/titles';
+import { cutText } from '../lib/cut-text';
 import { isShowName, matchingItems, parseCloudName, pickFiles, pickMatch, type CloudFile, type CloudItem, type CloudName, type CloudProvider, type CloudState } from '../lib/cloud-names';
 import { CLOUD_ID_PREFIX } from '../lib/local-media';
 import { baseName, episodeHint, episodeOfFile, parseTorrentFiles } from '../lib/torrent-files';
@@ -91,7 +92,7 @@ export function parseListing(raw: unknown): CloudListing {
     items.push({
       provider: i.provider as CloudProvider,
       id: i.id,
-      name: i.name.slice(0, 300),
+      name: cutText(i.name, 300),
       size: count(i.size) ?? 0,
       state: i.state as CloudState,
       progress: Math.min(100, count(i.progress) ?? 0),
@@ -124,7 +125,7 @@ export function parseCloudFiles(raw: unknown): CloudFiles {
     if (typeof f.index === 'number' && typeof f.address === 'string' && isCloudAddress(f.address)) addresses.set(f.index, f.address);
   }
   const files = parseTorrentFiles({ files: list }).files.map((f) => ({ ...f, address: addresses.get(f.index) }));
-  return { name: typeof data.name === 'string' ? data.name.slice(0, 300) : '', ready: data.ready === true, files };
+  return { name: typeof data.name === 'string' ? cutText(data.name, 300) : '', ready: data.ready === true, files };
 }
 
 // ── Accounts ──

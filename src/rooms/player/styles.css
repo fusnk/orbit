@@ -1,0 +1,1000 @@
+/* ── Bar, Pills and Reel: three more players (Settings → Player) ──────────
+   Bar: a full-width timeline with the time left at its end, and under it one
+   row: play, jump back and ahead and the volume at the start, the title and
+   episode in the middle, and Next, Episodes, Subtitles, Speed, ⋯ and full
+   screen at the end. Back and picture in picture at the top. Audio and
+   subtitles open as one panel, side by side.
+
+   Pills: no shade; small dark pills over the picture. At the foot the
+   timeline (cut at the chapters), then [jump back · play · jump ahead · Next]
+   [volume · elapsed / length] [the chapter playing ›] at the start and
+   [Episodes · Subtitles · ⚙ · full screen] at the end. At the top a round
+   Back with the title beside it, and picture in picture and Close in a pill.
+
+   Reel: Close and the title at the top; play (in the accent), the timeline
+   and "elapsed / length" on one line; under it "Up next" and the season, and
+   the volume, ⚙, picture in picture and full screen; and the season's
+   episodes peeking in along the foot, rising on hover or focus.
+
+   As in Stage, the usual controls are moved (layout.ts) and never copied, so
+   keys, remote and mouse work as everywhere; sizes follow --ps and spacing is
+   tokens.css's scale. Menus pop up above the controls, over their button.
+   Nothing here applies to the other players. */
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) {
+  --style-edge: clamp(var(--space-5), 3vw, calc(var(--space-12) * var(--ps)));
+  --style-radius: var(--radius-full);
+  --style-popover-radius: var(--radius-lg);
+  --style-text: calc(13px * var(--ps));
+  --style-dim: rgba(255, 255, 255, 0.72);
+}
+
+/* A big window at full resolution: the controls keep about their share of the picture (as Stage). */
+@media (width >= 2400px) {
+  .player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) {
+    --ps-base: 1.4;
+  }
+}
+
+@media (width >= 3200px) {
+  .player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) {
+    --ps-base: 2;
+  }
+}
+
+/* Glyphs stay legible over a bright picture. */
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) :is(.player-top, .player-bottom) .icon {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+}
+
+/* A strong ring for the keyboard and remote only. */
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-ui :is(button, .seek, input):focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.8),
+    0 0 0 4px #fff;
+}
+
+/* What the hub (⚙ / ⋯) holds instead: the source and Stream info, the badges, the lock. */
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) :is(.source-group, .layout-badges),
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-bar-end > .layout-secondary {
+  display: none;
+}
+
+/* Picture in picture never gives way here: it has its own place, off the measured bar. */
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) :is(.player-top-end, .reel-end) > .layout-secondary {
+  position: relative;
+  visibility: visible;
+}
+
+/* The title's name in the Look's face, not its logo; the episode with its name. */
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-title > .title-logo {
+  display: none;
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-title > .title-logo-name {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  clip-path: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-title.has-logo {
+  overflow: hidden;
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-name:has(.player-episode-full) .player-episode {
+  display: none;
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) :is(.player-episode, .player-episode-full) {
+  display: block;
+  overflow: hidden;
+  min-width: 0;
+  font-size: var(--style-text);
+  font-weight: 500;
+  color: var(--style-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-fav {
+  flex: none;
+  width: calc(28px * var(--ps));
+  height: calc(28px * var(--ps));
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-fav .icon {
+  width: calc(16px * var(--ps));
+  height: calc(16px * var(--ps));
+}
+
+/* ⋯ (Bar) shows Stage's glyph; ⚙ (Pills, Reel) keeps its own. */
+.player[data-layout='bar'] .stage-more > .icon:not(.stage-glyph) {
+  display: none;
+}
+
+.player[data-layout='bar'] .stage-more > .stage-glyph {
+  display: block;
+}
+
+/* Subtitles: Cinema's button (cinema.ts), shown here; Audio is in the subtitles' panel (Bar) or the hub. */
+.player:is([data-layout='bar'], [data-layout='pills']) .cinema-icon:not(:has(.stage-glyph)):not([hidden]) {
+  display: grid;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .cinema-close {
+  display: grid;
+}
+
+/* "10:00 / 1:00:00" (Pills, Reel). */
+.player:is([data-layout='pills'], [data-layout='reel']) .cinema-elapsed {
+  display: block;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) :is(.cinema-elapsed, .style-duration) {
+  flex: none;
+  font-size: var(--style-text);
+  font-weight: 600;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .style-duration {
+  margin-inline-start: calc(var(--space-1) * var(--ps));
+  color: var(--style-dim);
+}
+
+/* Their bars hold only what went elsewhere (Speed, the lock, the queue are in the hub; jumps are the arrows). */
+.player:is([data-layout='pills'], [data-layout='reel']) :is(.player-bar, .player-time) {
+  display: none;
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']).idle .player-bottom {
+  translate: none;
+}
+
+/* ── Menus: above the controls, over the button that opened them ──────── */
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-panel,
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-panel.from-top {
+  top: auto;
+  right: var(--style-edge);
+  left: auto;
+  bottom: var(--player-clear);
+  width: min(calc(360px * var(--ps)), calc(100% - var(--space-6) * 2));
+  max-height: calc(100% - var(--player-clear) - var(--player-top-clear) - var(--space-2));
+  z-index: 3;
+  border-radius: var(--style-popover-radius);
+  /* Solid, as Stage's: it pops up over the title and the timeline, which showed through a 96% plate. */
+  background: rgb(20, 20, 22);
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-panel[data-anchor='end'] {
+  right: max(var(--space-6), var(--panel-anchor-x));
+}
+
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-panel[data-anchor='start'] {
+  right: auto;
+  left: max(var(--space-6), var(--panel-anchor-x));
+}
+
+/* Lists of sources, episodes and lines need a little more room. */
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-panel:has(.source-resolution, .episode-panel-item, .file-picker),
+.player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-panel.transcript-panel {
+  width: min(calc(420px * var(--ps)), calc(100% - var(--space-6) * 2));
+}
+
+/* ── Bar ───────────────────────────────────────────────────────────────── */
+
+.player[data-layout='bar'] {
+  --player-clear-min: calc(140px * var(--ps));
+}
+
+.player[data-layout='bar'] .player-top {
+  height: calc(88px * var(--ps));
+  padding-inline: var(--style-edge);
+}
+
+.player[data-layout='bar'][data-controls-bg='gradient'] .player-top {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.45), transparent);
+}
+
+.player[data-layout='bar'] .player-bottom {
+  gap: calc(var(--space-2) * var(--ps));
+  padding: calc(var(--space-14) * 2 * var(--ps)) var(--style-edge) calc(var(--space-4) * var(--ps));
+}
+
+.player[data-layout='bar'][data-controls-bg='gradient'] .player-bottom {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0.3) 55%, transparent);
+}
+
+.player[data-layout='bar'] .player-seek-row {
+  gap: calc(var(--space-4) * var(--ps));
+}
+
+.player[data-layout='bar'] .player-time {
+  min-width: 0;
+  padding: 0;
+  font-size: var(--style-text);
+  font-weight: 600;
+  color: #fff;
+}
+
+.player[data-layout='bar'] .player-bar {
+  column-gap: calc(var(--space-4) * var(--ps));
+}
+
+.player[data-layout='bar'] :is(.player-bar-start, .player-bar-end) {
+  gap: calc(var(--space-2) * var(--ps));
+}
+
+.player[data-layout='bar'] .player-bar-start > :is(.large, .skip) {
+  background: none;
+}
+
+.player[data-layout='bar'] .player-bar-start > :is(.large, .skip):hover,
+.player[data-layout='bar'] .player-bar-end > .player-button:hover,
+.player[data-layout='bar'] .player-bar-end > .open {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* The middle: the title in bold, then the season, episode and its name. */
+.player[data-layout='bar'] .player-name {
+  justify-content: center;
+  align-items: baseline;
+  gap: calc(var(--space-2) * var(--ps));
+  max-width: none;
+}
+
+.player[data-layout='bar'] .player-title {
+  flex: 0 1 auto;
+  min-width: calc(48px * var(--ps));
+  font-size: calc(15px * var(--ps));
+  font-weight: 800;
+}
+
+.player[data-layout='bar'] :is(.player-episode, .player-episode-full) {
+  flex: 0 1 auto;
+}
+
+/* The end: Next, Episodes, Subtitles, Speed, ⋯, full screen. */
+.player[data-layout='bar'] .player-bar-end > .layout-next-button {
+  order: 1;
+}
+
+.player[data-layout='bar'] .player-bar-end > .cinema-extra:not(.stage-speed) {
+  order: 2;
+}
+
+.player[data-layout='bar'] .player-bar-end > .cinema-icon {
+  order: 3;
+}
+
+.player[data-layout='bar'] .player-bar-end > .stage-speed {
+  order: 4;
+}
+
+.player[data-layout='bar'] .player-bar-end > .stage-more {
+  order: 5;
+  margin: 0;
+}
+
+.player[data-layout='bar'] .player-bar-end > .stage-more::before {
+  display: none;
+}
+
+.player[data-layout='bar'] .player-bar-end > :last-child {
+  order: 6;
+}
+
+.player[data-layout='bar'] .player-bar-end > .cinema-icon:has(.stage-glyph) {
+  display: none;
+}
+
+.player[data-layout='bar'][data-next-button='off'] .player-bar-end > .layout-next-button {
+  display: none;
+}
+
+/* Shuffle and the queue are in ⋯ (index.ts hubActions), as in Stage: not a second time in the row. */
+.player[data-layout='bar'] .player-bar-end > :is(.shuffle-toggle, .has-label:not(.layout-next-button, .cinema-extra, .stage-more)) {
+  display: none;
+}
+
+/* Audio | Subtitles: one panel, two columns. */
+.player[data-layout='bar'] .player-panel:has(.languages-panel) {
+  width: min(calc(600px * var(--ps)), calc(100% - var(--space-6) * 2));
+}
+
+.languages-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.languages-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.languages-heading {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+}
+
+/* Episodes as a list: the playing one opened out with its still and description, the rest one line each. */
+.player[data-layout='bar'] .episode-row:not(.selected) .episode-thumb {
+  display: none;
+}
+
+.player[data-layout='bar'] .episode-row:not(.selected) .panel-row-text {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.player[data-layout='bar'] .episode-row:not(.selected) .panel-row-detail {
+  flex: none;
+  max-width: 45%;
+  -webkit-line-clamp: 1;
+}
+
+.player[data-layout='bar'] .episode-row.selected {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.player[data-layout='bar'] .episode-row.selected .episode-thumb {
+  width: 144px;
+}
+
+.episode-overview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  margin-top: var(--space-1);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #c9c4be;
+  white-space: normal;
+}
+
+/* ── Pills ─────────────────────────────────────────────────────────────── */
+
+.player[data-layout='pills'] {
+  --pill-fill: rgba(16, 16, 18, 0.62);
+  --pill-height: calc(44px * var(--ps));
+  --pill-button: calc(40px * var(--ps));
+  --player-clear-min: calc(112px * var(--ps));
+}
+
+.player[data-layout='pills'] .player-top {
+  justify-content: flex-start;
+  gap: calc(var(--space-3) * var(--ps));
+  height: calc(80px * var(--ps));
+  padding-inline: var(--style-edge);
+}
+
+.player[data-layout='pills'][data-controls-bg='gradient'] .player-top {
+  background: none;
+}
+
+.player[data-layout='pills'] .player-top > .player-button:first-child {
+  flex: none;
+  width: var(--pill-height);
+  height: var(--pill-height);
+  border-radius: var(--style-radius);
+  background: var(--pill-fill);
+}
+
+/* The title over the episode, its heart after the episode. */
+.player[data-layout='pills'] .player-top > .player-name {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto;
+  justify-content: start;
+  align-items: center;
+  column-gap: calc(var(--space-1) * var(--ps));
+  min-width: 0;
+  max-width: none;
+  margin-inline-end: auto;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+}
+
+.player[data-layout='pills'] .player-name > :is(.live-badge, .player-title) {
+  grid-column: 1 / -1;
+}
+
+.player[data-layout='pills'] .player-fav {
+  margin-block: calc(var(--space-1) * -1 * var(--ps));
+}
+
+.player[data-layout='pills'] .player-title {
+  max-width: 100%;
+  font-size: calc(16px * var(--ps));
+  font-weight: 700;
+}
+
+/* Picture in picture and Close (and the clock, when on) share one pill. */
+.player[data-layout='pills'] .player-top-end {
+  flex: none;
+  gap: 0;
+  padding-inline: calc(var(--space-1) * var(--ps));
+  border-radius: var(--style-radius);
+  background: var(--pill-fill);
+}
+
+.player[data-layout='pills'] .player-top-end > .layout-clock:not([hidden]) {
+  padding-inline: calc(var(--space-2) * var(--ps));
+}
+
+.player[data-layout='pills'] .player-bottom {
+  gap: calc(var(--space-3) * var(--ps));
+  padding: calc(var(--space-12) * var(--ps)) var(--style-edge) calc(var(--space-4) * var(--ps));
+}
+
+/* A faint shade under the timeline only, so it reads over a white picture. */
+.player[data-layout='pills'][data-controls-bg='gradient'] .player-bottom {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.35), transparent);
+}
+
+.player[data-layout='pills'] .style-pills {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(var(--space-2) * var(--ps));
+  min-width: 0;
+}
+
+.player[data-layout='pills'] .style-pills-start {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-2) * var(--ps));
+  min-width: 0;
+}
+
+.player[data-layout='pills'] .style-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--pill-height);
+  padding-inline: calc(var(--space-1) * var(--ps));
+  border-radius: var(--style-radius);
+  background: var(--pill-fill);
+}
+
+.player[data-layout='pills'] .style-group .player-button {
+  width: var(--pill-button);
+  height: var(--pill-button);
+  background: none;
+}
+
+.player[data-layout='pills'] .style-group .player-button:hover,
+.player[data-layout='pills'] .style-group .player-button.open {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.player[data-layout='pills'] .style-group .player-button .icon {
+  width: calc(22px * var(--ps));
+  height: calc(22px * var(--ps));
+}
+
+.player[data-layout='pills'][data-next-button='off'] .style-group > .layout-next-button {
+  display: none;
+}
+
+.player[data-layout='pills'] .style-group-sound {
+  padding-inline-end: calc(var(--space-4) * var(--ps));
+}
+
+/* The chapter playing: its own pill, a button that opens Chapters. */
+.player[data-layout='pills'] .style-group-chapter {
+  display: contents;
+}
+
+.player[data-layout='pills'] .style-group .style-chapter {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: calc(var(--space-1) * var(--ps));
+  width: auto;
+  max-width: calc(280px * var(--ps));
+  height: var(--pill-height);
+  min-width: 0;
+  padding-inline: calc(var(--space-4) * var(--ps)) calc(var(--space-2) * var(--ps));
+  border-radius: var(--style-radius);
+  background: var(--pill-fill);
+  font-family: var(--font-ui);
+  font-size: var(--style-text);
+  font-weight: 600;
+}
+
+.player[data-layout='pills'] .style-group .style-chapter:hover {
+  background: rgba(40, 40, 44, 0.8);
+}
+
+.player[data-layout='pills'] .style-group .style-chapter[hidden] {
+  display: none;
+}
+
+.player[data-layout='pills'] .style-chapter-name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player[data-layout='pills'] .style-group .style-chapter .icon {
+  flex: none;
+  width: calc(18px * var(--ps));
+  height: calc(18px * var(--ps));
+}
+
+/* ── The hub (⚙) as one menu of rows: values with a chevron, switches with a switch ── */
+
+.player:is([data-layout='pills'], [data-layout='reel']) .player-panel:has(.hub-grid) {
+  width: min(calc(340px * var(--ps)), calc(100% - var(--space-6) * 2));
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+/* One menu: the values run straight on into the rows below them, with no section gap between. */
+.player:is([data-layout='pills'], [data-layout='reel']) .player-panel-body:has(> .hub-grid) {
+  gap: 0;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-tile {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-tile:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-tile > .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: #a8a29c;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-tile-text {
+  flex: 1;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-tile-label {
+  flex: none;
+  font-size: 14px;
+  color: #fff;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-tile-value {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a8a29c;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The tiles open a page like the rows: the same chevron. */
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-tile::after,
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-chips > .chip:not([aria-pressed])::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: var(--space-1);
+  border-top: 2px solid #6f6964;
+  border-right: 2px solid #6f6964;
+  rotate: 45deg;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-row {
+  min-height: 44px;
+}
+
+/* The chips become rows: Info on screen is a switch, Controls and Shortcuts open. */
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-chips {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-2);
+  padding-top: var(--space-1);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-chips > .chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: start;
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-chips > .chip:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-chips > .chip[aria-pressed]::after {
+  content: '';
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background:
+    radial-gradient(circle at 10px 50%, #fff 7px, transparent 7.5px),
+    rgba(255, 255, 255, 0.24);
+}
+
+.player:is([data-layout='pills'], [data-layout='reel']) .hub-chips > .chip[aria-pressed='true']::after {
+  background:
+    radial-gradient(circle at 24px 50%, #fff 7px, transparent 7.5px),
+    var(--color-accent);
+}
+
+/* ── Reel ──────────────────────────────────────────────────────────────── */
+
+.player[data-layout='reel'] {
+  --reel-card: calc(220px * var(--ps));
+  --reel-still: calc(var(--reel-card) * 9 / 16);
+  /* How much of the episodes' stills shows at rest, above the window's edge. */
+  --reel-peek: calc(var(--reel-still) * 0.4);
+  --player-clear-min: calc(150px * var(--ps));
+}
+
+.player[data-layout='reel'] .player-top {
+  justify-content: flex-start;
+  gap: calc(var(--space-3) * var(--ps));
+  height: calc(96px * var(--ps));
+  padding-inline: var(--style-edge);
+}
+
+.player[data-layout='reel'][data-controls-bg='gradient'] .player-top {
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.5), transparent);
+}
+
+/* Close does what Back did (Back and Esc work as ever). */
+.player[data-layout='reel'] .player-top > .player-button:not(.cinema-close) {
+  display: none;
+}
+
+.player[data-layout='reel'] .player-top > .cinema-close {
+  flex: none;
+}
+
+.player[data-layout='reel'] .player-top > .player-name {
+  align-items: baseline;
+  gap: calc(var(--space-3) * var(--ps));
+  min-width: 0;
+  max-width: none;
+  margin-inline-end: auto;
+}
+
+.player[data-layout='reel'] .player-title {
+  flex: 0 1 auto;
+  min-width: calc(64px * var(--ps));
+  font-family: var(--font-display);
+  font-size: calc(30px * var(--ps));
+  font-weight: var(--font-display-weight, 700);
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+
+.player[data-layout='reel'] .player-top :is(.player-episode, .player-episode-full) {
+  flex: 0 1 auto;
+  font-size: calc(15px * var(--ps));
+}
+
+.player[data-layout='reel'] .player-bottom {
+  gap: calc(var(--space-2) * var(--ps));
+  padding: calc(var(--space-14) * 2 * var(--ps)) var(--style-edge) 0;
+}
+
+.player[data-layout='reel'][data-controls-bg='gradient'] .player-bottom {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.35) 55%, transparent);
+}
+
+.player[data-layout='reel'] .reel-line {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-4) * var(--ps));
+}
+
+.player[data-layout='reel'] .reel-line > .player-seek-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.player[data-layout='reel'] .reel-line > .large {
+  flex: none;
+  margin-inline-start: calc(var(--space-2) * -1 * var(--ps));
+  background: none;
+  color: var(--color-accent-hi, var(--color-accent));
+}
+
+.player[data-layout='reel'] .reel-line > .large .icon {
+  width: calc(32px * var(--ps));
+  height: calc(32px * var(--ps));
+}
+
+.player[data-layout='reel'] .reel-line > .large:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* "10:00 / 1:00:00" reads as one. */
+.player[data-layout='reel'] .reel-line > .style-duration {
+  margin-inline-start: calc((var(--space-1) - var(--space-4)) * var(--ps));
+}
+
+.player[data-layout='reel'] .reel-under {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(var(--space-4) * var(--ps));
+  min-width: 0;
+}
+
+/* "UP NEXT  Season 4": opens Episodes (every season). A film or a channel has none. */
+.player[data-layout='reel'] .reel-season {
+  display: inline-flex;
+  align-items: baseline;
+  gap: calc(var(--space-3) * var(--ps));
+  min-width: 0;
+  height: calc(40px * var(--ps));
+  padding: 0 calc(var(--space-2) * var(--ps));
+  /* Its words' padding hangs out past play's edge; physical, as the transport is left to right in every language
+     (the words inside turn right to left: below). */
+  margin-left: calc(var(--space-2) * -1 * var(--ps));
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: #fff;
+  font-family: var(--font-ui);
+  line-height: calc(40px * var(--ps));
+  white-space: nowrap;
+}
+
+.player[data-layout='reel'] .reel-season:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.player[data-layout='reel'] .reel-under[data-empty] .reel-season {
+  visibility: hidden;
+}
+
+.player[data-layout='reel'] .reel-season-eyebrow {
+  font-size: calc(11px * var(--ps));
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--style-dim);
+}
+
+.player[data-layout='reel'] .reel-season-name {
+  overflow: hidden;
+  font-size: calc(14px * var(--ps));
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+
+.player[data-layout='reel'] .reel-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(var(--space-1) * var(--ps));
+}
+
+.player[data-layout='reel'] .reel-end .player-button {
+  background: none;
+}
+
+/* Next: an icon here, like the buttons beside it; Settings → Player's switch hides it. */
+.player[data-layout='reel'] .reel-end > .layout-next-button .layout-label {
+  display: none;
+}
+
+.player[data-layout='reel'][data-next-button='off'] .reel-end > .layout-next-button {
+  display: none;
+}
+
+.player[data-layout='reel'] .reel-end .player-button:hover,
+.player[data-layout='reel'] .reel-end .player-button.open {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* The season's episodes, peeking in above the window's edge; hover or focus lifts the row, and the controls with it. */
+.player[data-layout='reel'] .reel-cards {
+  display: flex;
+  gap: calc(var(--space-3) * var(--ps));
+  height: calc(var(--reel-peek) + var(--space-3) * var(--ps));
+  margin-inline: calc(var(--style-edge) * -1);
+  padding: calc(var(--space-3) * var(--ps)) var(--style-edge) 0;
+  /* A row that scrolls (to the episode playing) even at rest; only its stills' feet are cut, by the peek. */
+  overflow: auto hidden;
+  scroll-padding-inline: var(--style-edge);
+  scrollbar-width: none;
+  interpolate-size: allow-keywords;
+  transition: height 240ms var(--ease);
+}
+
+.player[data-layout='reel'] .reel-cards:empty {
+  display: none;
+}
+
+.player[data-layout='reel'] .reel-cards:is(:hover, :focus-within) {
+  height: auto;
+  padding-bottom: calc(var(--space-5) * var(--ps));
+  overflow-x: auto;
+}
+
+.player[data-layout='reel'] .reel-card {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  flex-direction: column;
+  gap: calc(var(--space-2) * var(--ps));
+  width: var(--reel-card);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: #fff;
+  font-family: var(--font-ui);
+  text-align: start;
+}
+
+.player[data-layout='reel'] .reel-still {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 100%;
+  height: var(--reel-still);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.player[data-layout='reel'] .reel-still > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The one playing: outlined in the accent. */
+.player[data-layout='reel'] .reel-card[aria-current='true'] .reel-still::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 calc(3px * var(--ps)) var(--color-accent);
+}
+
+.player[data-layout='reel'] .reel-card:hover .reel-still {
+  filter: brightness(1.12);
+}
+
+.player[data-layout='reel'] .player-ui .reel-card:focus-visible {
+  box-shadow: none;
+}
+
+.player[data-layout='reel'] .reel-card:focus-visible .reel-still {
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.8),
+    0 0 0 4px #fff;
+}
+
+.player[data-layout='reel'] .reel-card-name {
+  overflow: hidden;
+  font-size: var(--style-text);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+
+/* ── Flavours: each Look's touch ──────────────────────────────────────── */
+
+/* Crimson: sharp corners everywhere. */
+:root[data-theme-style='crimson'] .player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) {
+  --style-radius: 2px;
+  --style-popover-radius: 2px;
+}
+
+:root[data-theme-style='crimson'] .player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) :is(.player-button, .reel-season, .reel-card, .reel-still, .hub-tile, .hub-row, .hub-chips > .chip) {
+  border-radius: 2px;
+}
+
+:root[data-theme-style='crimson'] .player[data-layout='reel'] .player-title {
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Glass: frosted pills and a light rim, not a backdrop blur (the video is drawn natively under the page). */
+:root[data-theme-style='glass'] .player[data-layout='pills'] {
+  --pill-fill: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme-style='glass'] .player[data-layout='pills'] :is(.style-group, .style-chapter, .player-top-end, .player-top > .player-button:first-child) {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme-style='glass'] .player:is([data-layout='bar'], [data-layout='pills'], [data-layout='reel']) .player-panel {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 45%), rgb(20 22 28);
+}
+
+/* Afterglow: Reel's play in its warm tone. */
+:root[data-theme-style='afterglow'] .player[data-layout='reel'] .reel-line > .large {
+  color: #ff8a64;
+}
+
+/* Arabic letters join: spacing them out breaks the word apart. */
+:root[dir='rtl'] .player[data-layout='reel'] .reel-season-eyebrow {
+  letter-spacing: 0;
+}
+
+/* Right to left: the menu's chevrons point the way the pages open, and "Up next" reads before the season. */
+:root[dir='rtl'] .player:is([data-layout='pills'], [data-layout='reel']) :is(.hub-tile, .hub-chips > .chip:not([aria-pressed]))::after {
+  rotate: -135deg;
+}
+
+:root[dir='rtl'] .player[data-layout='reel'] .reel-season {
+  direction: rtl;
+}
+
+:root[dir='rtl'] .player:is([data-layout='pills'], [data-layout='reel']) .hub-chips > .chip[aria-pressed]::after {
+  background:
+    radial-gradient(circle at 24px 50%, #fff 7px, transparent 7.5px),
+    rgba(255, 255, 255, 0.24);
+}
+
+:root[dir='rtl'] .player:is([data-layout='pills'], [data-layout='reel']) .hub-chips > .chip[aria-pressed='true']::after {
+  background:
+    radial-gradient(circle at 10px 50%, #fff 7px, transparent 7.5px),
+    var(--color-accent);
+}
+
+/* Reduce motion: the row of episodes rises at once. */
+:root[data-motion='reduce'] .player[data-layout='reel'] .reel-cards {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .player[data-layout='reel'] .reel-cards {
+    transition: none;
+  }
+}

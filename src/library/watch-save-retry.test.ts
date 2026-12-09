@@ -6,7 +6,7 @@ vi.mock('../components/toast', () => ({ toast: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
 import type { Title } from '../catalog/titles';
 import { toast } from '../components/toast';
-import { loadWatch, recordProgress } from './watch';
+import { loadWatch, recordProgress, watchWritesSettled } from './watch';
 
 const mocked = vi.mocked(invoke);
 const movie: Title = { id: 'tt1', type: 'movie', name: 'Film', genres: [], origins: [] };
@@ -55,5 +55,16 @@ describe('watch history writes that fail', () => {
     recordProgress(movie, undefined, 800, 6000);
     await vi.advanceTimersByTimeAsync(0);
     expect(toast).toHaveBeenCalledTimes(2);
+  });
+
+  // Switching profile (or quitting) waits for saves, then forgets the failed ones: they belong to the profile left.
+  it('try a failed save once more before switching profile or quitting, rather than drop it', async () => {
+    diskFull = true;
+    recordProgress(movie, undefined, 600, 6000);
+    await vi.advanceTimersByTimeAsync(0);
+    diskFull = false;
+    const before = putPositions().length;
+    await watchWritesSettled();
+    expect(putPositions().slice(before)).toEqual([600]);
   });
 });

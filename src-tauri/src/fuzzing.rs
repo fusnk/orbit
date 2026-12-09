@@ -34,6 +34,7 @@ pub fn run(target: &str, data: &[u8]) {
             crate::letterboxd::fuzz_input(data);
             crate::backup::fuzz_input(data);
             crate::collections::fuzz_input(data);
+            crate::advisory::fuzz_input(data);
             crate::awards::fuzz_input(data);
             crate::stremio::fuzz_input(data);
             crate::theme_images::fuzz_input(data);

@@ -214,7 +214,11 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 }
 
 /// Words in a `key=value` pair whose value is a secret.
-const SECRET_KEYS: [&str; 12] = ["token", "key", "secret", "password", "passwd", "pass", "auth", "session", "sig", "signature", "credential", "access"];
+/// Debrid services' names count too: addon settings write a service's key as `realdebrid=KEY`.
+const SECRET_KEYS: [&str; 15] = ["token", "key", "secret", "password", "passwd", "pass", "auth", "session", "sig", "signature", "credential", "access", "debrid", "torbox", "premiumize"];
+
+/// Words an `Authorization` header's value starts with: shown, while what follows goes.
+const AUTH_SCHEMES: [&str; 5] = ["bearer", "basic", "digest", "mediabrowser", "emby"];
 
 /// Strips what mustn't reach a log or a bug report: URLs keep only their
 /// scheme and host (paths and queries often carry keys), and file paths,
@@ -317,7 +321,10 @@ impl Redactor {
         } else {
             self.release();
             self.out.push_str(&self.gap);
-            let redacted = if self.secret_value {
+            let redacted = if self.secret_value && AUTH_SCHEMES.contains(&token.to_ascii_lowercase().as_str()) {
+                // `Authorization: Bearer …`: the scheme stays, the credential after it goes (`redact_token`).
+                token.clone()
+            } else if self.secret_value {
                 "<redacted>".to_string()
             } else if token.len() > 1 && token.starts_with(':') && is_secret_name(&self.previous) {
                 // `"token":123`: nothing between the colon and the value.
@@ -329,7 +336,9 @@ impl Redactor {
             self.out.push_str(&redacted);
         }
         self.gap.clear();
-        self.secret_value = token == ":" && is_secret_name(&self.previous);
+        // What comes next is a secret's value: after `"token":` in JSON, a header line's
+        // `X-Plex-Token:`, or `Token=` with its value in quotes (Jellyfin's `MediaBrowser … Token="…"`).
+        self.secret_value = (token == ":" && is_secret_name(&self.previous)) || names_header_secret(&token) || assigns_secret(&token);
         self.previous = token.to_ascii_lowercase();
     }
 
@@ -352,6 +361,22 @@ fn is_secret_name(name: &str) -> bool {
     SECRET_KEYS.iter().any(|k| name.contains(k))
 }
 
+/// A header line's name before its colon (`X-Plex-Token:`, `Authorization:`, `api_key:`).
+/// Only a name written as a header or an identifier is (with `-`, `_` or a capital): a
+/// plain lowercase word before a colon is prose ("token: fine").
+fn names_header_secret(token: &str) -> bool {
+    token.strip_suffix(':').is_some_and(|name| !name.is_empty() && !name.contains(':') && is_secret_name(name) && looks_like_identifier(name))
+}
+
+fn looks_like_identifier(name: &str) -> bool {
+    name.contains(['-', '_']) || name.chars().any(|c| c.is_ascii_uppercase())
+}
+
+/// `Token=` with nothing after the `=` yet: its value follows (in quotes, or after a space).
+fn assigns_secret(token: &str) -> bool {
+    token.strip_suffix('=').is_some_and(|rest| is_secret_name(rest.rsplit(['&', '|', '?']).next().unwrap_or(rest)))
+}
+
 /// After a path and one space, the rest of a name with a space in it: more
 /// folders ("My Videos/Film.mkv") or a file's name ("Star Wars.mkv").
 fn continues_path(token: &str) -> bool {
@@ -365,7 +390,8 @@ fn continues_path(token: &str) -> bool {
 }
 
 fn redact_token(token: &str, previous: &str) -> String {
-    if previous == "bearer" || previous == "basic" {
+    // After `Bearer`, also when the header's colon has no space after it (`Authorization:Bearer`).
+    if AUTH_SCHEMES[..3].iter().any(|scheme| previous == *scheme || previous.strip_suffix(scheme).is_some_and(|head| head.ends_with(':'))) {
         return "<redacted>".into();
     }
     if token.to_ascii_lowercase().starts_with("magnet:") {
@@ -380,21 +406,42 @@ fn redact_token(token: &str, previous: &str) -> String {
     // Each `&`-joined pair on its own: a query string copied outside a URL
     // (`a=1&api_key=X`) would otherwise be judged by its first key only and
     // keep the secret.
+    // Addon settings join theirs with `|` (`realdebrid=KEY|torbox=KEY`), so each of those goes on its own too.
     if token.contains('=') {
         let mut found = false;
-        let pairs: Vec<String> = token
-            .split('&')
-            .map(|pair| match pair.split_once('=') {
-                Some((key, _)) if is_secret_name(key) => {
+        let mut out = String::with_capacity(token.len());
+        for (i, pair) in token.split_inclusive(['&', '|']).enumerate() {
+            let (pair, separator) = match pair.strip_suffix(['&', '|']) {
+                Some(rest) => (rest, &pair[rest.len()..]),
+                None => (pair, ""),
+            };
+            match pair.split_once('=') {
+                // Nothing after the `=`: the value follows on its own (see `assigns_secret`).
+                Some((key, value)) if is_secret_name(key) && (!value.is_empty() || i > 0 || !separator.is_empty()) => {
                     found = true;
-                    format!("{key}=<redacted>")
+                    out.push_str(key);
+                    out.push_str("=<redacted>");
                 }
-                _ => pair.to_string(),
-            })
-            .collect();
-        if found {
-            return pairs.join("&");
+                _ => out.push_str(pair),
+            }
+            out.push_str(separator);
         }
+        if found {
+            return out;
+        }
+    }
+    // `apikey:abc` written without a space: prose puts one after a colon (with one, the value is
+    // its own word, and only a header-like name counts: see `names_header_secret`).
+    if let Some((key, value)) = token.split_once(':')
+        && !value.is_empty()
+        && !key.is_empty()
+        && !key.contains('=')
+        && is_secret_name(key)
+    {
+        if AUTH_SCHEMES.contains(&value.to_ascii_lowercase().as_str()) {
+            return token.to_string();
+        }
+        return format!("{key}:<redacted>");
     }
     if is_email(token) {
         return "<email>".into();
@@ -435,7 +482,10 @@ fn is_email(token: &str) -> bool {
 
 /// API keys, session tokens, info hashes: long runs of letters and digits mixed.
 fn looks_like_secret(token: &str) -> bool {
-    token.len() >= 24
+    // Plex's tokens are 20 characters. A date and time (`2026-10-04T13:02:03Z`) is as long, and not one.
+    let dated = token.len() > 4 && token.as_bytes()[..4].iter().all(u8::is_ascii_digit) && token.as_bytes()[4] == b'-';
+    !dated
+        && token.len() >= 20
         && token.chars().all(|c| c.is_ascii_alphanumeric() || "_-+/=.~".contains(c))
         && token.chars().any(|c| c.is_ascii_digit())
         && token.chars().any(|c| c.is_ascii_alphabetic())
@@ -449,13 +499,22 @@ pub fn log_startup(page: &str) {
     info(&format!("startup: first page painted {} ms after launch; page: {page}", since_launch()));
 }
 
+/// The last `lines` lines of `path` that pass `filter`, scrubbed again: a line an older build wrote before
+/// `redact` knew a kind of secret (a Plex token header, a debrid key in a path) would otherwise reach the report.
 fn tail(path: &Path, lines: usize, filter: impl Fn(&str) -> bool) -> Vec<String> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let found: Vec<&str> = text.lines().filter(|l| filter(l)).collect();
-    found[found.len().saturating_sub(lines)..].iter().map(|l| (*l).to_string()).collect()
+    found[found.len().saturating_sub(lines)..].iter().map(|l| redact(l)).collect()
 }
 
-/// A report for "Copy diagnostics". Everything in it was redacted when written.
+/// This run's (or the last run's) startup line: in the log before this one once the log was started again (`append`).
+fn last_startup(dir: &Path) -> Option<String> {
+    let startup = |file: &str| tail(&dir.join(file), 1, |l| l.contains(" INFO startup:")).pop();
+    startup(LOG_FILE).or_else(|| startup(OLD_LOG_FILE))
+}
+
+/// A report for "Copy diagnostics". Everything in it was redacted when written, and is again as it's read
+/// (older builds redacted less).
 fn report(db: &Db) -> String {
     let mut out = format!("Orbit {}\nOS: {} {}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
     let setting = |key: &str| db.setting(key).and_then(|v| v.as_str().map(str::to_string));
@@ -465,12 +524,11 @@ fn report(db: &Db) -> String {
         out.push_str("Log: unavailable\n");
         return out;
     };
-    let startup = tail(&dir.join(LOG_FILE), 1, |l| l.contains(" INFO startup:"));
-    out.push_str(&format!("Last startup: {}\n", startup.first().map_or("not recorded", |l| l.as_str())));
+    out.push_str(&format!("Last startup: {}\n", last_startup(dir).as_deref().unwrap_or("not recorded")));
     match std::fs::read_to_string(dir.join(CRASH_FILE)) {
         Ok(crash) => {
             out.push_str("\nLast crash:\n");
-            out.push_str(&cap(&crash, 4000));
+            out.push_str(&cap(&redact(&crash), 4000));
         }
         Err(_) => out.push_str("Last crash: none\n"),
     }
@@ -564,7 +622,39 @@ pub async fn diagnostics_open_folder() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn report_lines_written_by_an_older_build_are_scrubbed_again() {
+        let dir = std::env::temp_dir().join(format!("orbit-diag-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old.log");
+        std::fs::write(&path, "2026-12-01 WARN plex: X-Plex-Token: abcdefghij0123456789 refused\n2026-12-01 WARN GET https://addon.example/realdebrid=KEY123/manifest.json failed\n").unwrap();
+        let lines = super::tail(&path, 10, |_| true);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(lines.len(), 2);
+        assert!(!lines[0].contains("abcdefghij0123456789"), "{}", lines[0]);
+        assert!(!lines[1].contains("KEY123"), "{}", lines[1]);
+    }
+
     use super::*;
+
+    #[test]
+    fn the_last_startup_is_found_after_the_log_was_rotated() {
+        let dir = std::env::temp_dir().join(format!("orbit-diag-startup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(OLD_LOG_FILE), "2026-12-01 10:00:00 INFO startup: first page painted 900 ms after launch; page: home\n2026-12-01 10:00:01 WARN x\n").unwrap();
+        std::fs::write(dir.join(LOG_FILE), "2026-12-01 11:00:00 WARN y\n").unwrap();
+        let rotated = last_startup(&dir);
+        // A newer one in the current log wins.
+        std::fs::write(dir.join(LOG_FILE), "2026-12-01 11:00:00 WARN y\n2026-12-01 12:00:00 INFO startup: first page painted 800 ms after launch; page: home\n").unwrap();
+        let current = last_startup(&dir);
+        std::fs::remove_file(dir.join(LOG_FILE)).unwrap();
+        std::fs::remove_file(dir.join(OLD_LOG_FILE)).unwrap();
+        let none = last_startup(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(rotated.as_deref(), Some("2026-12-01 10:00:00 INFO startup: first page painted 900 ms after launch; page: home"));
+        assert_eq!(current.as_deref(), Some("2026-12-01 12:00:00 INFO startup: first page painted 800 ms after launch; page: home"));
+        assert_eq!(none, None);
+    }
 
     #[test]
     fn copied_details_are_redacted_and_cut() {
@@ -631,6 +721,45 @@ mod tests {
         assert_eq!(redact(r#"{"status":"ok"} token: fine"#), r#"{"status":"ok"} token: fine"#);
     }
 
+    /// Header lines name their secret before a colon: Plex's 20-character token is shorter
+    /// than the long-token rule, and a lowercase header name is a header all the same.
+    #[test]
+    fn header_style_secrets_go() {
+        assert_eq!(redact("X-Plex-Token: AbCdEfGh12345678IjKl"), "X-Plex-Token: <redacted>");
+        assert_eq!(redact("header x-plex-token: abcdefghijklmnopqrst sent"), "header x-plex-token: <redacted> sent");
+        assert_eq!(redact("X-Emby-Token: abc"), "X-Emby-Token: <redacted>");
+        assert_eq!(redact("api_key: abc123"), "api_key: <redacted>");
+        assert_eq!(redact("apiKey:abc123 next"), "apiKey:<redacted> next");
+        assert_eq!(redact("apikey:abc123"), "apikey:<redacted>");
+        assert_eq!(redact("Token: \"two words\" after"), "Token: \"<redacted>\" after");
+        // The scheme word stays, the credential after it goes, with or without a space after the colon.
+        assert_eq!(redact("Authorization: Bearer abc"), "Authorization: Bearer <redacted>");
+        assert_eq!(redact("Authorization:Bearer abc"), "Authorization:Bearer <redacted>");
+        assert_eq!(redact("Authorization: abc"), "Authorization: <redacted>");
+        // A plain word before a colon is prose, as before.
+        assert_eq!(redact("token: fine"), "token: fine");
+    }
+
+    /// Jellyfin's `Authorization: MediaBrowser …, Token="…"` header: the quoted value goes whole.
+    #[test]
+    fn quoted_values_after_a_secret_key_go() {
+        let header = r#"Authorization: MediaBrowser Client="Orbit", Device="Orbit on Windows", DeviceId="abc", Version="0.1.0", Token="s3cretTok""#;
+        assert_eq!(redact(header), r#"Authorization: MediaBrowser Client="Orbit", Device="Orbit on Windows", DeviceId="abc", Version="0.1.0", Token="<redacted>""#);
+        assert_eq!(redact(r#"MediaBrowser Token="abc def", x"#), r#"MediaBrowser Token="<redacted>", x"#);
+        assert_eq!(redact("password='p w' ok"), "password='<redacted>' ok");
+        assert_eq!(redact("token= abc"), "token= <redacted>");
+    }
+
+    /// Plex tokens are 20 characters; debrid keys in a pasted addon setting name their service.
+    #[test]
+    fn shorter_tokens_and_debrid_keys_go() {
+        assert_eq!(redact("got AbCdEfGh12345678IjKl back"), "got <token> back");
+        assert_eq!(redact("realdebrid=ABCDEFGHIJKLMNOP|torbox=k1"), "realdebrid=<redacted>|torbox=<redacted>");
+        assert_eq!(redact("debridApiKey=abc"), "debridApiKey=<redacted>");
+        // Short ids and ordinary words stay.
+        assert_eq!(redact("tt0903747 S01E02 1080p x265"), "tt0903747 S01E02 1080p x265");
+    }
+
     #[test]
     fn paths_with_spaces_go_whole() {
         assert_eq!(redact("read /home/sam/My Videos/Film.mkv failed"), "read <path> failed");
@@ -647,6 +776,46 @@ mod tests {
         assert_eq!(redact("read /a/b see https://x.example/y?token=1 now"), "read <path> see https://x.example/… now");
         // A secret among them is still redacted.
         assert_eq!(redact("read /a/b with Bearer abc def"), "read <path> with Bearer <redacted> def");
+    }
+
+    /// stderr reaches the system's log on Linux and macOS (journald, Console) whole: an error
+    /// there (ffmpeg's names the stream's address, debrid key and all) skips `redact`. So the
+    /// app writes through this module; only tests, debug-only lines and the message that
+    /// Orbit can't start at all (before there's a log folder) may print.
+    #[test]
+    fn nothing_prints_past_the_log() {
+        fn walk(dir: &Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, found);
+                    continue;
+                }
+                // Test-only files (`tests.rs`, `*_tests.rs`, the `*_bench.rs` timings) may print.
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+                if path.extension().is_none_or(|e| e != "rs") || name == "diagnostics.rs" || name.ends_with("tests.rs") || name.ends_with("_bench.rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                // Test modules come last in each file.
+                let app = text.split("#[cfg(test)]\nmod tests").next().unwrap_or_default();
+                let lines: Vec<&str> = app.lines().collect();
+                for (i, line) in lines.iter().enumerate() {
+                    let code = line.split("//").next().unwrap_or_default();
+                    if !(code.contains("eprintln!") || code.contains("println!") || code.contains("dbg!")) {
+                        continue;
+                    }
+                    let debug_only = lines[i.saturating_sub(2)..i].iter().any(|l| l.contains("cfg!(debug_assertions)") || l.contains("#[cfg(test)]"));
+                    let cannot_start = lines[i.saturating_sub(1)].contains("#[cfg(not(windows))]") && code.contains("Orbit: {message}");
+                    if !debug_only && !cannot_start {
+                        found.push(format!("{}:{}", path.display(), i + 1));
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        assert!(found.is_empty(), "printed past the log (use diagnostics::warn): {found:?}");
     }
 
     #[test]

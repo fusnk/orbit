@@ -68,7 +68,12 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() != "main" {
         return;
     }
-    let to_tray = app.state::<Db>().setting(CLOSE_SETTING).is_some_and(|v| v == "tray");
+    // On a Mac, closing the window leaves the app running unless the person chose to quit (as Mac apps do;
+    // Cmd+Q quits): there the setting's default is the menu bar. Elsewhere it's quitting.
+    let to_tray = match app.state::<Db>().setting(CLOSE_SETTING) {
+        Some(v) => v == "tray",
+        None => cfg!(target_os = "macos"),
+    };
     // Without a tray icon (it failed to install at startup) a hidden window
     // couldn't be brought back, so closing closes.
     let Some(tray) = app.tray_by_id(TRAY).filter(|_| to_tray) else {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRotation, FUN_DEFAULTS, holidayOn, parseFun, rouletteReel, seasonOn } from './fun';
+import { createRotation, FUN_DEFAULTS, holidayOn, parseFun, rouletteReel, seasonOn, thanksgivingDay } from './fun';
 
 /** A repeatable stand-in for Math.random. */
 function seeded(seed: number): () => number {
@@ -20,10 +20,23 @@ describe('seasonOn', () => {
   });
 
   // November had nothing at all: Halloween's bat went on the 31st and Thanksgiving was skipped.
-  it('is Thanksgiving through November', () => {
+  it('is Thanksgiving from 1 November to the day itself', () => {
     expect(on(11, 1)).toBe('thanksgiving');
     expect(on(11, 26)).toBe('thanksgiving');
-    expect(on(11, 30)).toBe('thanksgiving');
+  });
+
+  // It stayed Thanksgiving to the end of November (Sunday 29 November 2026 included).
+  it('turns to Christmas the day after Thanksgiving, whatever the year', () => {
+    expect(on(11, 27)).toBe('christmas');
+    expect(on(11, 29)).toBe('christmas');
+    expect(on(11, 30)).toBe('christmas');
+    // 2027: Thursday 25th. 2029: Thursday 22nd. 2030: Thursday 28th.
+    expect(seasonOn(new Date(2027, 10, 25, 23, 55))).toBe('thanksgiving');
+    expect(seasonOn(new Date(2027, 10, 26, 0, 5))).toBe('christmas');
+    expect(seasonOn(new Date(2029, 10, 22, 12))).toBe('thanksgiving');
+    expect(seasonOn(new Date(2029, 10, 23, 12))).toBe('christmas');
+    expect(seasonOn(new Date(2030, 10, 28, 12))).toBe('thanksgiving');
+    expect(seasonOn(new Date(2030, 10, 29, 12))).toBe('christmas');
   });
 
   it('is Christmas through December', () => {
@@ -118,5 +131,11 @@ describe('rouletteReel', () => {
 
   it('is just the pick when there is nothing else', () => {
     expect(rouletteReel('pick', [], 10)).toEqual(['pick']);
+  });
+});
+
+describe('thanksgivingDay', () => {
+  it('is the fourth Thursday of November', () => {
+    expect([2025, 2026, 2027, 2028, 2029, 2030].map(thanksgivingDay)).toEqual([27, 26, 25, 23, 22, 28]);
   });
 });

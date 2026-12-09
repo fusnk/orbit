@@ -20,6 +20,7 @@ import { titleHandlers } from '../detail/open';
 import { createFilterBar } from './filter-bar';
 import { activeCount, DEFAULT_FILTERS, discoverQuery, fixedBy, loadFilters, saveFilters, type DiscoverFilters, type DiscoverSpec, type Kind } from './filters';
 import { exploreMenu, loadHidden, removeHiddenCards, visible } from './state';
+import { nearObserver } from '../../lib/near-view';
 import '../discover/discover.css';
 import '../streaming/service.css';
 
@@ -53,6 +54,8 @@ export function createGridPage(source: GridSource, ctx: RoomContext, start: Kind
   let shown = 0;
   let loading = false;
   let done = false;
+  /** The last page failed: its message stays up until Try again (see `pager`). */
+  let failed = false;
   let generation = 0;
   /** Titles already shown, so a page that repeats one (lists shift while you scroll) doesn't show it twice. */
   const seen = new Set<string>();
@@ -120,6 +123,7 @@ export function createGridPage(source: GridSource, ctx: RoomContext, start: Kind
     page = 0;
     shown = 0;
     done = false;
+    failed = false;
     loading = false;
     grid.removeAttribute('aria-busy');
     loadMore();
@@ -163,7 +167,12 @@ export function createGridPage(source: GridSource, ctx: RoomContext, start: Kind
       })
       .catch((err: unknown) => {
         if (current !== generation) return;
-        status.replaceChildren(errorState({ title: t('explore.grid.failed'), err, retry: loadMore, go: ctx.go, service: source.service ?? 'tmdb' }));
+        failed = true;
+        const retry = () => {
+          failed = false;
+          loadMore();
+        };
+        status.replaceChildren(errorState({ title: t('explore.grid.failed'), err, retry, go: ctx.go, service: source.service ?? 'tmdb' }));
       })
       .finally(() => {
         if (current !== generation) return;
@@ -172,9 +181,11 @@ export function createGridPage(source: GridSource, ctx: RoomContext, start: Kind
       });
   }
 
-  const pager = new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting)) loadMore();
-  }, { rootMargin: '600px' });
+  // Not after a failure: its message is shorter than the skeletons it replaced, which moves the end of the grid into
+  // view, and asking again by itself put the skeletons back over the message (Movies and TV Shows do the same).
+  const pager = nearObserver((entries) => {
+    if (!failed && entries.some((e) => e.isIntersecting)) loadMore();
+  }, '200% 0px');
   pager.observe(sentinel);
   const stopHiding = removeHiddenCards(root);
   root.addEventListener(

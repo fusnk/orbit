@@ -48,6 +48,7 @@ vi.mock('../../catalog/tmdb', () => ({
   servicePage: (_service: string, _region: string, kind: string, _genre: unknown, page: number) => new Promise((answer) => calls.push({ kind, page, answer })),
 }));
 vi.mock('../../components/cards', () => ({ asyncRail: () => new FakeEl(), gridSkeletons: () => [], rankedCard: () => new FakeEl() }));
+vi.mock('../../components/scroll-fade', () => ({ scrollFade: (row: unknown) => row }));
 vi.mock('../../lib/art-hue', () => ({ artHue: async () => null }));
 vi.mock('../../lib/dom', () => ({
   h: (_tag: string, attrs: { class?: string } | undefined, ...children: unknown[]) => {

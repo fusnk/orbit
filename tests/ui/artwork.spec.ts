@@ -38,7 +38,8 @@ test('the Live TV guide: no broken-image icons', async ({ page }) => {
 test("an addon's catalog preview: no broken-image icons", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await open(page, 'room=addons');
-  await page.getByRole('button', { name: 'Details' }).filter({ visible: true }).first().click();
+  await page.locator('.addons-page .addon-row').first().getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Details' }).click();
   await page.getByRole('button', { name: 'Preview' }).filter({ visible: true }).first().click();
   await expect(page.locator('.meta-card').first()).toBeVisible();
   await page.locator('.meta-grid').scrollIntoViewIfNeeded();
@@ -66,3 +67,36 @@ for (const query of PAGES) {
     }
   });
 }
+
+// A film page's info line wrapped between its two streaming logos, leaving one alone on the next line.
+for (const width of [1920, 1100]) {
+  test(`${width}px: a title page's streaming logos stay together on one line`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1080 });
+    await page.goto('/tests/ui/app.html?room=home&title=The Last Harbor');
+    await page.waitForFunction(() => 'orbitTest' in window);
+    expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+    await page.evaluate(() => window.orbitTest.settled());
+    const tops = await page.locator('.detail-hero .hero-tags .watch-badge').evaluateAll((all) => all.map((badge) => Math.round(badge.getBoundingClientRect().top)));
+    expect(tops.length).toBeGreaterThan(1);
+    expect(new Set(tops).size).toBe(1);
+  });
+}
+
+// "No artwork" flashed on every poster of a fresh search while the pictures were still on their way.
+test('a poster still loading says no "No artwork"; one that failed does', async ({ page }) => {
+  await page.goto('/tests/ui/app.html?room=movies');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  await page.evaluate(() => window.orbitTest.ready);
+  const label = (frame: string) =>
+    page.evaluate((sel) => getComputedStyle(document.querySelector(sel)!.querySelector('.no-art-label')!).visibility, frame);
+  // A picture that never arrives: still loading.
+  await page.evaluate(() => {
+    const frame = [...document.querySelectorAll('.poster-frame')].find((f) => f.querySelector(':scope > .art') && f.checkVisibility({ visibilityProperty: true }) && f.getBoundingClientRect().top < innerHeight)!;
+    frame.id = 'loading-frame';
+    frame.querySelector<HTMLImageElement>(':scope > .art')!.classList.remove('loaded');
+  });
+  expect(await label('#loading-frame')).toBe('hidden');
+  // Failed for good: the picture is gone and the frame says so.
+  await page.evaluate(() => document.querySelector('#loading-frame > .art')!.remove());
+  expect(await label('#loading-frame')).toBe('visible');
+});

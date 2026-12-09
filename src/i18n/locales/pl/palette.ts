@@ -4,6 +4,7 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.label': 'Paleta poleceń',
   'palette.placeholder': 'Szukaj tytułów, ustawień, dodatków i akcji',
   // Group headings
+  'palette.group.context': 'Ten tytuł',
   'palette.group.recent': 'Ostatnie',
   'palette.group.suggested': 'Propozycje',
   'palette.group.yours': 'Twoje',
@@ -41,9 +42,14 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.action.install-addon': 'Zainstaluj dodatek…',
   'palette.action.addon-updates': 'Sprawdź aktualizacje dodatków',
   // The key hints along the bottom
+  'palette.context.library-add': 'Zapisz na później',
+  'palette.context.library-remove': 'Usuń ze swojej listy',
+  'palette.context.download': 'Zachowaj kopię do oglądania offline',
+  'palette.context.more': 'Wybierz źródło, dodaj do listy i więcej',
   'palette.hint.move': 'Przejdź',
   'palette.hint.open': 'Otwórz',
   'palette.hint.groups': 'Następna grupa',
+  'palette.hint.filter': 'Filtruj',
   'palette.hint.close': 'Zamknij',
   // Other words people may type for each Settings category
   'palette.keywords.general': 'język uruchamianie otwieranie zamykanie okno zasobnik skala powiększenie ruch efekty dostępność powiadomienia kopia zapasowa przywracanie diagnostyka dzienniki import trakt letterboxd',

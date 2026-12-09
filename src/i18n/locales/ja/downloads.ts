@@ -82,6 +82,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'システムのキーチェーンがロックされているため、保存されたリンクを開けません。',
   'downloads.error.storage': 'Orbitはダウンロードの詳細を保存できませんでした。',
   'downloads.error.not-found': 'このダウンロードは存在しません。',
+  'downloads.error.cloud-gone': 'このファイルはDebridアカウントにもうありません。',
   'downloads.error.missing': 'ファイルが移動または削除されました。再試行すると、もう一度ダウンロードします。',
   'downloads.error.invalid': 'この作品はダウンロードできません。',
   'downloads.error.unknown': 'ダウンロードが予期せず停止しました。もう一度お試しください。',

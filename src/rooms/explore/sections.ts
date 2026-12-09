@@ -12,10 +12,11 @@ import { letterboxdListPage, type LetterboxdListRef } from '../../catalog/letter
 import { allowedTitles, limited } from '../../catalog/parental';
 import { regionName, streamingRegion } from '../../catalog/streaming';
 import { seasonalList, seasonalQuery, whatsNewQuery, type DiscoverQuery, type WhatsNewId } from '../../catalog/whats-new';
-import { favouriteActor, genrePairOfDay, interleave } from '../../catalog/taste';
-import { awardPage, castFor, genreArt, servicePage, tmdbSourcePage, type Award, type StreamingService } from '../../catalog/tmdb';
+import { favouriteActor, genrePairOfDay, interleave, recommendable } from '../../catalog/taste';
+import { awardPage, castFor, genreArt, servicePage, streamingServices, tmdbList, tmdbSourcePage, type Award, type StreamingService } from '../../catalog/tmdb';
+import { PICK_LABELS, pickPlan, themesOfDay, type ThemeId } from '../home/picks';
 import type { Title } from '../../catalog/titles';
-import { asyncRail, rail } from '../../components/cards';
+import { asyncRail, rail, spotlightCard } from '../../components/cards';
 import { icon } from '../../components/icons';
 import { language, locale, t, tn, type MessageKey } from '../../i18n';
 import { h } from '../../lib/dom';
@@ -43,6 +44,10 @@ export interface SectionDeps {
   services(): Promise<{ services: StreamingService[]; region: string }>;
   /** The Discovery Queue's titles. */
   queue(): Promise<Title[]>;
+  /** Titles like the person's thumbs-up and recent watching, not yet seen or saved ("We think you'll love this"). */
+  forYou(): Promise<Title[]>;
+  /** Shares titles out among the themed rows, so each shows in one only (picks.ts `claimer`). */
+  claim<T extends { id: string }>(owner: string, titles: readonly T[]): T[];
   now: number;
 }
 
@@ -212,7 +217,7 @@ const MAX_CAST_LOOKUPS = 8;
 
 const actor = async (deps: SectionDeps): Promise<HTMLElement | null> => {
   const watched = tasteWatched()
-    .filter((title) => /^tt\d+$/.test(title.id) && (title.type === 'movie' || title.type === 'series'))
+    .filter(recommendable)
     .slice(0, MAX_CAST_LOOKUPS);
   const casts = await Promise.all(watched.map((title) => castFor(title).catch(() => null)));
   const favourite = favouriteActor(casts.filter((cast) => cast !== null));
@@ -320,8 +325,152 @@ const collections = async (deps: SectionDeps): Promise<HTMLElement> => {
   return collectionsRail({ title: t('explore.collections.title'), collections: customCollections(), style: 'poster', ctx: deps.ctx });
 };
 
+const forYou = (deps: SectionDeps): HTMLElement =>
+  row(deps, { title: t('explore.for-you.title'), load: () => deps.forYou() });
+
+/** Themed rows a section holds: Discover's sixteen themes, in the day's order, in four runs between other sections. */
+export const THEMES_PER_SECTION = 4;
+
+type ThemeFetch = { theme: ThemeId; kinds: Kind[]; grid: ReturnType<typeof discoverGrid>; result: PromiseSettledResult<Title[]> };
+
+/** A theme's queries (films and shows), for its row and its "See all" grid (a tab for each); null for a pick that isn't one. */
+function themeQuery(theme: ThemeId): { kinds: Kind[]; grid: ReturnType<typeof discoverGrid> } | null {
+  const plan = pickPlan(theme);
+  const queries = 'queries' in plan ? plan.queries : 'query' in plan ? [plan.query] : [];
+  const byKind = new Map(queries.map((query) => [query.media === 'movie' ? ('movie' as Kind) : ('series' as Kind), query]));
+  if (!byKind.size) return null;
+  return {
+    kinds: [...byKind.keys()],
+    grid: discoverGrid(discoverSpec((kind) => byKind.get(kind)?.filters ?? {}, (kind) => byKind.get(kind)?.sort ?? 'popularity.desc')),
+  };
+}
+
+/** Titles a themed row holds at most (its two lists woven together); "See all" has the rest. */
+const THEME_ROW_SIZE = 20;
+
+/**
+ * A theme's first page of each kind, woven together, so its row mixes films and shows. One kind failing leaves the
+ * other's titles (as the services rows do); only both failing fails the row.
+ */
+async function themeTitles(kinds: readonly Kind[], grid: ReturnType<typeof discoverGrid>): Promise<Title[]> {
+  const pages = await Promise.allSettled(kinds.map((kind) => grid.load(kind, 1)));
+  if (pages.every((page) => page.status === 'rejected')) throw (pages[0] as PromiseRejectedResult).reason;
+  return visible(interleave(pages.map((page) => (page.status === 'fulfilled' ? (page.value?.titles ?? []) : [])), undefined, THEME_ROW_SIZE));
+}
+
+/**
+ * A themed row from its first answer: the titles no row above it took, and "See all" its whole query as a grid.
+ * Retry (after a failure) asks again. A spotlight row is wide stills with logos and Play / Details. The row's title
+ * stands alone, as a streaming service's do; the line about the theme heads its "See all" page.
+ */
+function themeRow(deps: SectionDeps, fetched: ThemeFetch, spotlight: boolean): HTMLElement {
+  const { theme, kinds, grid } = fetched;
+  const title = t(PICK_LABELS[theme]);
+  const hint = t(`${PICK_LABELS[theme]}.hint` as MessageKey);
+  let first: PromiseSettledResult<Title[]> | null = fetched.result;
+  const load = async () => {
+    const answer = first;
+    first = null;
+    if (answer?.status === 'rejected') throw answer.reason;
+    return answer ? answer.value : deps.claim(theme, await themeTitles(kinds, grid));
+  };
+  const page = { title, eyebrow: hint, kinds: [...kinds], ...grid };
+  if (!spotlight) return row(deps, { title, load, grid: page });
+  return spotlightRail(deps, title, load, () => deps.ctx.open(createGridPage(page, deps.ctx)));
+}
+
+/** A row of spotlight cards (wide stills with logos, Play and Details). */
+function spotlightRail(deps: SectionDeps, title: string, load: () => Promise<Title[]>, onSeeAll?: () => void): HTMLElement {
+  return asyncRail({
+    title,
+    variant: 'spotlight',
+    onSeeAll,
+    go: deps.ctx.go,
+    load: async () => (await load()).map((found) => deps.menu(spotlightCard(found, () => deps.openDetail(found), () => deps.play(found)), found)),
+  });
+}
+
+/**
+ * A run of themed rows. Their first pages are fetched together and shared out in the order the rows show (so
+ * which row keeps a title doesn't depend on which answered first); rows left too thin drop out, and the second
+ * row still standing is drawn as the spotlight, so a dropped row never takes the wide one with it.
+ */
+const themes =
+  (part: number) =>
+  async (deps: SectionDeps): Promise<HTMLElement | null> => {
+    const mine = themesOfDay(deps.now).slice(part * THEMES_PER_SECTION, (part + 1) * THEMES_PER_SECTION);
+    const queries = mine.flatMap((theme) => {
+      const query = themeQuery(theme);
+      return query ? [{ theme, ...query }] : [];
+    });
+    const answers = await Promise.allSettled(queries.map(({ kinds, grid }) => themeTitles(kinds, grid)));
+    const fetched: ThemeFetch[] = queries.map((query, i) => {
+      const answer = answers[i]!;
+      // A failed row stays (its box says why, once for all of them); a loaded one keeps what's still free.
+      return { ...query, result: answer.status === 'rejected' ? answer : { status: 'fulfilled', value: deps.claim(query.theme, answer.value) } };
+    });
+    const kept = fetched.filter((f) => f.result.status === 'rejected' || f.result.value.length > 0);
+    const spotlightAt = kept.filter((f) => f.result.status === 'fulfilled')[1];
+    const rows = kept.map((f) => themeRow(deps, f, f === spotlightAt));
+    return rows.length ? h('div', { class: 'explore-stack' }, ...rows) : null;
+  };
+
+/**
+ * "Everyone's talking about this": what's trending today, films and shows (the banner leads with this week's), as
+ * wide stills with their logos and Play / Details. Titles the person has started, and ones without wide art, are
+ * left to other rows; the themed rows don't repeat what it shows.
+ */
+const talkedAbout = (deps: SectionDeps): HTMLElement =>
+  spotlightRail(deps, t('explore.talked-about.title'), async () => {
+    const [films, shows] = await Promise.all([tmdbList('movies-today'), tmdbList('series-today')]);
+    const fresh = interleave([films ?? [], shows ?? []]).filter((title) => title.background && !lastWatchedAt(title.id));
+    return deps.claim('talked-about', visible(fresh));
+  });
+
+/** Most-known services first; the person's own picks lead. */
+const MAX_PLATFORMS = 12;
+
+/** "Browse by platform": the streaming services in the person's country, their logos from TMDB, each opening its page. */
+const platforms = async (deps: SectionDeps): Promise<HTMLElement | null> => {
+  const { services: picked, region } = await deps.services();
+  // The services offered in the person's country (a US-only one would open an empty page elsewhere).
+  const all = await streamingServices(region).catch(() => null);
+  const shown = [...picked, ...(all ?? []).filter((s) => !picked.some((p) => p.key === s.key))].slice(0, MAX_PLATFORMS);
+  if (shown.length < 2) return null;
+  return tileRow(
+    t('explore.platforms.title'),
+    shown.map((service) => {
+      const tile = h(
+        'button',
+        { class: 'platform-tile', 'data-focus-id': `platform:${service.key}`, 'aria-label': service.name },
+        h('span', { class: 'platform-logo', 'aria-hidden': 'true' }, service.logo ? platformLogo(service.logo, service.name) : initialOf(service.name)),
+        h('span', { class: 'platform-name', 'aria-hidden': 'true' }, service.name),
+      );
+      tile.addEventListener('click', () => deps.ctx.open(createServicePage(service, region, deps.ctx)));
+      return tile;
+    }),
+  );
+};
+
+/** A service's name's first letter or digit, standing in for its logo. */
+const initialOf = (name: string) => name.match(/[\p{L}\p{N}]/u)?.[0] ?? '';
+
+/** A service's logo; one that doesn't load leaves its initial rather than a broken image or an empty plate. */
+function platformLogo(src: string, name: string): HTMLElement {
+  const img = h('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  img.addEventListener('error', () => img.replaceWith(initialOf(name)), { once: true });
+  return img;
+}
+
 /** Discover's sections by id (the banner is index.ts's), each needing TMDB or not. */
 export const SECTION_BUILDERS: Record<string, { tmdb: boolean; label: () => string; build(deps: SectionDeps): HTMLElement | null | Promise<HTMLElement | null> }> = {
+  'for-you': { tmdb: true, label: () => t('explore.for-you.title'), build: forYou },
+  'themes-1': { tmdb: true, label: () => t('explore.themes.label', { n: '1' }), build: themes(0) },
+  'themes-2': { tmdb: true, label: () => t('explore.themes.label', { n: '2' }), build: themes(1) },
+  'themes-3': { tmdb: true, label: () => t('explore.themes.label', { n: '3' }), build: themes(2) },
+  'themes-4': { tmdb: true, label: () => t('explore.themes.label', { n: '4' }), build: themes(3) },
+  'talked-about': { tmdb: true, label: () => t('explore.talked-about.title'), build: talkedAbout },
+  platforms: { tmdb: true, label: () => t('explore.platforms.title'), build: platforms },
   surprise: { tmdb: false, label: () => t('explore.surprise.label'), build: surprise },
   queue: { tmdb: true, label: () => t('explore.queue.title'), build: queue },
   genres: { tmdb: true, label: () => t('explore.genres.title'), build: genres },

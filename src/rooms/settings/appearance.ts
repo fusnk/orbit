@@ -23,6 +23,8 @@ import { titleCard } from '../title-card';
 import { coloursSection } from './themes';
 import { choices, row } from './playback';
 import { previewAmbient } from '../ambient';
+import { libraryEntries } from '../../library/library';
+import { recentlyWatched } from '../../library/watch';
 import { AMBIENT_AFTER_CHOICES, ambientPrefs, setAmbientPrefs, type AmbientPrefs } from '../ambient/settings';
 import { icon } from '../../components/icons';
 import { setNavLayout, type LookAppearance } from '../../theme/engine';
@@ -35,8 +37,11 @@ import { funPrefs, setFun } from '../../app/fun-settings';
 import type { FunPrefs } from '../../lib/fun';
 import { ambientFollowUpsShown, showDependents, whileOnPage } from './dependent-rows';
 import { errorText } from '../../components/state-message';
-import { isAndroid } from '../../lib/platform';
+import { isAndroid, isMac } from '../../lib/platform';
 import { posterRows } from './posters';
+import { badgePackRow } from './badge-pack';
+import { createSlider } from '../../components/slider';
+import { glassTint, setGlassTint, TINT_MAX, TINT_MIN, type TintMode } from '../../theme/glass-tint';
 
 /** General → Comfort & accessibility: interface scale, reduce motion, reduce visual effects. */
 export function comfortRows(): HTMLElement[] {
@@ -49,7 +54,7 @@ export function comfortRows(): HTMLElement[] {
     ),
     row(
       t('settings.appearance.motion'),
-      t(isAndroid ? 'settings.appearance.motion-hint-android' : 'settings.appearance.motion-hint'),
+      t(isAndroid ? 'settings.appearance.motion-hint-android' : isMac ? 'settings.appearance.motion-hint-mac' : 'settings.appearance.motion-hint'),
       choices(t('settings.appearance.motion'), [['system', t('settings.common.system')], ['reduce', t('settings.common.on')], ['full', t('settings.common.off')]] as const, a.motion, (motion) => set({ motion })),
     ),
     effectsRow(a.effects),
@@ -86,8 +91,10 @@ export function appearancePanel(): HTMLElement {
 function rows(redraw: () => void): HTMLElement[] {
   const a = appearance();
 
-  // A sample card, so shape, size, corner and score changes show straight away.
-  const sample: Title = { id: 'preview', type: 'movie', name: t('settings.appearance.preview'), rating: '8.1', genres: [], origins: [] };
+  // A sample card, so shape, size, corner and score changes show straight away. It borrows a poster from the
+  // library (or what's been watched): without one it read "No artwork", as if something had failed.
+  const poster = [...libraryEntries().map((e) => e.title), ...recentlyWatched()].find((title) => title.poster)?.poster;
+  const sample: Title = { id: 'preview', type: 'movie', name: t('settings.appearance.preview'), rating: '8.1', genres: [], origins: [], ...(poster ? { poster } : {}) };
   const preview = h('div', { class: 'poster-preview', 'aria-hidden': 'true' }, titleCard(sample, () => {}));
 
   const studio = h('button', { class: 'button primary large' }, icon('palette'), t('studio.open'));
@@ -97,6 +104,7 @@ function rows(redraw: () => void): HTMLElement[] {
     h('div', { class: 'setting-row studio-open-row appearance-section' }, h('div', { class: 'setting-text' }, h('span', { class: 'setting-label' }, t('studio.title')), h('span', { class: 'setting-hint' }, t('studio.open-hint'))), studio),
     h('h3', { class: 'settings-subheading appearance-section' }, t('settings.appearance.colours')),
     coloursSection(redraw),
+    ...glassTintRows(),
     ...menuSection(),
 
     h('h3', { class: 'settings-subheading appearance-section' }, t('settings.appearance.backgrounds')),
@@ -108,6 +116,7 @@ function rows(redraw: () => void): HTMLElement[] {
       choices(t('settings.appearance.hero-count'), HERO_COUNTS.map((n) => [n, new Intl.NumberFormat(locale()).format(n)] as const), a.heroCount, (heroCount) => set({ heroCount })),
     ),
     wallpaperRow(),
+    switchRow('settingsBackdrop', a.settingsBackdrop, 'settings.appearance.backdrop', 'settings.appearance.backdrop-hint'),
 
     h('h3', { class: 'settings-subheading appearance-section' }, t('settings.appearance.title-pages')),
     row(
@@ -118,6 +127,7 @@ function rows(redraw: () => void): HTMLElement[] {
         [
           ['classic', t('showcase.setting.classic')],
           ['showcase', t('showcase.setting.showcase')],
+          ['panel', t('showcase.setting.panel')],
         ] as const,
         a.detailLayout,
         (detailLayout) => set({ detailLayout }),
@@ -126,6 +136,7 @@ function rows(redraw: () => void): HTMLElement[] {
     lookRow(DETAIL_BACKGROUND),
     logosRow(a.logos),
     qualityBadgesRow(a.qualityBadges),
+    badgePackRow(),
     ageRatingsRow(a.ageRatings),
     whereToWatchRow(a.whereToWatch),
 
@@ -162,6 +173,31 @@ function rows(redraw: () => void): HTMLElement[] {
     ...extrasSection(),
     ...ambientSection(),
   ];
+}
+
+/**
+ * With the Glass style: how strong the liquid glass's tint is in a light theme and in a dark one, for the theme
+ * in use (each theme keeps its own; glass-tint.ts).
+ */
+function glassTintRows(): HTMLElement[] {
+  if (document.documentElement.dataset.themeStyle !== 'glass') return [];
+  const percent = new Intl.NumberFormat(locale(), { style: 'percent' });
+  const slider = (mode: TintMode, label: MessageKey) =>
+    row(
+      t(label),
+      t('settings.appearance.glass-tint-hint'),
+      createSlider({
+        label: t(label),
+        min: TINT_MIN * 100,
+        max: TINT_MAX * 100,
+        step: 5,
+        value: Math.round(glassTint(mode) * 100),
+        format: (value) => percent.format(value / 100),
+        focusId: `glass-tint-${mode}`,
+        onInput: (value) => void setGlassTint(mode, value / 100).catch(failed),
+      }),
+    );
+  return [slider('light', 'settings.appearance.glass-tint-light'), slider('dark', 'settings.appearance.glass-tint-dark')];
 }
 
 const MENU_NAMES: Record<NavPosition, MessageKey> = { top: 'studio.layout.top', sidebar: 'studio.layout.sidebar', rail: 'studio.layout.rail', dock: 'studio.layout.dock', cinematic: 'studio.layout.cinematic', arc: 'orbitlook.nav' };
@@ -300,7 +336,7 @@ function logosRow(on: boolean): HTMLElement {
 
 /** 4K, HDR, Atmos… on title pages (rooms/detail/quality.ts). Off also stops a title page asking for its sources before Play. */
 /** A switch for one of the appearance settings, saved at once. */
-function switchRow(field: 'cardActions' | 'cardTitles', on: boolean, label: MessageKey, hint: MessageKey): HTMLElement {
+function switchRow(field: 'cardActions' | 'cardTitles' | 'settingsBackdrop', on: boolean, label: MessageKey, hint: MessageKey): HTMLElement {
   const toggle = createSwitch('', on, (value) => set({ [field]: value }));
   toggle.setAttribute('aria-label', t(label));
   return row(t(label), t(hint), toggle);
@@ -357,6 +393,7 @@ function extrasSection(): HTMLElement[] {
     item('quips', t('fun.settings.quips'), t('fun.settings.quips-hint')),
     item('hints', t('fun.settings.hints'), t('fun.settings.hints-hint')),
     item('seasonal', t('fun.settings.seasonal'), t('fun.settings.seasonal-hint')),
+    item('snow', t('fun.settings.snow'), t('fun.settings.snow-hint')),
     item('languages', t('funlangs.setting'), t('funlangs.setting-hint')),
   ];
 }

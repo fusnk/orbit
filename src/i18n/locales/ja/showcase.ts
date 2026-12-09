@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 export const showcase: Catalog<typeof source> = {
   // Settings → Appearance → Title page.
   'showcase.setting.label': '作品ページ',
-  'showcase.setting.hint': 'クラシックはアートワークをカード内に表示します。ショーケースはアートワークをウィンドウ全体に広げ、詳細を下のセクションに表示します。',
+  'showcase.setting.hint': 'クラシックはアートワークをカード内に表示します。ショーケースはアートワークをウィンドウ全体に広げ、詳細を下のセクションに表示します。パネルはぼかしたアートワークの上にシートで表示し、エピソードをリストで並べます。',
   'showcase.setting.classic': 'クラシック',
   'showcase.setting.showcase': 'ショーケース',
+  'showcase.setting.panel': 'パネル',
+  'panel.more': 'もっと見る',
   // The hero.
   'showcase.start-episode': 'S{season} · E{episode}を再生',
   'showcase.ends-at': '{time}に終了',

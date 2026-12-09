@@ -6,11 +6,12 @@
 import { airTimeLabel } from '../../catalog/air-times';
 import { formatClock } from '../../lib/clock';
 import { releaseMoment, type CalendarEvent } from '../../catalog/ical';
-import { chipUntil, comingSoon, dayOffset, isOut, premiere, shortUntil, weekColumns, whenLine, type RadarRelease } from '../../catalog/release-radar';
+import { agoIn, chipUntil, comingSoon, dayOffset, isOut, premiere, shortUntil, weekColumns, whenLine, type RadarRelease } from '../../catalog/release-radar';
 import type { Episode, Title } from '../../catalog/titles';
 import { artImage, backdropImage, posterCard, rail } from '../../components/cards';
 import { openDrawer } from '../../components/drawer';
 import { icon } from '../../components/icons';
+import { glowIfDark } from '../../components/title-logo';
 import { locale, t } from '../../i18n';
 import { h } from '../../lib/dom';
 import { inLibrary, toggleLibrary } from '../../library/library';
@@ -80,8 +81,10 @@ function whenText(offset: number, day: Date, at?: number): string {
       return t('radar.when.weekday', { day: weekdayLong.format(when.day) });
     case 'date':
       return t('radar.when.date', { date: dayMonth.format(when.day) });
-    case 'past':
-      return t('radar.when.past', { ago: new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(-when.days, 'day') });
+    case 'past': {
+      const ago = agoIn(when.days);
+      return t('radar.when.past', { ago: new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(-ago.value, ago.unit) });
+    }
   }
 }
 
@@ -90,6 +93,7 @@ function titleMark(title: Title): HTMLElement {
   const name = h('h3', { class: 'radar-featured-title' }, title.name);
   if (!title.logo) return name;
   const logo = h('img', { class: 'radar-featured-logo', src: title.logo, alt: title.name, decoding: 'async' });
+  glowIfDark(logo, title.logo);
   logo.addEventListener('error', () => logo.replaceWith(name), { once: true });
   return h('h3', { class: 'radar-featured-title has-logo' }, logo);
 }
@@ -132,7 +136,7 @@ export function featuredCard(r: RadarItem, today: Date, actions: RadarActions): 
   return h(
     'section',
     { class: 'radar-featured', 'aria-label': t('radar.featured') },
-    h('div', { class: 'radar-featured-art', 'aria-hidden': 'true' }, backdropImage(r.title, 'radar-featured-image', true)),
+    h('div', { class: 'radar-featured-art', 'aria-hidden': 'true' }, backdropImage(r.title, 'radar-featured-image', true, true)),
     h(
       'div',
       { class: 'radar-featured-body' },

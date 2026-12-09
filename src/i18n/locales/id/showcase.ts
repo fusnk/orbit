@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 export const showcase: Catalog<typeof source> = {
   // Settings → Appearance → Title page.
   'showcase.setting.label': 'Halaman judul',
-  'showcase.setting.hint': 'Klasik menyimpan gambar dalam kartu. Showcase membentangkannya di seluruh jendela, dengan detail di bagian-bagian di bawahnya.',
+  'showcase.setting.hint': 'Klasik menyimpan gambar dalam kartu. Showcase membentangkannya di seluruh jendela, dengan detail di bagian-bagian di bawahnya. Panel menaruhnya di lembar di atas gambar yang diburamkan, dengan episode dalam daftar.',
   'showcase.setting.classic': 'Klasik',
   'showcase.setting.showcase': 'Showcase',
+  'showcase.setting.panel': 'Panel',
+  'panel.more': 'lainnya',
   // The hero.
   'showcase.start-episode': 'Mulai S{season} · E{episode}',
   'showcase.ends-at': 'Selesai pukul {time}',

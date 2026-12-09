@@ -73,7 +73,10 @@ function describeAll(root: ParentNode): void {
 /** The scores the setting shows, said once: none with it off, the first with Minimal, all with Full. */
 function describe(card: HTMLElement): void {
   const said = shownScores(cardScores.get(card) ?? [], appearance().posterRatings).map((s) => t(s.outOf === 5 ? 'posters.score-of-5' : 'posters.score', { site: SITE_NAMES[s.site], value: s.value }));
-  if (said.length) card.setAttribute('aria-description', t('posters.description', { scores: formatList(said) }));
+  // Only when it changed: a kept page brought up to date has hundreds of cards, nearly all still right.
+  const description = said.length ? t('posters.description', { scores: formatList(said) }) : null;
+  if (description === card.getAttribute('aria-description')) return;
+  if (description) card.setAttribute('aria-description', description);
   else card.removeAttribute('aria-description');
 }
 

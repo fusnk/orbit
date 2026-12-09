@@ -49,7 +49,8 @@ export function debridSection({ intro }: { intro?: string } = {}): HTMLElement {
     body.append(element, message);
   }
 
-  function draw(provider: (typeof CLOUD_PROVIDERS)[number], account: CloudAccount | undefined): void {
+  /** `denied`: the provider turned the saved key down, so the row says that instead of "Connected" (never both). */
+  function draw(provider: (typeof CLOUD_PROVIDERS)[number], account: CloudAccount | undefined, denied = false): void {
     const slot = rows.get(provider.id)!;
     if (account) {
       const remove = h('button', { class: 'button danger' }, t('cloud.settings.remove'));
@@ -71,7 +72,9 @@ export function debridSection({ intro }: { intro?: string } = {}): HTMLElement {
             remove.removeAttribute('aria-busy');
           });
       });
-      slot.element.replaceChildren(row(provider.name, accountLine(account), h('div', { class: 'provider-key' }, remove)));
+      const line = row(provider.name, denied ? t('cloud.settings.denied', { provider: provider.name }) : accountLine(account), h('div', { class: 'provider-key' }, remove));
+      line.classList.toggle('provider-denied', denied);
+      slot.element.replaceChildren(line);
       return;
     }
     const field = createTextField({ label: t('cloud.settings.key-label', { provider: provider.name }), placeholder: t('cloud.settings.key-placeholder'), onSubmit: () => void connect() });
@@ -119,11 +122,14 @@ export function debridSection({ intro }: { intro?: string } = {}): HTMLElement {
         for (const provider of CLOUD_PROVIDERS) {
           const account = fresh.find((a) => a.provider === provider.id);
           const slot = rows.get(provider.id)!;
-          // A row the person is typing a key into is left alone.
-          if (account && !slot.element.contains(document.activeElement)) draw(provider, account);
           const problem = problems.find((p) => p.provider === provider.id);
-          // Here, a revoked key's fix is the row itself (My cloud's words send the person to Settings).
-          if (problem) slot.message.textContent = problem.kind === 'denied' ? t('cloud.settings.denied', { provider: provider.name }) : problemText(problem, provider.name);
+          // A revoked key: the row itself says so, in place of "Connected", and its Remove is the fix
+          // (My cloud's words send the person to Settings). Still saved, so drawn with the saved account.
+          const denied = problem?.kind === 'denied';
+          const saved = account ?? (denied ? accounts.find((a) => a.provider === provider.id) : undefined);
+          // A row the person is typing a key into is left alone.
+          if (saved && !slot.element.contains(document.activeElement)) draw(provider, saved, denied);
+          if (problem && !denied) slot.message.textContent = problemText(problem, provider.name);
         }
       })
       .catch((err: unknown) => console.warn('Could not check the debrid accounts', err));

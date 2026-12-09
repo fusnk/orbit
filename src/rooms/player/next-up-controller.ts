@@ -24,6 +24,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { RoomContext } from '../../app/router';
 import { artImage } from '../../components/cards';
+import { icon } from '../../components/icons';
 import { toast } from '../../components/toast';
 import { t } from '../../i18n';
 import { autoCandidates } from '../../lib/autoplay';
@@ -38,12 +39,14 @@ import { failedRecently, whereKey } from './failed-sources';
 import { airedForAutoplay, countdownWaits, createAutoplayChain, DEFAULT_AUTOPLAY_LIMIT, DEFAULT_COUNTDOWN, DEFAULT_NEXT_UP_AT, handsOff, pickNextSource, PLAYBACK_SETTINGS, reachedNextUp, sameUpNext, takeoverCredits, type AutoplayMode, type NextUpAt, type NextUpStyle, type UpNext } from './next-up';
 import { createPrefetch } from './next-prefetch';
 import { episodeStill } from './next-up-bridge';
-import { upNextName, type PlayableSource } from './panels';
+import { upNextName, upNextParts, type PlayableSource } from './panels';
 import { skipProminence, type Segment } from './skip';
 import { reducedMotion } from '../../theme/appearance';
 import { isAndroid } from '../../lib/platform';
 import { exactAirTime, loadAirTimes } from '../../catalog/air-times';
+import { FINALE_LABEL, finales } from '../detail/finales';
 import './next-up-panel.css';
+import './next-up-card.css';
 
 export interface NextUpHost {
   ctx: RoomContext;
@@ -59,6 +62,8 @@ export interface NextUpHost {
   panelOpen(): boolean;
   /** True when nothing should play next: autoplay is off, or the sleep timer stops at the end. */
   blocked(): boolean;
+  /** In picture in picture: the card is hidden there, so the picture isn't moved into the corner for the credits. */
+  pip?(): boolean;
   /** `finished`: Next Up or the credits handed off, so the episode left counts as watched (see `leftAt`). */
   play(request: PlayRequest, finished: boolean): void;
   /** Whether the next episode is a shuffled one (the card says "Shuffle"). */
@@ -115,13 +120,18 @@ export function createNextUp(host: NextUpHost) {
   const early = createPrefetch<Prepared>((next, signal) => prepare(next, signal));
 
   const art = h('span', { class: 'next-up-art' });
+  // The countdown, drawn: a line along the still that runs down as the seconds do.
+  const timeline = h('span', { class: 'next-up-timer', 'aria-hidden': 'true' });
   const label = h('span', { class: 'next-up-label' });
-  const name = h('span', { class: 'next-up-title' });
-  const play = h('button', { class: 'button primary small' }, t('player.next-up.play'));
+  // "S4 · E16" over the episode's own name, so the name reads first (one line for screen readers).
+  const code = h('span', { class: 'next-up-code' });
+  const episode = h('span', { class: 'next-up-name' });
+  const name = h('span', { class: 'next-up-title' }, code, episode);
+  const play = h('button', { class: 'button primary small' }, icon('play', { filled: true }), h('span', {}, t('player.next-up.play')));
   play.addEventListener('click', () => void playNext(false, true));
-  const cancel = h('button', { class: 'button glass small' }, t('player.next-up.cancel'));
+  const cancel = h('button', { class: 'button small next-up-cancel' }, t('player.next-up.cancel'));
   cancel.addEventListener('click', () => dismiss());
-  const card = h('div', { class: 'next-up', role: 'status', hidden: true }, art, h('div', { class: 'next-up-text' }, label, name, h('div', { class: 'next-up-actions' }, play, cancel)));
+  const card = h('div', { class: 'next-up', role: 'status', hidden: true }, h('div', { class: 'next-up-media' }, art, timeline), h('div', { class: 'next-up-text' }, label, name, h('div', { class: 'next-up-actions' }, play, cancel)));
 
   // "Still watching?": calm and full screen, over the paused picture.
   const askTitle = h('h2', { class: 'still-watching-title', id: 'still-watching-title' });
@@ -195,13 +205,37 @@ export function createNextUp(host: NextUpHost) {
     play.dataset.prominence = timePos === null || !duration ? 'prominent' : skipProminence(shownAt, timePos, duration, reducedMotion());
   }
 
+  /** The drawn countdown: how much of it is left (1 when it isn't running), and whether it runs. */
+  function renderTimer(): void {
+    card.toggleAttribute('data-counting', !starting && counting() && !heldForEnd);
+    // Held or finding a source, the line keeps where it got to (it fades rather than filling up again).
+    if (countdown > 0) card.style.setProperty('--next-up-left', String(Math.max(0, Math.min(1, remaining / countdown))));
+  }
+
   function renderLabel(): void {
+    renderTimer();
     if (starting) {
       label.textContent = t('player.next-up.finding');
       return;
     }
     const unaired = mode === 'always' && countdown > 0 && !mayAutoplay(offered);
-    const text = counting() && !heldForEnd ? t('player.next-up.countdown', { seconds: Math.max(0, remaining) }) : unaired ? t('sources.next-up.unaired') : t('player.next-up.label');
+    // The first episode of the next season says so in place of "Next up".
+    const season = opensSeason(offered) && !host.shuffling() ? offered.episode.season : undefined;
+    // A finale up next says so in its place too ("Season finale"), as its row on the show's page does.
+    const finale = season === undefined && !host.shuffling() ? finaleOf(offered) : undefined;
+    const seconds = Math.max(0, remaining);
+    const text =
+      counting() && !heldForEnd
+        ? season !== undefined
+          ? t('player.next-up.new-season-countdown', { season, seconds })
+          : finale
+            ? t('player.next-up.finale-countdown', { finale, seconds })
+            : t('player.next-up.countdown', { seconds })
+        : unaired
+          ? t('sources.next-up.unaired')
+          : season !== undefined
+            ? t('player.next-up.new-season', { season })
+            : (finale ?? t('player.next-up.label'));
     // A shuffled episode says so, and so does a queued title: it comes before the series' next episode.
     const from = offered?.kind === 'queue' ? t('watching.queue.from-queue') : offered?.kind === 'episode' && host.shuffling() ? t('watching.shuffle.label') : '';
     label.textContent = from ? `${from} · ${text}` : text;
@@ -234,6 +268,20 @@ export function createNextUp(host: NextUpHost) {
 
   /** When the playing series' episode `next` airs, to the minute, if known (catalog/air-times.ts). */
   const exactAt = (next: Extract<UpNext, { kind: 'episode' }>) => exactAirTime(host.request().title.id, next.episode.season, next.episode.episode.number, next.episode.episode.released);
+
+  /** Whether `next` is the first episode of a later season than the one playing (not a special). */
+  const opensSeason = (next: UpNext | undefined): next is Extract<UpNext, { kind: 'episode' }> => {
+    const playing = host.request().episode?.season;
+    return next?.kind === 'episode' && playing !== undefined && next.episode.season > playing && next.episode.season > 0;
+  };
+
+  /** "Season finale" (or Series, Midseason) when `next` is an episode that ends something, from the playing show's episodes (finales.ts). */
+  const finaleOf = (next: UpNext | undefined): string | undefined => {
+    if (next?.kind !== 'episode') return undefined;
+    const { title } = host.request();
+    const kind = finales(title).get(`${next.episode.season}:${next.episode.episode.number}`);
+    return kind ? t(FINALE_LABEL[kind]) : undefined;
+  };
 
   /** Whether `next` may start by itself: an episode only once it has surely aired (else it's offered, not counted down to). */
   const mayAutoplay = (next: UpNext | undefined) => next?.kind !== 'episode' || airedForAutoplay(next.episode.episode, Date.now(), exactAt(next));
@@ -268,11 +316,14 @@ export function createNextUp(host: NextUpHost) {
     // Spoiler protection: the next episode's own picture may be blurred (the show's backdrop never is).
     const image = next.kind === 'episode' ? episodeStill(title, next.episode) : (next.item.title.background ?? next.item.title.poster);
     if (image) art.append(artImage(image, 'art'));
-    name.textContent = upNextName(next, title);
+    const parts = upNextParts(next, title);
+    code.textContent = parts.code;
+    code.hidden = !parts.code;
+    episode.textContent = parts.name;
     renderLabel();
     card.hidden = false;
     // Android: this card is behind the player screen, which shows a button for it (Enter plays next).
-    if (isAndroid) void invoke('player_next_up', { label: `${t('player.next-up.label')}: ${name.textContent}` }).catch(() => {});
+    if (isAndroid) void invoke('player_next_up', { label: `${t('player.next-up.label')}: ${upNextName(next, title)}` }).catch(() => {});
     if (counting()) {
       timer = window.setInterval(() => {
         const untilEnd = secondsToEnd();
@@ -304,7 +355,7 @@ export function createNextUp(host: NextUpHost) {
    */
   async function playNext(automatic = false, finished = automatic): Promise<void> {
     const next = host.upNext();
-    if (!next || starting || (automatic && !mayAutoplay(next))) return;
+    if (!next || starting || (automatic && (host.blocked() || !mayAutoplay(next)))) return;
     finished = handsOff(finished, shown);
     window.clearInterval(timer);
     chain.played(automatic);
@@ -372,17 +423,19 @@ export function createNextUp(host: NextUpHost) {
     early.check({ playing: `${title.id}/${episode?.episode.id ?? ''}`, next: host.upNext(), allowed: modeKnown && host.started() && !host.blocked() && !dismissed && !shown, timePos, duration, creditsStart: credits?.start });
     const near = atEnd || inCredits || (!!duration && timePos !== null && reachedNextUp(timePos, duration, nextUpAt));
     if (shown) {
+      // Blocked since it appeared (the sleep timer set to "End of this video", say): it goes, rather than counting down anyway.
+      if (host.blocked() && !starting) return hide();
       // Seeking back to before where the card appears: it goes (its countdown would start the next
       // episode mid-scene), and comes back there. Not once the next one is being started.
       if (!near && !starting && timePos !== null && !!duration) return hide();
       graduate();
       // Seeking back out of the credits gives the picture its place back.
-      return setCorner(inCredits);
+      return setCorner(inCredits && !host.pip?.());
     }
     const next = host.upNext();
     if (!host.started() || host.blocked() || !next || dismissed || !near || notOutYet(next)) return;
     show(next);
-    setCorner(inCredits);
+    setCorner(inCredits && !host.pip?.());
   }
 
   return {

@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('../lib/ipc', () => ({ settings: { get: async (key: string) => saved.get(key) ?? null, set: async (key: string, value: unknown) => void saved.set(key, value) } }));
 
 const { invoke } = await import('@tauri-apps/api/core');
-const { airTimeLabel, exactAirTime, loadAirTimes, loadAirTimesSetting, lookupId, setAirTimesOn } = await import('./air-times');
+const { airTimeLabel, airTimesOn, exactAirTime, loadAirTimes, loadAirTimesSetting, lookupId, setAirTimesOn } = await import('./air-times');
 const { setClock } = await import('../lib/clock');
 const mocked = vi.mocked(invoke);
 
@@ -20,7 +20,12 @@ describe('exact air times', () => {
     await setClock('24');
   });
 
+  it('is on for a new install', () => {
+    expect(airTimesOn()).toBe(true);
+  });
+
   it('asks nothing while the setting is off', async () => {
+    await setAirTimesOn(false);
     expect(await loadAirTimes(show)).toBe(false);
     expect(mocked).not.toHaveBeenCalled();
     expect(exactAirTime(show.id, 1, 1)).toBeUndefined();
@@ -35,6 +40,16 @@ describe('exact air times', () => {
     expect(mocked).toHaveBeenCalledWith('tvmaze_air_times', { id: 'tt0944947' });
     expect(exactAirTime(show.id, 1, 1)).toBe(at);
     expect(exactAirTime(show.id, 1, 2)).toBeUndefined();
+  });
+
+  it('looks a show the TMDB addon names by TMDB id up by its IMDb id, and keeps its times under its own id', async () => {
+    await setAirTimesOn(true);
+    mocked.mockImplementation(async (cmd: string) =>
+      cmd === 'tmdb_title_by_id' ? [{ imdbId: 'tt1520211', kind: 'series', name: 'The Walking Dead', poster: null, background: null, year: null, overview: null }] : [{ season: 1, episode: 1, at }],
+    );
+    expect(await loadAirTimes({ id: 'tmdb:1402', type: 'series' })).toBe(true);
+    expect(mocked).toHaveBeenCalledWith('tvmaze_air_times', { id: 'tt1520211' });
+    expect(exactAirTime('tmdb:1402', 1, 1)).toBe(at);
   });
 
   it('keeps a bounded number of shows, letting the one looked up longest ago go', async () => {

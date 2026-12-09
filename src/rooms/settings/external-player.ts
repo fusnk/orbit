@@ -9,7 +9,8 @@ import { createSwitch } from '../../components/switch';
 import { t } from '../../i18n';
 import { h } from '../../lib/dom';
 import { settings } from '../../lib/ipc';
-import { EXTERNAL_ALWAYS_KEY, EXTERNAL_KEY, EXTERNAL_KINDS, externalChanged, parseExternal, type ExternalChoice, type ExternalKind } from '../player/external';
+import { isMac } from '../../lib/platform';
+import { EXTERNAL_ALWAYS_KEY, EXTERNAL_KEY, externalChanged, externalKindsFor, parseExternal, type ExternalChoice, type ExternalKind } from '../player/external';
 import { choices, pressChoice, row, save } from './playback';
 import './external-player.css';
 
@@ -17,6 +18,7 @@ const NAMES: Record<ExternalKind, string> = {
   none: t('local.external.none'),
   vlc: 'VLC',
   mpv: 'mpv',
+  iina: 'IINA',
   'mpc-hc': 'MPC-HC',
   'mpc-be': 'MPC-BE',
   potplayer: 'PotPlayer',
@@ -91,7 +93,7 @@ export function externalPlayerSection(): HTMLElement {
     externalChanged({ choice: current, always: alwaysSaved === true });
     const picker = choices(
       t('local.external.player'),
-      EXTERNAL_KINDS.map((kind) => [kind, NAMES[kind]] as const),
+      externalKindsFor(isMac).map((kind) => [kind, NAMES[kind]] as const),
       current.kind,
       (kind) => {
         if (kind === 'custom') {
@@ -105,7 +107,7 @@ export function externalPlayerSection(): HTMLElement {
         void check(kind);
       },
     );
-    const options = EXTERNAL_KINDS.map((kind) => [kind, NAMES[kind]] as const);
+    const options = externalKindsFor(isMac).map((kind) => [kind, NAMES[kind]] as const);
     revert = () => {
       pressChoice(picker, options, current.kind);
       if (current.kind !== 'custom') customRow.replaceChildren();

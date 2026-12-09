@@ -56,23 +56,25 @@ async function queueAll(title: Title, refs: readonly EpisodeRef[]): Promise<{ qu
 /** The episodes "Download season" would queue now. */
 export const seasonEpisodes = (title: Title, season: number): EpisodeRef[] => seasonToQueue(title, season, Date.now(), hasDownload);
 
-let seasonBusy = false;
+/** Seasons being queued ("tt1:2"): pressed again meanwhile, nothing happens; another show's or season's still starts. */
+const seasonsBusy = new Set<string>();
 
 /** Queues every aired episode of `season` that isn't downloaded yet (the button confirms the count first). */
 export async function downloadSeason(title: Title, season: number): Promise<void> {
-  if (seasonBusy) return;
+  const busy = `${title.id}:${season}`;
+  if (seasonsBusy.has(busy)) return;
   const refs = seasonEpisodes(title, season);
   if (!refs.length) return;
-  if (!(await canDownload())) return toast(navigator.onLine ? t('downloads.error.folder') : t('downloads.season.offline'));
-  seasonBusy = true;
-  toast(tn('downloads.season.finding', refs.length));
+  seasonsBusy.add(busy);
   try {
+    if (!(await canDownload())) return toast(navigator.onLine ? t('downloads.error.folder') : t('downloads.season.offline'));
+    toast(tn('downloads.season.finding', refs.length));
     const { queued, failure } = await queueAll(title, refs);
     if (queued === refs.length) toast(tn('downloads.season.queued', queued));
     else if (queued) toast(tn('downloads.season.queued-some', refs.length, { queued }));
     else toast(failure ? t('downloads.toast.failed-start', { reason: failureText(failure) }) : t('downloads.toast.none', { name: title.name }));
   } finally {
-    seasonBusy = false;
+    seasonsBusy.delete(busy);
   }
 }
 

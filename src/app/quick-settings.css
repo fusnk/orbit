@@ -86,25 +86,110 @@
   padding: 8px;
 }
 
-.quick-history,
 .quick-toggles {
-  gap: 0;
-  padding-block: 4px;
-}
-
-.quick-history {
-  border-block-end: 1px solid var(--color-border);
-}
-
-.quick-toggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-block-start: 2px;
+  padding-block: 10px 6px;
   border-block-start: 1px solid var(--color-border);
 }
 
-.quick-panel .quick-switch {
-  min-height: 38px;
-  padding-inline: 0;
-  color: var(--color-text);
+/* An on/off tile: its icon in a small disc and the switch in small along the top, its name under them.
+   On, the disc fills with the accent and the tile steps up a shade, so what's on reads at a glance. */
+.quick-panel .quick-tile {
+  display: grid;
+  grid-template-areas:
+    'icon track'
+    'label label';
+  grid-template-columns: auto 1fr;
+  /* The spare height goes under the disc, so a one-line name doesn't push the disc and switch down. */
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  gap: 10px 8px;
+  /* Room for a name on two lines, so tiles stay one height whichever names wrap: the padding, the disc and
+     its gap, and two of the name's lines. A flat 84px left the one-line rows shorter. */
+  min-height: calc(19px + 30px + 10px + 2 * 1.25 * var(--font-size-sm));
+  padding: 10px 10px 9px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-text) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  color: var(--color-text-muted);
   text-align: start;
+  transition:
+    background 160ms var(--ease),
+    color 160ms var(--ease);
+}
+
+.quick-tile .switch-label {
+  grid-area: label;
+  align-self: end;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.quick-tile-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+  color: var(--color-text);
+  transition: background 160ms var(--ease);
+}
+
+.quick-tile-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* The shared switch, at two thirds of its size. */
+.quick-tile .switch-track {
+  grid-area: track;
+  justify-self: end;
+  width: 26px;
+  height: 15px;
+}
+
+.quick-tile .switch-knob {
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 11px;
+  height: 11px;
+}
+
+/* Outweighs the full-size switch's own "on" position, which would push the knob past this smaller track. */
+.quick-panel .quick-tile[aria-checked='true'] .switch-knob {
+  inset-inline-start: 13px;
+}
+
+.quick-panel .quick-tile:hover,
+.quick-panel .quick-tile:focus-visible {
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+  color: var(--color-text);
+}
+
+/* On, the tile steps up a shade and its name brightens; the accent stays in the disc and the switch.
+   A wash of a red accent (Orbit, Crimson) made an on tile read as an error. */
+.quick-panel .quick-tile[aria-checked='true'] {
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 16%, transparent);
+  color: var(--color-text);
+}
+
+.quick-tile[aria-checked='true'] .quick-tile-icon {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+/* A tile's explanation (history paused, trailers only partly on) spans the grid under the tiles. */
+.quick-toggles > .quick-hint {
+  grid-column: 1 / -1;
+  order: 1;
+  margin: 2px 2px 0;
 }
 
 .quick-hint {
@@ -112,11 +197,6 @@
   color: var(--color-text-faint);
   font-size: var(--font-size-xs);
   line-height: 1.45;
-}
-
-/* Under a switch it explains (e.g. trailers that are only partly on). */
-.quick-sub-hint {
-  margin-block-start: -4px;
 }
 
 .quick-hint[hidden] {
@@ -138,7 +218,8 @@
 
 .quick-looks {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* Three by three: the nine Looks fill it, with none left alone on a last row. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
 }
 
@@ -249,4 +330,36 @@
 .history-chip:focus-visible {
   background: var(--color-surface-overlay);
   color: var(--color-text);
+}
+
+/* Holiday effects: one switch the width of the grid, at the bottom (after the tiles' explanations), with
+   its icon, name and switch on one line. Its icon is the season's own glyph, drawn like the tiles' icons
+   (and kept with Reduce visual effects, where the glyph by the logo goes). */
+.quick-panel .quick-tile.quick-tile-wide {
+  grid-column: 1 / -1;
+  order: 2;
+  grid-template-areas: 'icon label track';
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: auto;
+  min-height: 0;
+  padding-block: 8px;
+}
+
+.quick-tile-wide .switch-label {
+  align-self: center;
+}
+
+.quick-panel .quick-tile-icon .seasonal-mark {
+  display: block;
+  /* The wordmark's glyph sits at the top of its line (flex-start); here it's centred in the disc. */
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  color: currentColor;
+}
+
+.quick-panel .quick-tile-icon .seasonal-mark.halloween {
+  width: 18px;
+  height: 9px;
 }

@@ -42,3 +42,9 @@ export function continueTarget(title: Pick<Title, 'seasons'>, similar: number, p
   if (title.seasons?.length) return 'episodes';
   return similar > 0 ? 'similar' : null;
 }
+
+/** Whether the player offers the title's episodes: a show's trailer plays under its own `trailer:` id, so an episode
+ * picked there would play, and be saved, under that id. */
+export function hasEpisodes(request: { title: Pick<Title, 'seasons'>; trailer?: boolean | undefined }): boolean {
+  return !request.trailer && !!request.title.seasons?.length;
+}

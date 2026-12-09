@@ -19,6 +19,8 @@ export type Codec = 'HEVC' | 'AV1' | 'H.264';
 export interface SourceTraits {
   resolution?: Resolution | undefined;
   hdr?: Hdr | undefined;
+  /** The HDR10 (or HDR10+) layer under a Dolby Vision file that has one ("DV.HDR10"): what plays where Dolby Vision doesn't. */
+  hdrBase?: Hdr | undefined;
   audio?: Audio | undefined;
   /** ISO 639-1 codes of the audio languages, e.g. ['en', 'es']. */
   languages?: string[] | undefined;
@@ -86,6 +88,17 @@ export interface DeviceSupport {
   maxResolution: Resolution;
 }
 
+/**
+ * A Mac: mpv decodes everything, but its OpenGL output there can't apply Dolby
+ * Vision's colour layer, so a Dolby Vision-only file (profile 5) plays purple
+ * and green. Other HDR plays, in normal colours. Dolby Vision sources rank after
+ * the rest, still there if nothing else plays.
+ */
+export const MAC_SUPPORT: DeviceSupport = { codecs: ['HEVC', 'AV1', 'H.264'], hdr: ['HDR10', 'HDR10+', 'HLG'], maxResolution: '2160p' };
+
+/** Whether `device` has a decoder for the source's codec; true on a PC (no device) or when the codec isn't named. */
+export const decodes = (source: Pick<SourceTraits, 'codec'>, device: DeviceSupport | undefined): boolean => !device || !source.codec || device.codecs.includes(source.codec);
+
 const CODECS: readonly Codec[] = ['HEVC', 'AV1', 'H.264'];
 const HDR_KINDS: readonly Hdr[] = ['Dolby Vision', 'HDR10', 'HDR10+', 'HLG'];
 const RESOLUTIONS: readonly Resolution[] = ['2160p', '1080p', '720p', '480p'];
@@ -144,8 +157,10 @@ export interface Signal {
   points: number;
   /** Placeholders for the signal's text, e.g. { resolution: '2160p' }. */
   vars?: Record<string, string | number>;
-  /** Breaks one of the person's limits: the source goes after every source that doesn't. */
+  /** Breaks one of the person's limits: the source goes after every source that doesn't (but before any this device can't decode). */
   limit?: true;
+  /** This device can't decode it at all: the source goes after every one it can, limits or not. */
+  unplayable?: true;
 }
 
 const RESOLUTION_POINTS: Record<Resolution, number> = { '2160p': 40, '1080p': 28, '720p': 14, '480p': 0 };
@@ -209,10 +224,12 @@ export function rankingSignals(source: SourceTraits, prefs: RankingPrefs): Signa
     signals.push({ id: 'above-screen', points: DEVICE_POINTS.aboveScreen, vars: { resolution: device.maxResolution } });
   }
   if (source.hdr) {
-    if (device && !showsHdr(device.hdr, source.hdr)) signals.push({ id: 'unsupported', points: DEVICE_POINTS.hdr, vars: { what: source.hdr } });
-    else signals.push(...hdrSignals(source.hdr, rules));
+    // A Dolby Vision file with an HDR10 layer plays as HDR10 on a screen without Dolby Vision: no "unsupported" for it.
+    const plays = device && !showsHdr(device.hdr, source.hdr) && source.hdrBase && showsHdr(device.hdr, source.hdrBase) ? source.hdrBase : source.hdr;
+    if (device && !showsHdr(device.hdr, plays)) signals.push({ id: 'unsupported', points: DEVICE_POINTS.hdr, vars: { what: source.hdr } });
+    else signals.push(...hdrSignals(plays, rules));
   }
-  if (device && source.codec && !device.codecs.includes(source.codec)) signals.push({ id: 'unsupported', points: DEVICE_POINTS.codec, vars: { what: source.codec } });
+  if (source.codec && !decodes(source, device)) signals.push({ id: 'unsupported', points: DEVICE_POINTS.codec, vars: { what: source.codec }, unplayable: true });
   if (source.codec === 'HEVC' && avoids('hevc')) signals.push({ id: 'avoided', points: RULE_POINTS.avoid, vars: { what: 'HEVC' } });
   if (source.codec === 'AV1' && avoids('av1')) signals.push({ id: 'avoided', points: RULE_POINTS.avoid, vars: { what: 'AV1' } });
 
@@ -258,10 +275,22 @@ export const breaksLimit = (signals: readonly Signal[]) => signals.some((s) => s
 
 export type Ranked<T> = T & { signals: Signal[]; score: number };
 
+/** Whether this device can't decode a source at all (see `DeviceSupport`). */
+export const isUnplayable = (signals: readonly Signal[]) => signals.some((s) => s.unplayable);
+
+/**
+ * `list` with the sources this device can't decode moved after the rest, each
+ * group keeping its order: for passes after `rankSources` (host health,
+ * failed lately) that would otherwise move one back up.
+ */
+export const unplayableLast = <T extends { signals: readonly Signal[] }>(list: readonly T[]): T[] => [...list.filter((s) => !isUnplayable(s.signals)), ...list.filter((s) => isUnplayable(s.signals))];
+
 /**
  * Highest score first; sources that break a limit go after all that don't,
- * but are never dropped, so Play still has something when every source
- * breaks one. Ties keep their original (addon priority) order.
+ * and sources the device can't decode after those (rule bonuses added up
+ * could otherwise put a file that won't play first). None is ever dropped,
+ * so Play still has something when every source breaks one. Ties keep their
+ * original (addon priority) order.
  */
 export function rankSources<T extends { traits: SourceTraits }>(sources: readonly T[], prefs: RankingPrefs): Ranked<T>[] {
   return sources
@@ -269,7 +298,7 @@ export function rankSources<T extends { traits: SourceTraits }>(sources: readonl
       const signals = rankingSignals(source.traits, prefs);
       return { ...source, signals, score: scoreOf(signals) };
     })
-    .sort((a, b) => Number(breaksLimit(a.signals)) - Number(breaksLimit(b.signals)) || b.score - a.score);
+    .sort((a, b) => Number(isUnplayable(a.signals)) - Number(isUnplayable(b.signals)) || Number(breaksLimit(a.signals)) - Number(breaksLimit(b.signals)) || b.score - a.score);
 }
 
 /** A keyword list from free text: comma-separated, lowercased, no repeats, capped in count and length. */

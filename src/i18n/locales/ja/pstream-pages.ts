@@ -6,6 +6,7 @@ export const pstreamPages = {
   'pages.open.imdb': "IMDbで開く",
   'pages.open.tmdb': "TMDBで開く",
   'pages.open.letterboxd': "Letterboxdで開く",
+  'pages.open.on': '外部サイトで開く…',
   'pages.undo': "元に戻す",
   'pages.shortcut.save-card': "選択中の作品をマイライブラリに保存",
   'pages.cards.actions': "カードのクイック操作",

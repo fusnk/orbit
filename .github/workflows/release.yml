@@ -14,7 +14,11 @@
 # release checks the commit itself before building anything from it.
 #
 # TODO Linux: add an ubuntu-24.04 entry once Linux packaging is settled (system libmpv, see docs/linux.md).
-# TODO macOS: add macos-latest once native playback works there (the updater then needs its `zip` feature).
+# macOS: once the Windows job has made the draft, the "macos" job builds the universal (Apple silicon +
+# Intel) .dmg the same way the Mac betas were built (ad-hoc signed, not notarized) and attaches it to the
+# same draft. Macs aren't in latest.json yet: the .dmg is downloaded by hand, and the Mac updater stays
+# off until its update path has been tested on a real Mac. It needs no signing secrets, so it runs outside
+# the "release" environment.
 # TODO Windows code signing: configure a certificate or signing service with GitHub secrets.
 # The signing secrets belong to the "release" environment (Settings → Environments), limited
 # to v* tags with a required reviewer, so a workflow pushed on any other branch can't read them.
@@ -84,19 +88,13 @@
         },
         {
           "uses": "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38", # v6.5.0
+          # No shared caches in the job that signs: a cache written by another run on main can't reach the release.
           "with": {
-            "node-version": "24",
-            "cache": "pnpm"
+            "node-version": "24"
           }
         },
         {
           "uses": "dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec" # stable (branch, as of 2026-10-22)
-        },
-        {
-          "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0", # v2.9.3
-          "with": {
-            "workspaces": "src-tauri -> target"
-          }
         },
         {
           "run": "pnpm install --frozen-lockfile"
@@ -134,6 +132,60 @@
             "uploadUpdaterSignatures": true,
             "updaterJsonPreferNsis": true
           }
+        }
+      ]
+    },
+    "macos": {
+      "needs": "windows",
+      "permissions": {
+        "contents": "write"
+      },
+      "runs-on": "macos-latest",
+      "timeout-minutes": 60,
+      "steps": [
+        {
+          "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803", # v6.1.0
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "uses": "pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1", # v4.3.0
+          "with": {
+            "version": "12.6.0"
+          }
+        },
+        {
+          "uses": "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38", # v6.5.0
+          "with": {
+            "node-version": "24"
+          }
+        },
+        {
+          "uses": "dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec", # stable (branch, as of 2026-10-22)
+          "with": {
+            "targets": "aarch64-apple-darwin,x86_64-apple-darwin"
+          }
+        },
+        {
+          "run": "pnpm install --frozen-lockfile"
+        },
+        {
+          "name": "Prepare libmpv and yt-dlp for macOS",
+          "run": "pnpm run setup:libmpv\npnpm run setup:ytdlp"
+        },
+        {
+          "name": "Build the universal .dmg",
+          "run": "pnpm tauri build --target universal-apple-darwin --bundles app,dmg\n# Ad-hoc signed, the hardened runtime gains nothing and its library checks can keep macOS from loading the bundled libmpv.\nAPP=src-tauri/target/universal-apple-darwin/release/bundle/macos/Orbit.app\ncodesign -dv \"$APP\" 2>&1 | tee codesign.txt\n! grep -q runtime codesign.txt\nls -la \"$APP/Contents/Frameworks\""
+        },
+        {
+          "name": "Attach the .dmg to the draft release",
+          "env": {
+            "GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}",
+            "GH_REPO": "${{ github.repository }}",
+            "TAG": "${{ github.ref_name }}"
+          },
+          "run": "gh release upload \"$TAG\" src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg --clobber"
         }
       ]
     }

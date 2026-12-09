@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': "تشغيل المقاطع الدعائية تلقائيًا",
   'quick.trailers-partly': 'مفعّلة في صفحات العناوين أو اللافتات فقط. تفعيلها يشغّل الإعلانات في كليهما.',
   'quick.skip-intros': 'تخطّي المقدمات تلقائيًا',
+  'quick.holiday': "مؤثرات الأعياد",
+  'quick.holiday-hint': "الثلج والرمز بجانب الشعار وأفلام العيد في الرئيسية.",
   'quick.all-settings': "كل الإعدادات",
   'quick.chip': "السجل متوقف مؤقتًا",
   'quick.chip-label': "سجل المشاهدة متوقف مؤقتًا. افتح الإعدادات السريعة",

@@ -79,6 +79,8 @@ export const playerplus: Catalog<typeof source> = {
   'playerplus.keys.number-jump-keys': '0 – 9',
   'playerplus.keys.hold-boost': 'Швидкість 2× під час утримання',
   'playerplus.keys.hold-boost-keys': 'Утримувати {key}',
+  'playerplus.keys.channel-previous': 'Попередній канал',
+  'playerplus.keys.channel-next': 'Наступний канал',
 
   // Lock
   'playerplus.lock.action': 'Заблокувати керування',

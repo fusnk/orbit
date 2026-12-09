@@ -2,9 +2,11 @@
 export const showcase = {
   // Settings → Appearance → Title page.
   'showcase.setting.label': 'Title page',
-  'showcase.setting.hint': 'Classic keeps the artwork in a card. Showcase spreads it across the window, with the details in sections below.',
+  'showcase.setting.hint': 'Classic keeps the artwork in a card. Showcase spreads it across the window, with the details in sections below. Panel sets it in a sheet over the blurred art, with the episodes in a list.',
   'showcase.setting.classic': 'Classic',
   'showcase.setting.showcase': 'Showcase',
+  'showcase.setting.panel': 'Panel',
+  'panel.more': 'more',
   // The hero.
   'showcase.start-episode': 'Start S{season} · E{episode}',
   'showcase.ends-at': 'Ends at {time}',

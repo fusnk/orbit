@@ -58,6 +58,8 @@ export const playerplus: Catalog<typeof source> = {
   'playerplus.keys.number-jump-keys': "0 – 9",
   'playerplus.keys.hold-boost': "Basılı tutarken 2× oynat",
   'playerplus.keys.hold-boost-keys': "{key} basılı tut",
+  'playerplus.keys.channel-previous': "Önceki kanal",
+  'playerplus.keys.channel-next': "Sonraki kanal",
   'playerplus.lock.action': "Kontrolleri kilitle",
   'playerplus.lock.unlock': "Kilidi aç",
   'playerplus.lock.hint': "Kontroller kilitli. Kilidi açmak için Esc’ye üç kez bas.",

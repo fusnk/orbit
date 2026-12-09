@@ -1,7 +1,7 @@
 /**
  * The picture adjustments as controls: one-tap looks and a slider for each
  * of brightness, contrast, saturation and gamma. Drawn in Settings → Video
- * and in the player's Playback & picture panel; `onChange` gets every change
+ * and in the player's Quality & picture panel; `onChange` gets every change
  * (the player applies it at once).
  */
 import { createSlider } from '../../components/slider';

@@ -23,10 +23,12 @@ import { playbackPanel, sourcePreferencesPanel } from './playback';
 import { playerBehaviourPanel, playerLookPanel } from './player';
 import { createProfileHeader } from './profile-header';
 import { resetFooter } from './reset';
+import { startSettingsDrift } from './drift';
 import { createSaveIndicator } from './save-indicator';
 import { shortcutsPanel } from './shortcuts';
 import { soundPanel, subtitlesPanel } from './subtitles';
 import { videoPanel } from './video';
+import { reducedMotion } from '../../theme/appearance';
 import './settings.css';
 import { isAndroid } from '../../lib/platform';
 
@@ -64,6 +66,7 @@ const SHOWN_KEYS: Readonly<Record<string, readonly Pick<Pref, 'keys'>[]>> = { ..
 let selectCategory: ((id: string, tab?: string) => void) | null = null;
 let refreshHeader: (() => void) | null = null;
 let refreshSummaries: (() => void) | null = null;
+let drawOutdated: (() => void) | null = null;
 let pending: { category: string; tab?: string; section?: string } | null = null;
 
 /**
@@ -110,6 +113,22 @@ export const settingsRoom: Room = {
   shortcut: 'app.settings',
   render(ctx) {
     const pane = h('section', { class: 'settings-pane' });
+    // A row opens its whole hint once a control in it has focus (settings.css), which moves a control
+    // centred beside it: pressed with the mouse, it moved out from under the pointer before the release,
+    // and the click missed. The hint waits until the press is done. So does the row in use (`open`): its
+    // hint closing as the press took the focus moved the rows under it, the pressed one with them.
+    pane.addEventListener('pointerdown', (event) => {
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>('.setting-row') : null;
+      const open = document.activeElement?.closest<HTMLElement>('.setting-row') ?? null;
+      const held = [...new Set([row, open])].filter((r) => r !== null);
+      if (!held.length) return;
+      for (const r of held) r.dataset.holdHint = r === open ? 'open' : '';
+      const done = new AbortController();
+      // After the click the release makes, which comes straight after it.
+      const release = () => (done.abort(), setTimeout(() => held.forEach((r) => delete r.dataset.holdHint)));
+      window.addEventListener('pointerup', release, { capture: true, signal: done.signal });
+      window.addEventListener('pointercancel', release, { capture: true, signal: done.signal });
+    });
     // Beside each category's title; the one button moves with the page shown.
     const search = searchButton();
     const rendered = new Map<string, { body: HTMLElement; refresh(): void }>();
@@ -127,7 +146,23 @@ export const settingsRoom: Room = {
         h('span', { class: 'settings-nav-tile' }, icon(category.icon)),
         h('span', { class: 'settings-nav-text' }, label, summary),
       );
-      item.addEventListener('click', () => select(category.id));
+      item.addEventListener('click', () => {
+        select(category.id);
+        // A narrow window stacks the categories over the one they open: picking one only changed what lay below
+        // the fold. It comes up to the top, unless it's already in view, its first setting whole (or beside the list, wide).
+        // A frame later, once the page has its height: drawn just now, it was too short to scroll far enough.
+        requestAnimationFrame(() => {
+          const scroller = pane.closest<HTMLElement>('.outlet');
+          const head = pane.querySelector<HTMLElement>('.settings-head');
+          if (!scroller || !head) return;
+          const top = head.getBoundingClientRect().top;
+          const stacked = top >= item.getBoundingClientRect().bottom;
+          const box = scroller.getBoundingClientRect();
+          const first = pane.querySelector<HTMLElement>('.settings-category .setting-row');
+          const cut = !!first && first.getBoundingClientRect().bottom > box.top + scroller.clientHeight;
+          if (stacked && (top > box.top + scroller.clientHeight / 2 || cut)) scroller.scrollTo({ top: scroller.scrollTop + top - box.top, behavior: reducedMotion() ? 'instant' : 'smooth' });
+        });
+      });
       return item;
     });
     refreshSummaries = watchSummaries((lines) => {
@@ -168,10 +203,15 @@ export const settingsRoom: Room = {
       page.refresh();
     }
 
-    /** Whether focus is on the Settings page, its own Reset dialog (which redraws the page itself) or nowhere: where a change already shows as it's made. */
+    /**
+     * Whether focus is on the Settings page, its own Reset dialog (which redraws the page itself) or nowhere while
+     * the page shows: where a change already shows as it's made. With Settings left (hidden, `inert`), focus on
+     * nowhere is a change made elsewhere, say a Look applied once Quick settings closed.
+     */
     const focusOnPage = (): boolean => {
       const active = document.activeElement;
-      return !(active instanceof HTMLElement) || active === document.body || room.contains(active) || !!active.closest('.settings-reset-layer');
+      if (!(active instanceof HTMLElement) || active === document.body) return room.isConnected && !room.closest('[inert]');
+      return room.contains(active) || !!active.closest('.settings-reset-layer');
     };
 
     document.addEventListener(SETTING_SAVED, (event) => {
@@ -225,10 +265,17 @@ export const settingsRoom: Room = {
     }
     select('general');
     selectCategory = select;
+    // Opened again on the page it was left on: drawn again if settings it shows were saved meanwhile. Not when
+    // Settings is chosen while focus is already on it (its shortcut, say): that would drop the person's focus.
+    drawOutdated = () => {
+      if (outdated.has(shown) && !room.contains(document.activeElement)) drawAgain(shown);
+    };
 
     const header = createProfileHeader(ctx);
     refreshHeader = header.refresh;
     const room = h('div', { class: 'room settings' });
+    const sideSearch = searchButton();
+    sideSearch.classList.add('settings-search-side');
     const nav = h(
       'nav',
       { class: 'settings-nav', 'aria-label': t('settings.nav.categories') },
@@ -246,35 +293,57 @@ export const settingsRoom: Room = {
         'aside',
         // A region (spatial.ts): it stays put while a long category scrolls, so the page's Down mustn't land in it.
         { class: 'settings-sidebar', 'data-nav-region': true },
-        // Long one-word names (German, Portuguese, Italian, Dutch) are set smaller to fit unbroken (settings.css).
-        h('h1', { class: t('settings.nav.title').length > 10 ? 'page-title long' : 'page-title' }, t('settings.nav.title')),
-        header.element,
-        nav,
-        showAllSwitch(),
-        // The palette's recent picks are saved as it's used, not set by the person.
-        createSaveIndicator(room, [RECENT_KEY]),
+        // Its own scroll box inside it (settings.css): a sticky element that scrolls too was drawn out of place
+        // after the page was scrolled by code, with clicks still landing where it should have been.
+        h(
+          'div',
+          { class: 'settings-sidebar-scroll' },
+          // Long one-word names (German, Portuguese, Italian, Dutch) are set smaller to fit unbroken (settings.css).
+          h('h1', { class: t('settings.nav.title').length > 10 ? 'page-title long' : 'page-title' }, t('settings.nav.title')),
+          header.element,
+          // A second Search under the profile card, for Looks that keep it in the sidebar (glass.css); hidden elsewhere.
+          sideSearch,
+          nav,
+          showAllSwitch(),
+          // The palette's recent picks are saved as it's used, not set by the person.
+          createSaveIndicator(room, [RECENT_KEY]),
+        ),
       ),
       pane,
     );
     return room;
   },
   onShow() {
+    // The Glass Look's drifting light behind the page (drift.ts); it stops itself elsewhere.
+    startSettingsDrift();
     refreshHeader?.();
     refreshSummaries?.();
-    const place = pending;
-    pending = null;
-    if (place && selectCategory) selectCategory(place.category, place.tab);
-    const section = place?.section;
-    // A frame later, so a panel that fills in from saved settings has drawn its controls.
-    if (section)
-      requestAnimationFrame(() => {
-        const target = document.querySelector<HTMLElement>(`.settings-pane ${section}`);
-        if (!target) return;
-        unfold(target);
-        target.scrollIntoView({ block: 'start' });
-        // Prefer a control in its list over a section-wide one like Reset, so a stray Enter changes little.
-        (target.querySelector<HTMLElement>('[data-focus-id]:not(:disabled)') ?? target.querySelector<HTMLElement>('button:not(:disabled)'))?.focus({ preventScroll: true });
-      });
+    drawOutdated?.();
+    goToPending();
   },
 };
+
+/** Opens the place `openSettingsTo` set, if any: its category, then (a frame later) the part matching its section. */
+function goToPending(): void {
+  const place = pending;
+  pending = null;
+  if (place && selectCategory) selectCategory(place.category, place.tab);
+  const section = place?.section;
+  // A frame later, so a panel that fills in from saved settings has drawn its controls.
+  if (section)
+    requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>(`.settings-pane ${section}`);
+      if (!target) return;
+      unfold(target);
+      target.scrollIntoView({ block: 'start' });
+      // Prefer a control in its list over a section-wide one like Reset, so a stray Enter changes little.
+      (target.querySelector<HTMLElement>('[data-focus-id]:not(:disabled)') ?? target.querySelector<HTMLElement>('button:not(:disabled)'))?.focus({ preventScroll: true });
+    });
+}
+
+/** From inside Settings (it's already showing): goes to `id`'s page, at `section` if given. */
+export function showSettingsAt(id: string, section?: string): void {
+  openSettingsTo(id, section);
+  goToPending();
+}
 

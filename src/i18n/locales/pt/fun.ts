@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': "O campo de busca vazio vai mostrando exemplos de busca.",
   'fun.settings.seasonal': "Toques sazonais",
   'fun.settings.seasonal-hint': "No Halloween, Ação de Graças e Natal: um pequeno símbolo junto ao logotipo, um brilho mais quente no Início e nas páginas dos títulos, os filmes da data no Início e algumas frases de carregamento da época. O símbolo e o brilho ficam ocultos com Reduzir efeitos visuais.",
+  'fun.settings.snow': "Neve de Natal",
+  'fun.settings.snow-hint': "Na época de Natal, uma neve lenta cai sobre as páginas e um pouco de neve fica sobre os pôsteres. Nunca no player. Precisa de Toques sazonais ativado. A neve para de cair com Reduzir movimento; as duas somem com Reduzir efeitos visuais.",
   'fun.seasonal.halloween': "Feliz Halloween",
   'fun.seasonal.winter': "Boas festas",
   'fun.seasonal.thanksgiving': "Feliz Dia de Ação de Graças",

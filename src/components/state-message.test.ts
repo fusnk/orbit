@@ -121,3 +121,23 @@ describe('a row that failed', () => {
     }
   });
 });
+
+describe('a downloaded copy that fails to play while offline', () => {
+  it('isn’t blamed on the connection', async () => {
+    const { playbackText } = await import('./state-message');
+    const { t } = await import('../i18n');
+    (navigator as { onLine: boolean }).onLine = false;
+    expect(playbackText('loading failed')).toBe(t('states.cause.offline'));
+    expect(playbackText('loading failed', true)).not.toBe(t('states.cause.offline'));
+  });
+
+  it("says a stream host that answered 429 or 503 is busy, not that the source is gone", async () => {
+    const { playbackText } = await import('./state-message');
+    const { t } = await import('../i18n');
+    (navigator as { onLine: boolean }).onLine = true;
+    expect(playbackText('loading failed (HTTP 429)')).toBe(t('states.cause.busy'));
+    expect(playbackText('loading failed (HTTP 503)')).toBe(t('states.cause.busy'));
+    expect(playbackText('loading failed (HTTP 404)')).toBe(t('states.player.loading-failed'));
+    (navigator as { onLine: boolean }).onLine = false;
+  });
+});

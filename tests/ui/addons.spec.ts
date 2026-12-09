@@ -1,9 +1,10 @@
 /**
- * The Addons page laid out in Chromium (app-fixture.ts): in a narrow page (Couch's 150%
+ * The Addons page laid out in Chromium (app-fixture.ts): in a narrow page (Orbit at its largest, 150%
  * at the smallest window, which the fixture can't zoom, so a 640×400 page) each addon's
  * text keeps its whole width and nothing in it sits under its buttons.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { LARGEST } from './setups';
 
 /** What in each addon row's text sits under its buttons, or has too little width to read. */
 const rowProblems = (page: Page) =>
@@ -26,7 +27,7 @@ const rowProblems = (page: Page) =>
 
 test('addon rows stay readable in a narrow page', async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 400 });
-  await page.goto('/tests/ui/app.html?room=addons&look=couch');
+  await page.goto(`/tests/ui/app.html?room=addons&${LARGEST}`);
   await page.waitForFunction(() => 'orbitTest' in window);
   expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
   const problems = await rowProblems(page);
@@ -51,7 +52,8 @@ test("an addon's page keeps a long unbroken name and catalog name inside the win
   await page.goto(`/tests/ui/app.html?room=addons&addon.film-archive=${encodeURIComponent(JSON.stringify({ manifest }))}`);
   await page.waitForFunction(() => 'orbitTest' in window);
   expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
-  await page.locator('.addon-row').nth(3).getByRole('button', { name: 'Details' }).click();
+  await page.locator('.addon-row').nth(3).getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Details' }).click();
   const details = page.locator('.addon-details');
   await expect(details).toBeVisible();
   // How far each reaches past the page's right edge.
@@ -69,10 +71,37 @@ test("an addon's own words keep their direction on a right-to-left page", async 
   expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
   // English names and descriptions on an Arabic page: their full stop stays at their end.
   const direction = (selector: string) => page.locator(selector).evaluateAll((els) => els.map((el) => getComputedStyle(el).direction));
-  expect(await direction('.addon-row .addon-description')).toEqual(['ltr', 'ltr', 'ltr', 'ltr']);
-  await page.locator('.addon-row').nth(2).locator('.addon-actions button').nth(3).click();
+  expect(await direction('.addon-row .addon-description bdi')).toEqual(['ltr', 'ltr', 'ltr', 'ltr']);
+  await page.locator('.addon-row').nth(2).locator('.addon-actions button[aria-haspopup]').click();
+  await page.locator('.menu-item').first().click();
   await page.evaluate(() => window.orbitTest.settled());
   expect(await direction('.addon-details .addon-heading h1, .addon-details > p:not(.muted, .status)')).toEqual(['ltr', 'ltr']);
+});
+
+// Seven same-looking buttons a row (Enabled, Move up, Move down, Details, Refresh, Share, Remove) made Remove look as
+// harmless as Details, and a built-in's shorter set left its buttons out of line with the rows around it.
+test('each addon row shows Remove, an on/off switch and ⋯, lined up with the other rows', async ({ page }) => {
+  await page.goto('/tests/ui/app.html?room=addons');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+  const rows = await page.locator('.addons-page .addon-row').evaluateAll((all) =>
+    all.map((row) => {
+      const shown = [...row.querySelectorAll<HTMLElement>('.addon-actions > *')].filter((el) => el.checkVisibility({ visibilityProperty: true }));
+      const at = (sel: string) => Math.round(row.querySelector(sel)?.getBoundingClientRect().left ?? -1);
+      const remove = row.querySelector<HTMLElement>('.button.danger');
+      return { controls: shown.length, switchAt: at('[role=switch]'), moreAt: at('[aria-haspopup=menu]'), removeColour: remove ? getComputedStyle(remove).color : null, text: getComputedStyle(row).color };
+    }),
+  );
+  expect(rows.length).toBeGreaterThan(2);
+  for (const row of rows) {
+    expect(row.controls).toBeLessThanOrEqual(3);
+    expect(row.switchAt).toBe(rows[0]!.switchAt);
+    expect(row.moreAt).toBe(rows[0]!.moreAt);
+    if (row.removeColour) expect(row.removeColour).not.toBe(row.text);
+  }
+  // What left the row is one press of ⋯ away.
+  await page.locator('.addons-page .addon-row').nth(3).getByRole('button', { name: 'More actions' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Details', 'Refresh addon', 'Move up']);
 });
 
 /** Types `url` into Add an addon and loads it; returns the line under the field. */
@@ -135,4 +164,59 @@ test('an addon list that can’t be read says so, with Try again, not "No addons
   await expect(list).not.toContainText('No addons installed');
   await expect(list.locator('.state-message')).toContainText('Couldn’t load your addons');
   await expect(list.getByRole('button', { name: 'Try again' })).toBeVisible();
+});
+
+test('right to left, an English description lines up under its name', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('/tests/ui/app.html?room=addons&lang=ar');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready), 'the page settles').toBe(true);
+  const gaps = await page.locator('.addons-page .addon-info').evaluateAll((infos) =>
+    infos.flatMap((info) => {
+      const name = info.querySelector('strong');
+      const text = info.querySelector('.addon-description');
+      if (!name || !text) return [];
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return [Math.round(name.getBoundingClientRect().right - range.getBoundingClientRect().right)];
+    }),
+  );
+  expect(gaps.length).toBeGreaterThan(0);
+  for (const gap of gaps) expect(Math.abs(gap)).toBeLessThan(4);
+});
+
+test('on a 4K window the Addons page is centred, its title over the list', async ({ page }) => {
+  await page.setViewportSize({ width: 3840, height: 2160 });
+  await page.goto('/tests/ui/app.html?room=addons');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready), 'the page settles').toBe(true);
+  const [room, title, panel] = await Promise.all(['.addons-page', '.addons-page-head .page-title', '.addons-page-panel'].map((s) => page.locator(s).filter({ visible: true }).first().boundingBox()));
+  // Capped (at 1200px then), it sat at the left with some 2,600px of nothing on the right. From 2000px it's as wide as Settings.
+  expect(panel!.width).toBeLessThanOrEqual(1600);
+  expect(panel!.width).toBeGreaterThan(1200);
+  expect(Math.abs(panel!.x - room!.x - (room!.x + room!.width - (panel!.x + panel!.width)))).toBeLessThan(80);
+  expect(Math.round(title!.x)).toBe(Math.round(panel!.x));
+});
+
+// At a common window size the page starts at the gutter like every other page's title (centred, it sat 80px in).
+test('at 1440px the Addons page starts where other pages do', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/tests/ui/app.html?room=addons');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready), 'the page settles').toBe(true);
+  const addons = await page.locator('.addons-page-head .page-title').filter({ visible: true }).first().boundingBox();
+  await page.evaluate(() => window.orbitTest.go('downloads'));
+  const downloads = await page.locator('.outlet .page-title').filter({ visible: true }).first().boundingBox();
+  expect(Math.round(addons!.x)).toBe(Math.round(downloads!.x));
+});
+
+// The field is what the section is for: it comes before the lines about what it takes.
+test('Add an addon puts its field first, the small print under it', async ({ page }) => {
+  await page.goto('/tests/ui/app.html?room=addons');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready), 'the page settles').toBe(true);
+  const section = page.locator('.addons-install').filter({ visible: true }).first();
+  const field = await section.locator('input').first().boundingBox();
+  const hint = await section.locator('.addons-install-hint').first().boundingBox();
+  expect(field!.y).toBeLessThan(hint!.y);
 });

@@ -85,4 +85,32 @@
 
 .addons-count {
   margin-inline-start: var(--space-2);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+/* The installed list's rows: badges on the name's line, the switch without its repeated "Enabled" (its track says it,
+   and the label stays for screen readers), and Remove only once the row is pointed at or focused. */
+.addon-name-line .badges {
+  display: inline-flex;
+  margin-inline-start: var(--space-2);
+  vertical-align: 1px;
+}
+
+.addon-row .addon-actions .switch-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.addon-row:not(:hover, :focus-within) .addon-actions .button.danger:not([data-armed]) {
+  opacity: 0;
+}
+
+/* A switch that can't be used (an addon to reinstall) doesn't look like one that can. */
+.addon-row .switch:disabled {
+  opacity: 0.45;
 }

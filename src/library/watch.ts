@@ -7,7 +7,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import * as v from 'valibot';
 import { loadMeta } from '../catalog/service';
-import { episodeAfter, isShowType, type Episode, type Title } from '../catalog/titles';
+import { displayYear, episodeAfter, isShowType, type Episode, type Title } from '../catalog/titles';
 import { toast } from '../components/toast';
 import { t, tn } from '../i18n';
 import { releasedAt } from '../lib/air-date';
@@ -72,8 +72,6 @@ export interface ContinueEntry {
   left?: string;
   badge?: string;
   still?: string;
-  /** The still is a next episode's own picture, blurred against spoilers. */
-  spoiler?: boolean;
 }
 
 const seconds = v.pipe(v.number(), v.finite(), v.minValue(0));
@@ -134,6 +132,40 @@ export const HISTORY_CLEARED_KEY = 'history.cleared';
 const MAX_CLEARED = 500;
 let cleared = new Map<string, number>();
 let clearedKey = HISTORY_CLEARED_KEY;
+/**
+ * Continue Watching cards hidden for now (a card's "Hide for now"), per profile: when each title was
+ * hidden (ms). Only Orbit keeps it: progress stays as it is and nothing is synced. A title comes back
+ * once it's watched again (here, or elsewhere through sync) or with the row's "Show hidden".
+ */
+export const CONTINUE_HIDDEN_KEY = 'continue.hidden';
+/** The most hidden titles remembered (oldest forgotten first), to keep the setting small. */
+const MAX_HIDDEN = 200;
+let hidden = new Map<string, number>();
+let hiddenKey = CONTINUE_HIDDEN_KEY;
+/**
+ * Movies and episodes taken off Continue Watching part way through, per profile: where each had got to
+ * (seconds). Taking a title off resets its place to the start (as Stremio does, and syncs), which alone
+ * would drop it from My Library → History: this keeps it there. Only Orbit keeps it; nothing is synced.
+ */
+export const HISTORY_PLAYED_KEY = 'history.played';
+/** The most kept (oldest forgotten first), to keep the setting small. */
+const MAX_PLAYED = 1000;
+let played = new Map<string, number>();
+let playedKey = HISTORY_PLAYED_KEY;
+
+function savePlayed(): void {
+  while (played.size > MAX_PLAYED) played.delete(played.keys().next().value!);
+  void settings.set(playedKey, Object.fromEntries(played)).catch((err: unknown) => console.error('Could not save History kept from Continue Watching', err));
+}
+/**
+ * Played again or marked since it was taken off Continue Watching: the spot History kept for it
+ * goes, or it came back in History "at 20 min", dated the moment it was marked unwatched.
+ */
+function forgetPlayed(videoIds: readonly string[]): void {
+  let gone = false;
+  for (const id of videoIds) gone = played.delete(id) || gone;
+  if (gone) savePlayed();
+}
 /** Series checked for new episodes: the most recently watched ones. */
 const NEW_EPISODE_SERIES = 20;
 const NEW_EPISODE_CONCURRENCY = 4;
@@ -141,7 +173,7 @@ const NEW_EPISODE_CONCURRENCY = 4;
 const NEW_EPISODE_RETRY_MS = 5 * 60_000;
 let newEpisodesRetry: ReturnType<typeof setTimeout> | undefined;
 /** Series with unwatched episodes that aired after they were last watched: how many, and the first. */
-let newEpisodes = new Map<string, { count: number; first: NextEpisode; airedAt: number }>();
+let newEpisodes = new Map<string, { count: number; first: NextEpisode; airedAt: number; behind?: NextEpisode }>();
 const listeners = new Set<() => void>();
 /** What a saved change was, when sync needs to know more than the new state. */
 export interface SavedChange {
@@ -171,17 +203,19 @@ export function onWatchChange(listener: () => void): () => void {
 /** Why the last read of watch history failed, or null: My Library shows that, not an empty history. */
 let loadError: unknown = null;
 export const watchLoadError = (): unknown => loadError;
+/** Whether a read has gone through yet: before the first, history is empty only because it isn't read. */
+let readDone = false;
 
 /**
- * Settles once watch history has been read: at once, unless the last read failed, then when a
- * read goes through (My Library's Try again). Sync waits for it: against the empty history
+ * Settles once watch history has been read: at once if it has (and the last read didn't fail),
+ * otherwise when a read goes through (the first one at startup, or My Library's Try again). Sync waits for it: against the empty history
  * left by a failed read, everything elsewhere looks newer and would be written over what's saved.
  */
 export function watchHistoryRead(): Promise<void> {
-  if (loadError === null) return Promise.resolve();
+  if (readDone && loadError === null) return Promise.resolve();
   return new Promise((resolve) => {
     const stop = onWatchChange(() => {
-      if (loadError !== null) return;
+      if (!readDone || loadError !== null) return;
       stop();
       resolve();
     });
@@ -205,23 +239,36 @@ export async function loadWatch(): Promise<void> {
  */
 export async function readWatch(): Promise<void> {
   let loaded;
+  let unsaved: () => void;
+  reads++;
   try {
     loaded = await Promise.all([
       invoke<{ titles: unknown[]; progress: unknown[] }>('watch_list'),
       settings.get(WATCH_SETTINGS.watchedAt).catch(() => undefined),
       settings.get(WATCH_SETTINGS.continueDays).catch(() => undefined),
       profileSetting(HISTORY_CLEARED_KEY).catch(() => ({ key: HISTORY_CLEARED_KEY, value: null })),
+      profileSetting(CONTINUE_HIDDEN_KEY).catch(() => ({ key: CONTINUE_HIDDEN_KEY, value: null })),
+      profileSetting(HISTORY_PLAYED_KEY).catch(() => ({ key: HISTORY_PLAYED_KEY, value: null })),
     ]);
+    // Rows changed here that storage may not have yet (being saved, failed, or saved after it was read): kept as they are here.
+    unsaved = keptRows([...latestWrite.keys(), ...savedWhileReading]);
   } catch (err) {
     // Listeners redraw to show the error.
     loadError = err;
     changed();
     throw err;
+  } finally {
+    if (--reads === 0) savedWhileReading.clear();
   }
   loadError = null;
-  const [state, watchedSetting, daysSetting, clearedSetting] = loaded;
+  readDone = true;
+  const [state, watchedSetting, daysSetting, clearedSetting, hiddenSetting, playedSetting] = loaded;
   clearedKey = clearedSetting.key;
   cleared = parseCleared(clearedSetting.value);
+  hiddenKey = hiddenSetting.key;
+  hidden = parseCleared(hiddenSetting.value);
+  playedKey = playedSetting.key;
+  played = parseCleared(playedSetting.value);
   watchedAt = parseWatchedAt(watchedSetting);
   continueDays = parseContinueDays(daysSetting);
   progress.clear();
@@ -238,21 +285,51 @@ export async function readWatch(): Promise<void> {
     if (isLocalId(row.output.titleId)) fileTitles.set(row.output.titleId, fromSnapshot(row.output.title));
     else titles.set(row.output.titleId, { title: fromSnapshot(row.output.title), next: row.output.next, completed: row.output.completed, updatedAt: row.output.updatedAt });
   }
+  unsaved();
   changed();
+}
+
+/** Reads of watch history under way, and the rows written meanwhile (see `readWatch`). */
+let reads = 0;
+const savedWhileReading = new Set<string>();
+
+/** Takes the rows behind these write keys as they are now; the function returned puts them back. */
+function keptRows(keys: Iterable<string>): () => void {
+  const restore: (() => void)[] = [];
+  const keep = <T>(map: Map<string, T>, id: string) => {
+    const value = map.get(id);
+    restore.push(() => (value === undefined ? map.delete(id) : map.set(id, value)));
+  };
+  for (const key of new Set(keys)) {
+    const id = key.slice(2);
+    if (key.startsWith('p:')) keep(progress, id);
+    else if (key.startsWith('t:') && isLocalId(id)) keep(fileTitles, id);
+    else if (key.startsWith('t:')) keep(titles, id);
+  }
+  return () => restore.forEach((put) => put());
 }
 
 const fraction = (row: Progress) => (row.duration > 0 ? Math.min(1, row.position / row.duration) : 0);
 /**
- * Part-way through. A watched row is too while it's being watched again (see `recordProgress`), but only
- * below the lowest threshold there is: a row finished at 85% stays finished if the threshold is raised to 90%.
+ * Part-way through: short of the watched threshold. A watched row is too while it's being watched again
+ * (see `recordProgress`), on the same line, so a rewatch stopped short of it resumes there, as a first watch
+ * does. (A lower line for watched rows left a gap: stopped at 88% of a rewatch under 90%, the episode was
+ * neither part-way nor finished, nothing went up next, and a finished show left Continue Watching.)
  */
 const inProgress = (row: Progress | undefined): row is Progress =>
-  !!row && row.position >= MIN_RESUME_SECONDS && fraction(row) < (row.watched ? WATCHED_AT_CHOICES[0] : watchedAt);
+  !!row && row.position >= MIN_RESUME_SECONDS && fraction(row) < watchedAt;
 
 let writes: Promise<unknown> = Promise.resolve();
 
 /** Settles once every save made so far has reached the database (or failed, to be retried); Orbit waits for it as it quits. */
-export const watchWritesSettled = (): Promise<void> => writes.then(() => undefined, () => undefined);
+export function watchWritesSettled(): Promise<void> {
+  // A save that failed waits for its retry timer, which a profile switch (or quitting) ends: tried once more now.
+  if (failedWrites.size && !writesClosed) {
+    clearTimeout(retryTimer);
+    persist([...failedWrites.values()]);
+  }
+  return writes.then(() => undefined, () => undefined);
+}
 
 /** Set once the active profile changed under this page: Rust writes to the active profile, so a save now would land in the new one. */
 let writesClosed = false;
@@ -327,6 +404,7 @@ function persist(steps: Write[]): void {
   for (const step of steps) {
     latestWrite.set(step.key, seq);
     failedWrites.delete(step.key);
+    if (reads) savedWhileReading.add(step.key);
   }
   writes = writes.then(async () => {
     // Queued while the profile was switching: Rust would write it to the new one.
@@ -367,8 +445,18 @@ const titleWrite = (titleId: string, title: Title, next: NextEpisode | null, com
 });
 
 /** `at`: when it happened, for history brought in from elsewhere; otherwise now. */
+/**
+ * Longest video Orbit keeps a place in, as Rust's watch.rs MAX_SECONDS: an endless or years-long
+ * length (a broken stream, a stored Stremio value) is refused there, and retrying it would keep
+ * "couldn't save your history" up for the whole session.
+ */
+const MAX_VIDEO_SECONDS = 7 * 24 * 3600;
+const storable = (row: Progress): boolean =>
+  [row.position, row.duration].every((v) => Number.isFinite(v) && v >= 0 && v <= MAX_VIDEO_SECONDS);
+
 function save(rows: Progress[], title: Title, meta: Omit<TitleRow, 'title' | 'updatedAt'>, at?: number, change: SavedChange = {}): void {
   const now = at ?? Date.now();
+  rows = rows.filter(storable);
   for (const row of rows) progress.set(row.videoId, { ...row, updatedAt: now });
   // A file from this PC keeps its progress, so dropping it again resumes, and its name for
   // My Library → History. Kept apart from titles, it stays out of Continue Watching, recent
@@ -401,9 +489,25 @@ export function watchRecord(titleId: string): { title: Title; rows: Progress[]; 
 /** Whether a row is part-way through (what Continue Watching resumes). */
 export const isResumable = (row: Progress | undefined): row is Progress => inProgress(row);
 
+/**
+ * Whether `row` says more about where a title is than `than`: the newer one, but a row only
+ * ticked (nothing played, nowhere to resume) never beats one played. Ticking a special or an
+ * earlier episode stamps it "now", which made it the title's latest and dropped the episode
+ * part way (Continue Watching said "Next episode" while Play said "Continue … at 10:00").
+ */
+export const playedLater = (row: Progress, than: Progress | undefined): boolean =>
+  !than || ((row.position > 0) === (than.position > 0) ? row.updatedAt > than.updatedAt : row.position > 0);
+
+/** A title's latest row by `playedLater`: where it is. */
+export function latestRow(rows: Iterable<Progress>): Progress | undefined {
+  let latest: Progress | undefined;
+  for (const row of rows) if (playedLater(row, latest)) latest = row;
+  return latest;
+}
+
 /** The movie or episode Continue Watching resumes for a title: its latest row, when that's part-way through. */
 export function resumingVideoId(titleId: string): string | undefined {
-  const latest = [...progress.values()].filter((p) => p.titleId === titleId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const latest = latestRow([...progress.values()].filter((p) => p.titleId === titleId));
   return inProgress(latest) ? latest.videoId : undefined;
 }
 
@@ -443,6 +547,16 @@ export function fillTitleFields(found: ReadonlyMap<string, FillableFields>): voi
 
 /** Brings in history from elsewhere (a Stremio account) as of `at`, without echoing it back out. */
 export function importWatch(title: Title, rows: Progress[], meta: { next: NextEpisode | null; completed: boolean }, at: number): void {
+  // Taken off Continue Watching there (back to the start, not watched): still in History, where it had got to here.
+  let kept = false;
+  for (const row of rows) {
+    const local = progress.get(row.videoId);
+    if (row.position > 0 || row.watched || !inProgress(local)) continue;
+    played.delete(row.videoId);
+    played.set(row.videoId, local.position);
+    kept = true;
+  }
+  if (kept) savePlayed();
   save(rows, title, meta, Math.min(at, Date.now()));
 }
 
@@ -489,6 +603,36 @@ function nextAfterLastSeen(title: Title, seen: (videoId: string) => boolean): Ne
   return next && !seen(next.videoId) ? next : null;
 }
 
+/**
+ * `next`, or the first episode after it in order that isn't watched yet (marked
+ * ones count as watched). Playing on from an episode mustn't put one already
+ * ticked watched up next: Continue Watching and Play would offer it again.
+ */
+function pastWatched(title: Title, next: NextEpisode | null, marked: Set<string> = new Set()): NextEpisode | null {
+  // `marked` also stops the walk on an episode number an addon lists twice (nextOf would return it again).
+  while (next && (marked.has(next.videoId) || progress.get(next.videoId)?.watched)) {
+    marked.add(next.videoId);
+    const after = nextOf(title, next.season, next.episode, next.videoId);
+    next = after && marked.has(after.videoId) ? null : after;
+  }
+  return next;
+}
+
+/**
+ * Whether every regular episode that has aired is watched (`also` counts as
+ * watched): only then is a show finished. Finishing or ticking the last
+ * episode alone isn't watching the show (Stremio's import asks the same).
+ */
+function allAiredWatched(title: Title, also: ReadonlySet<string> = new Set()): boolean {
+  return regularOrder(title).every((ref) => !!ref.episode.airs || also.has(ref.episode.id) || !!progress.get(ref.episode.id)?.watched);
+}
+
+/** The first regular episode that has aired and isn't watched, or nothing. */
+function firstUnwatched(title: Title): NextEpisode | null {
+  const ref = regularOrder(title).find((r) => !r.episode.airs && !progress.get(r.episode.id)?.watched);
+  return ref ? asNext(ref) : null;
+}
+
 /** 0–1 through a movie, or 0 if it hasn't started or is finished. */
 export function movieProgress(title: Title): number {
   const row = progress.get(title.id);
@@ -503,14 +647,17 @@ export function isWatched(title: Title): boolean {
 /** Marks a movie watched or unwatched (from the title menu). */
 export function setWatched(title: Title, on: boolean): void {
   const previous = progress.get(title.id);
+  forgetPlayed([title.id]);
   save([{ videoId: title.id, titleId: title.id, season: null, episode: null, position: 0, duration: previous?.duration ?? 0, watched: on, updatedAt: 0 }], title, { next: null, completed: on }, undefined, { unmarked: !on });
 }
 
 export function episodeState(title: Title, season: number, episode: Episode): EpisodeState {
-  if (episode.airs) return { kind: 'unaired', airs: episode.airs };
+  // Watching comes first: a streaming service can put an episode up before the air date the catalog
+  // lists, and one played early showed as still to come, with no way to unmark it.
   const row = progress.get(episode.id);
   if (row?.watched) return { kind: 'watched' };
   if (inProgress(row)) return { kind: 'in-progress', progress: fraction(row) };
+  if (episode.airs) return { kind: 'unaired', airs: episode.airs };
   const next = titles.get(title.id)?.next;
   if (next && next.season === season && next.episode === episode.number) return { kind: 'up-next' };
   return { kind: 'unwatched' };
@@ -529,6 +676,7 @@ export function setEpisodesWatched(title: Title, refs: readonly { season: number
     watched: on,
     updatedAt: 0,
   }));
+  forgetPlayed(rows.map((row) => row.videoId));
   // Specials (season 0) sit outside the watch order (see episodeAfter), so marking only those leaves what's up next, and whether the show is done, as it was.
   const regular = refs.filter((ref) => ref.season !== 0);
   const previous = titles.get(title.id);
@@ -538,13 +686,8 @@ export function setEpisodesWatched(title: Title, refs: readonly { season: number
   const last = regular.reduce((a, b) => (b.season > a.season || (b.season === a.season && b.episode.number > a.episode.number) ? b : a));
   const marked = new Set(rows.map((row) => row.videoId));
   let next = on ? nextOf(title, last.season, last.episode.number, last.episode.id) : title.seasons?.length ? nextAfterLastSeen(title, (id) => !marked.has(id) && !!progress.get(id)?.watched) : (previous?.next ?? null);
-  // `marked` also stops the walk on an episode number an addon lists twice (nextOf would return it again).
-  while (on && next && (marked.has(next.videoId) || progress.get(next.videoId)?.watched)) {
-    marked.add(next.videoId);
-    const after = nextOf(title, next.season, next.episode, next.videoId);
-    next = after && marked.has(after.videoId) ? null : after;
-  }
-  save(rows, title, { next, completed: on && !next });
+  if (on) next = pastWatched(title, next, marked);
+  save(rows, title, { next, completed: on && !next && allAiredWatched(title, new Set(rows.map((row) => row.videoId))) });
 }
 
 export function setEpisodeWatched(title: Title, season: number, episode: Episode, on: boolean): void {
@@ -557,6 +700,12 @@ export function resumePosition(title: Title, episode?: Episode): number {
   return inProgress(row) ? row.position : 0;
 }
 
+/** Minutes left of the file a movie or episode (`id`) stopped in, as Continue Watching says it; undefined if not part-way. */
+export function minutesLeft(id: string): number | undefined {
+  const row = progress.get(id);
+  return inProgress(row) ? Math.max(1, Math.round((row.duration - row.position) / 60)) : undefined;
+}
+
 /**
  * Records how far the player got. Reaching the watched threshold marks the
  * movie or episode watched and, for an episode, makes the following one "up
@@ -566,7 +715,7 @@ export function resumePosition(title: Title, episode?: Episode): number {
  * Nothing is recorded while watch history is paused (history-pause.ts).
  */
 export function recordProgress(title: Title, episode: { season: number; episode: Episode } | undefined, position: number, duration: number): void {
-  if (historyPaused() || !(duration > 0) || !Number.isFinite(position)) return;
+  if (historyPaused() || !(duration > 0 && duration <= MAX_VIDEO_SECONDS) || !Number.isFinite(position)) return;
   const pos = Math.min(Math.max(0, position), duration);
   const videoId = episode ? episode.episode.id : title.id;
   const finished = pos / duration >= watchedAt;
@@ -582,6 +731,7 @@ export function recordProgress(title: Title, episode: { season: number; episode:
     watched,
     updatedAt: 0,
   };
+  if (pos > 0) forgetPlayed([videoId]);
   const previous = titles.get(title.id);
   if (!episode) return save([row], title, { next: null, completed: watched });
   // A special (season 0) is outside the watch order: finishing one must not end the show or move what's up next.
@@ -595,8 +745,27 @@ export function recordProgress(title: Title, episode: { season: number; episode:
     const kept = finished && previous?.next?.videoId === videoId ? null : (previous?.next ?? null);
     return save([row], title, { next: kept, completed: previous?.completed ?? false });
   }
-  const next = finished ? nextOf(title, episode.season, episode.episode.number, videoId) : (previous?.next ?? null);
-  save([row], title, { next, completed: (rewatch && (previous?.completed ?? false)) || (finished && !next) });
+  // A rewatch goes on episode by episode; a first watch skips ones already ticked watched (as marking does).
+  const after = finished ? nextOf(title, episode.season, episode.episode.number, videoId) : (previous?.next ?? null);
+  const next = finished && !rewatch ? pastWatched(title, after, new Set([videoId])) : after;
+  save([row], title, { next, completed: (rewatch && (previous?.completed ?? false)) || (finished && !next && allAiredWatched(title, new Set([videoId]))) });
+}
+
+/** One playback of one file, for `recordPlayback`: whether it has saved a position yet. */
+export type PlaybackSaves = { saved: boolean };
+
+/**
+ * `recordProgress` for the player: once this playback has saved, a tick made
+ * while it plays (the player's Episodes panel: watched, nowhere to resume)
+ * stands. Saving on would make the episode part way again, so Continue
+ * Watching, Play and Stremio went back to "Continue S1 · E3 · 30m left".
+ * A playback that starts on an episode already ticked is a rewatch, and saves.
+ */
+export function recordPlayback(saves: PlaybackSaves, title: Title, episode: { season: number; episode: Episode } | undefined, position: number, duration: number): void {
+  const row = progress.get(episode ? episode.episode.id : title.id);
+  if (saves.saved && row?.watched && row.position === 0) return;
+  recordProgress(title, episode, position, duration);
+  if (!historyPaused() && position > 0) saves.saved = true;
 }
 
 /**
@@ -615,15 +784,30 @@ export function removeFromContinue(titleId: string): () => void {
   const fresh = newEpisodes.get(titleId);
   const at = Math.max(row.updatedAt, fresh?.airedAt ?? 0);
   newEpisodes.delete(titleId);
-  save(rows, row.title, { next: null, completed: row.completed }, at);
+  // Still in History, where it had got to (see `HISTORY_PLAYED_KEY`).
+  const keptBefore = new Map(before.map((p) => [p.videoId, played.get(p.videoId)]));
+  for (const p of before) {
+    played.delete(p.videoId);
+    played.set(p.videoId, p.position);
+  }
+  if (before.length) savePlayed();
+  // Each row keeps its own time (History lists it then, not when a new episode aired); the title gets `at`.
+  const meta = { next: null, completed: row.completed };
+  for (const p of rows) save([p], row.title, meta, p.updatedAt);
+  save([], row.title, meta, at);
   for (const listener of savedListeners) listener(row.title, {});
   return () => {
     if (fresh) newEpisodes.set(titleId, fresh);
+    for (const [id, position] of keptBefore) {
+      if (position === undefined) played.delete(id);
+      else played.set(id, position);
+    }
+    if (keptBefore.size) savePlayed();
     // Each row, then the title, with its own time: `at` may be when a new episode aired,
     // which would move the title in the row and hide that episode after a restart.
-    const meta = { next: row.next, completed: row.completed };
-    for (const p of before) save([p], row.title, meta, p.updatedAt);
-    save([], row.title, meta, row.updatedAt);
+    const kept = { next: row.next, completed: row.completed };
+    for (const p of before) save([p], row.title, kept, p.updatedAt);
+    save([], row.title, kept, row.updatedAt);
     for (const listener of savedListeners) listener(row.title, {});
   };
 }
@@ -646,7 +830,9 @@ export function historyRows(): { row: Progress; title: Title }[] {
     // A file played before its name was kept: listed by what it is.
     const unnamed = isLocalId(row.titleId) ? { id: row.titleId, type: 'movie', name: t('insights.history.unnamed-file'), genres: [], origins: [] } : undefined;
     const title = titles.get(row.titleId)?.title ?? fileTitles.get(row.titleId) ?? unnamed;
-    return title && (row.watched || row.position > 0) ? [{ row: { ...row }, title }] : [];
+    // Taken off Continue Watching part way: listed where it had got to.
+    const kept = row.position > 0 ? undefined : played.get(row.videoId);
+    return title && (row.watched || row.position > 0 || kept !== undefined) ? [{ row: { ...row, ...(kept ? { position: kept } : {}) }, title }] : [];
   });
 }
 
@@ -664,7 +850,35 @@ export async function removeHistory(titleId: string, videoIds?: readonly string[
   const removed = [...progress.values()].filter((row) => row.titleId === titleId && (!ids || ids.has(row.videoId)));
   const before = { record: titles.get(titleId), file: fileTitles.get(titleId), fresh: newEpisodes.get(titleId), cleared: cleared.get(titleId) };
   for (const row of removed) progress.delete(row.videoId);
+  const keptBefore = removed.flatMap((row) => (played.has(row.videoId) ? [[row.videoId, played.get(row.videoId)!] as const] : []));
+  for (const [id] of keptBefore) played.delete(id);
+  if (keptBefore.length) savePlayed();
   const emptied = ![...progress.values()].some((row) => row.titleId === titleId);
+  // Some episodes left: what's up next, and whether the show is finished, follow what's still watched (as unmarking does).
+  const record = titles.get(titleId);
+  if (!emptied && record && removed.some((row) => row.watched && row.season !== 0)) {
+    const seen = (id: string) => !!progress.get(id)?.watched;
+    const nextOf = (full: Title) => pastWatched(full, nextAfterLastSeen(full, seen) ?? firstUnwatched(full));
+    const known = record.title.seasons?.length ? record.title : undefined;
+    const next = known ? nextOf(known) : record.next;
+    const updated = { ...record, next, completed: false };
+    titles.set(titleId, updated);
+    persist([titleWrite(titleId, record.title, next, false, record.updatedAt)]);
+    // After a restart the saved title has no episode list (snapshots keep none):
+    // fetch it, so Up next still moves back rather than staying past what was removed.
+    if (!known) {
+      void loadMeta(record.title.type, titleId)
+        .then((full) => {
+          if (!full?.seasons?.length || titles.get(titleId) !== updated) return;
+          const later = nextOf(full);
+          if (later?.videoId === updated.next?.videoId) return;
+          titles.set(titleId, { ...updated, next: later });
+          persist([titleWrite(titleId, record.title, later, false, record.updatedAt)]);
+          changed();
+        })
+        .catch(() => {});
+    }
+  }
   if (emptied) {
     titles.delete(titleId);
     fileTitles.delete(titleId);
@@ -690,6 +904,8 @@ export async function removeHistory(titleId: string, videoIds?: readonly string[
   } catch (err) {
     // Still saved: History shows it again (rather than until the next start), so it can be removed again.
     for (const row of removed) if (!progress.has(row.videoId)) progress.set(row.videoId, row);
+    for (const [id, position] of keptBefore) played.set(id, position);
+    if (keptBefore.length) savePlayed();
     if (emptied) {
       if (before.record && !titles.has(titleId)) titles.set(titleId, before.record);
       if (before.file && !fileTitles.has(titleId)) fileTitles.set(titleId, before.file);
@@ -716,8 +932,11 @@ export function historyUndo(titleId: string, videoIds?: readonly string[]): () =
   const title = record?.title ?? fileTitles.get(titleId);
   const fresh = newEpisodes.get(titleId);
   const clearedBefore = cleared.get(titleId);
+  const kept = rows.flatMap((row) => (played.has(row.videoId) ? [[row.videoId, played.get(row.videoId)!] as const] : []));
   return () => {
     if (!title || !rows.length) return;
+    for (const [id, position] of kept) played.set(id, position);
+    if (kept.length) savePlayed();
     const meta = { next: record?.next ?? null, completed: record?.completed ?? false };
     // Oldest first, so the title ends up with its latest time, then its own.
     for (const row of [...rows].sort((a, b) => a.updatedAt - b.updatedAt)) save([row], title, meta, row.updatedAt);
@@ -730,22 +949,58 @@ export function historyUndo(titleId: string, videoIds?: readonly string[]): () =
   };
 }
 
+/** The titles `hasStarted` finds, worked out once per change (it's asked for every saved title as My Library filters). */
+let started: { version: number; ids: Set<string> } | null = null;
+
+/**
+ * Whether any of the title has been watched or begun. Not `lastWatchedAt`: marking a film unwatched still writes
+ * its row, and it isn't started for that. One taken off Continue Watching part way is (History still lists it).
+ */
+export function hasStarted(titleId: string): boolean {
+  if (started?.version !== version) started = { version, ids: new Set([...progress.values()].filter((p) => p.watched || p.position > 0 || played.has(p.videoId)).map((p) => p.titleId)) };
+  return started.ids.has(titleId);
+}
+
 /** When the title was last watched (ms), or 0 if never. */
 export function lastWatchedAt(titleId: string): number {
   return titles.get(titleId)?.updatedAt ?? 0;
 }
 
 /** All of watch history as read-only copies: each title, and each movie's or episode's progress (for My Library → Stats). */
-export function watchHistory(): { titles: { title: Title; completed: boolean; updatedAt: number }[]; progress: Progress[] } {
+export function watchHistory(options: { kept?: boolean } = {}): { titles: { title: Title; completed: boolean; updatedAt: number }[]; progress: Progress[] } {
   return {
     titles: [...titles.values()].map(({ title, completed, updatedAt }) => ({ title, completed, updatedAt })),
-    progress: [...progress.values()].filter((row) => !isLocalId(row.titleId)).map((row) => ({ ...row })),
+    // `kept` (Stats): a title taken off Continue Watching part way counts where it had got to, as History lists it.
+    progress: [...progress.values()]
+      .filter((row) => !isLocalId(row.titleId))
+      .map((row) => {
+        const kept = options.kept && row.position === 0 ? played.get(row.videoId) : undefined;
+        return kept ? { ...row, position: kept } : { ...row };
+      }),
   };
 }
 
 /** Every title with watch history, most recently watched first. */
 export function recentlyWatched(): Title[] {
   return [...titles.values()].sort((a, b) => b.updatedAt - a.updatedAt).map((t) => t.title);
+}
+
+/**
+ * Titles the person watched some of: an episode watched, one started, or one up next after a
+ * finished one. A show taken out of Continue Watching before anything of it was watched (a Stremio
+ * pull can leave such a record too) keeps its record but isn't followed: its new episodes would
+ * otherwise bring it back to Continue Watching and the bell every week.
+ */
+function followedIds(): Set<string> {
+  const ids = new Set([...titles].filter(([, row]) => row.next).map(([id]) => id));
+  for (const row of progress.values()) if (row.watched || row.position > 0) ids.add(row.titleId);
+  return ids;
+}
+
+/** Series and films with watch history that the person watched some of (see `followedIds`), most recently watched first. */
+export function followedTitles(): Title[] {
+  const following = followedIds();
+  return [...titles.entries()].filter(([id]) => following.has(id)).sort((a, b) => b[1].updatedAt - a[1].updatedAt).map(([, row]) => row.title);
 }
 
 /**
@@ -778,7 +1033,7 @@ export function watchedTitles(): { title: Title; updatedAt: number }[] {
  * A series' new episodes (see `refreshNewEpisodes`) while they still are: watched since they
  * aired (the new episode itself, say), it's what a check now would find, so none are.
  */
-function freshFor(titleId: string): { count: number; first: NextEpisode; airedAt: number } | undefined {
+function freshFor(titleId: string): { count: number; first: NextEpisode; airedAt: number; behind?: NextEpisode } | undefined {
   const fresh = newEpisodes.get(titleId);
   return fresh && fresh.airedAt > (titles.get(titleId)?.updatedAt ?? 0) ? fresh : undefined;
 }
@@ -786,13 +1041,16 @@ function freshFor(titleId: string): { count: number; first: NextEpisode; airedAt
 /** How many episodes of a series aired since it was last watched (see `refreshNewEpisodes`). */
 export const newEpisodeCount = (titleId: string): number => freshFor(titleId)?.count ?? 0;
 
-/** The series whose new episodes (see `refreshNewEpisodes`) aired most recently, with the first of them. */
-export function latestNewEpisode(): { title: Title; episode: NextEpisode; count: number; airedAt: number } | null {
+/**
+ * The series whose new episodes (see `refreshNewEpisodes`) aired most recently, with the first of them: not one
+ * hidden from Continue Watching for now, nor one `offered` turns down (blocked, or over the content limit).
+ */
+export function latestNewEpisode(offered: (title: Title) => boolean = () => true): { title: Title; episode: NextEpisode; count: number; airedAt: number } | null {
   let latest: { title: Title; episode: NextEpisode; count: number; airedAt: number } | null = null;
   for (const id of newEpisodes.keys()) {
     const row = titles.get(id);
     const fresh = freshFor(id);
-    if (row && fresh && (!latest || fresh.airedAt > latest.airedAt)) latest = { title: row.title, episode: fresh.first, count: fresh.count, airedAt: fresh.airedAt };
+    if (row && fresh && !hiddenNow(id, row) && (!latest || fresh.airedAt > latest.airedAt) && offered(row.title)) latest = { title: row.title, episode: fresh.first, count: fresh.count, airedAt: fresh.airedAt };
   }
   return latest;
 }
@@ -808,29 +1066,35 @@ export function cardProgress(titleId: string): { progress: number; episode?: str
   // Most cards are of titles never watched: no need to look through history for them.
   if (!titles.has(titleId)) return null;
   // The newest row only, as Continue Watching and Play go by: an episode abandoned before later ones were finished isn't where the show is.
-  const latest = [...progress.values()].filter((p) => p.titleId === titleId).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const latest = latestRow([...progress.values()].filter((p) => p.titleId === titleId));
   if (!inProgress(latest)) return null;
   return latest.season !== null && latest.episode !== null ? { progress: fraction(latest), episode: code(latest.season, latest.episode) } : { progress: fraction(latest) };
 }
 
-/** A Continue Watching card for a next episode, with spoiler protection (it's unwatched): its name may read "Episode 4" and its picture blur. */
+/**
+ * A Continue Watching card for a next episode, with spoiler protection (it's unwatched): its name may read
+ * "Episode 4", and a still the settings hide isn't used at all. Blurred, it was a grey smear that read as a
+ * picture that failed to load; the card shows the show's own art instead.
+ */
 function nextEntry(title: Title, n: NextEpisode, badge: string): ContinueEntry {
-  const hide = hiddenFor('up-next');
-  return { title, progress: 0, sub: `${code(n.season, n.episode)} · ${episodeName(n.episode, n.title, hide.title)}`, badge, ...(n.thumbnail ? { still: n.thumbnail, spoiler: hide.thumbnail } : {}) };
+  // Up next in a rewatch: seen before, so nothing of it is a spoiler.
+  const hide = hiddenFor(progress.get(n.videoId)?.watched ? 'watched' : 'up-next');
+  return { title, progress: 0, sub: `${code(n.season, n.episode)} · ${episodeName(n.episode, n.title, hide.title)}`, badge, ...(n.thumbnail && !hide.thumbnail ? { still: n.thumbnail } : {}) };
 }
 
 /**
  * Looks up fresh episode lists for the most recently watched series and
  * notes the ones with episodes that aired after they were last watched.
  * Saved history keeps only a small snapshot, so this needs the network;
- * it runs in the background (at startup) and failures are just skipped.
+ * it runs in the background (at startup), and `quietIfSame` (the hourly checks) redraws nothing when it found what the last one did.
  */
-export async function refreshNewEpisodes(now = Date.now()): Promise<void> {
+export async function refreshNewEpisodes(now = Date.now(), quietIfSame = false): Promise<void> {
+  const following = followedIds();
   const series = [...titles.entries()]
-    .filter(([, row]) => isShowType(row.title.type))
+    .filter(([id, row]) => isShowType(row.title.type) && following.has(id))
     .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
     .slice(0, NEW_EPISODE_SERIES);
-  const found = new Map<string, { count: number; first: NextEpisode; airedAt: number }>();
+  const found = new Map<string, { count: number; first: NextEpisode; airedAt: number; behind?: NextEpisode }>();
   // A few at a time, so the addons (and the connection) stay free for what's on screen.
   const queue = [...series];
   const worker = async () => {
@@ -851,41 +1115,148 @@ export async function refreshNewEpisodes(now = Date.now()): Promise<void> {
       .filter(({ season, episode, at }) => at > row.updatedAt && at <= now && episodeState(full!, season, episode).kind !== 'watched');
     const first = fresh[0];
     if (!first) return;
+    // With nothing up next (taken off Continue Watching, say), Play starts the first aired episode not watched,
+    // which may be an older one than the new episode: the card names that one too (see continueEntries).
+    const open = regularOrder(full!).find((ref) => !ref.episode.airs && !progress.get(ref.episode.id)?.watched);
     found.set(id, {
+      ...(open ? { behind: asNext(open) } : {}),
       count: fresh.length,
       first: { videoId: first.episode.id, season: first.season, episode: first.episode.number, title: first.episode.title, ...(first.episode.thumbnail ? { thumbnail: first.episode.thumbnail } : {}) },
       airedAt: Math.max(...fresh.map((f) => f.at)),
     });
   };
   await Promise.all(Array.from({ length: NEW_EPISODE_CONCURRENCY }, worker));
+  const same = found.size === newEpisodes.size && [...found].every(([id, f]) => {
+    const was = newEpisodes.get(id);
+    return was && was.count === f.count && was.airedAt === f.airedAt && was.first.videoId === f.first.videoId;
+  });
   newEpisodes = found;
-  changed();
+  // The hourly check mostly finds what the last one did: pages aren't redrawn for nothing. The first
+  // check redraws regardless, as it always has (Continue Watching's cards are drawn again then).
+  if (!quietIfSame || !same) changed();
   // Some shows couldn't be looked up (started offline, the addons down): look again in a while,
   // rather than leave their new episodes out until Orbit restarts.
   clearTimeout(newEpisodesRetry);
   newEpisodesRetry = failed ? setTimeout(() => void refreshNewEpisodes().catch(() => {}), NEW_EPISODE_RETRY_MS) : undefined;
 }
 
+/** While Orbit runs, new episodes are looked for again this often: left open for days, a show's new episode waited for a restart. */
+export const NEW_EPISODE_EVERY_MS = 60 * 60_000;
+let newEpisodesTimer: ReturnType<typeof setInterval> | undefined;
+let newEpisodesCheckedAt = 0;
+let newEpisodesRunning: Promise<void> | null = null;
+let catchingUp = false;
+
+function checkNewEpisodesAgain(): void {
+  newEpisodesCheckedAt = Date.now();
+  newEpisodesRunning ??= refreshNewEpisodes(Date.now(), true)
+    .catch((err: unknown) => console.warn('Could not check for new episodes', err))
+    .finally(() => (newEpisodesRunning = null));
+}
+
+/**
+ * Looks for new episodes now, then every `NEW_EPISODE_EVERY_MS` while Orbit
+ * runs, and on coming back to the window or online once that long has passed
+ * (timers don't count time asleep). Call once at startup.
+ */
+export function startNewEpisodeChecks(): Promise<void> {
+  clearInterval(newEpisodesTimer);
+  newEpisodesTimer = setInterval(checkNewEpisodesAgain, NEW_EPISODE_EVERY_MS);
+  if (!catchingUp && typeof window !== 'undefined') {
+    catchingUp = true;
+    const catchUp = () => void (Date.now() - newEpisodesCheckedAt >= NEW_EPISODE_EVERY_MS && checkNewEpisodesAgain());
+    window.addEventListener('online', catchUp);
+    document.addEventListener('visibilitychange', catchUp);
+  }
+  newEpisodesCheckedAt = Date.now();
+  const first = refreshNewEpisodes();
+  newEpisodesRunning = first.catch(() => {}).finally(() => (newEpisodesRunning = null));
+  return first;
+}
+
 /**
  * Continue Watching: titles with a movie or episode in progress, or a next
  * episode after a finished one, most recent first. Ones untouched for longer
  * than the chosen days (30 by default) drop off, but a series with new episodes comes back (finished or not).
+ * Titles hidden for now are left out until they're watched again (see `hideFromContinue`).
  */
 export function continueWatching(now = Date.now()): ContinueEntry[] {
+  return continueEntries(now).shown;
+}
+
+/** How many titles "Hide for now" keeps out of Continue Watching now (ones that would show otherwise). */
+export function hiddenFromContinue(now = Date.now()): number {
+  return continueEntries(now).hidden;
+}
+
+/** Hidden for now, and not watched since (see `CONTINUE_HIDDEN_KEY`). */
+const hiddenNow = (titleId: string, row: TitleRow): boolean => {
+  const at = hidden.get(titleId);
+  return at !== undefined && row.updatedAt <= at;
+};
+
+function saveHidden(): void {
+  void settings.set(hiddenKey, Object.fromEntries(hidden)).catch((err: unknown) => console.error('Could not save the hidden Continue Watching titles', err));
+}
+
+/**
+ * Hides a title from Continue Watching for now ("Hide for now", e.g. before sharing the screen):
+ * nothing else changes, and it comes back once it's watched again. Returns what shows it again (the toast's Undo).
+ */
+export function hideFromContinue(titleId: string): () => void {
+  const row = titles.get(titleId);
+  if (!row) return () => {};
+  const before = hidden.get(titleId);
+  // Ones watched since they were hidden are showing again: no need to remember them.
+  for (const [id, at] of hidden) {
+    const other = titles.get(id);
+    if (!other || other.updatedAt > at) hidden.delete(id);
+  }
+  hidden.delete(titleId);
+  hidden.set(titleId, Math.max(Date.now(), row.updatedAt));
+  while (hidden.size > MAX_HIDDEN) hidden.delete(hidden.keys().next().value!);
+  saveHidden();
+  changed();
+  return () => {
+    hidden.delete(titleId);
+    if (before !== undefined) hidden.set(titleId, before);
+    saveHidden();
+    changed();
+  };
+}
+
+/** The row's "Show hidden": every title hidden for now shows again. Returns what hides them again (Undo). */
+export function showHiddenContinue(): () => void {
+  const before = new Map(hidden);
+  if (!before.size) return () => {};
+  hidden = new Map();
+  saveHidden();
+  changed();
+  return () => {
+    hidden = before;
+    saveHidden();
+    changed();
+  };
+}
+
+function continueEntries(now: number): { shown: ContinueEntry[]; hidden: number } {
   const entries: { entry: ContinueEntry; at: number }[] = [];
+  let kept = 0;
   // Each title's newest row, in one pass: a long history made a scan per title take seconds.
   const newest = new Map<string, Progress>();
   for (const p of progress.values()) {
-    const found = newest.get(p.titleId);
-    if (!found || p.updatedAt > found.updatedAt) newest.set(p.titleId, p);
+    if (playedLater(p, newest.get(p.titleId))) newest.set(p.titleId, p);
   }
   for (const [titleId, row] of titles) {
     const latest = newest.get(titleId);
     const fresh = freshFor(titleId);
+    // Counted rather than shown while hidden for now, so the row can offer to show them.
+    const out = hiddenNow(titleId, row);
+    const add = (item: { entry: ContinueEntry; at: number }) => (out ? kept++ : entries.push(item));
     if (fresh && !inProgress(latest)) {
       // Behind on the show: the episode up next (the one Play starts) rather than the newest one.
-      const n = row.next && !progress.get(row.next.videoId)?.watched ? row.next : fresh.first;
-      entries.push({
+      const n = row.next && !progress.get(row.next.videoId)?.watched ? row.next : (!row.next && fresh.behind && !progress.get(fresh.behind.videoId)?.watched ? fresh.behind : fresh.first);
+      add({
         entry: nextEntry(row.title, n, newLabel(fresh.count)),
         at: Math.max(row.updatedAt, fresh.airedAt),
       });
@@ -896,15 +1267,15 @@ export function continueWatching(now = Date.now()): ContinueEntry[] {
     if ((row.completed && !inProgress(latest) && !row.next) || (continueDays > 0 && now - row.updatedAt > continueDays * DAY_MS)) continue;
     if (inProgress(latest)) {
       const minutes = Math.max(1, Math.round((latest.duration - latest.position) / 60));
-      const sub = latest.season !== null && latest.episode !== null ? code(latest.season, latest.episode) : [row.title.year, row.title.runtime].filter(Boolean).join(' · ');
-      entries.push({ entry: { title: row.title, progress: fraction(latest), sub, left: t('titles.watch.left', { minutes }) }, at: row.updatedAt });
+      const sub = latest.season !== null && latest.episode !== null ? code(latest.season, latest.episode) : [displayYear(row.title.year), row.title.runtime].filter(Boolean).join(' · ');
+      add({ entry: { title: row.title, progress: fraction(latest), sub, left: t('titles.watch.left', { minutes }) }, at: row.updatedAt });
     } else if (row.next) {
       const n = row.next;
-      entries.push({
+      add({
         entry: nextEntry(row.title, n, t('titles.watch.next-episode')),
         at: row.updatedAt,
       });
     }
   }
-  return entries.sort((a, b) => b.at - a.at).map((e) => e.entry);
+  return { shown: entries.sort((a, b) => b.at - a.at).map((e) => e.entry), hidden: kept };
 }

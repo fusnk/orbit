@@ -5,10 +5,12 @@
  * mpv reports and the addons' subtitle offers the Tracks panel lists. The
  * panels' contents are drawn by panels.ts.
  */
+import { firstKey } from '../../lib/keymap';
 import { invoke } from '@tauri-apps/api/core';
 import type { RoomContext } from '../../app/router';
-import { loadSubtitles } from '../../catalog/service';
+import { addonKeysWithId, loadSubtitles } from '../../catalog/service';
 import { icon, type IconName } from '../../components/icons';
+import { scrollFade } from '../../components/scroll-fade';
 import { editingAt, resumeEditing } from '../../components/text-field';
 import { toast } from '../../components/toast';
 import { isRtl, language, t } from '../../i18n';
@@ -26,10 +28,10 @@ import type { createAdjustments } from './adjustments';
 import { failureOf, whereKey } from './failed-sources';
 import { createFilePicker, focusFilePicker } from './file-picker';
 import { formatInfo, formatNumber, qualityLabel } from './format';
-import { hubFocusId, hubView, type HubValues } from './hub';
+import { hubFocusId, hubView, type HubAction, type HubValues } from './hub';
 import { DEFAULT_LAYOUT, layoutChanged, loadPlayerLayout, PLAYER_LAYOUT_KEY, watchPlayerLayout, withControlScale, type PlayerLayout } from './layout';
 import type { PlayRequest } from './index';
-import { audioView, chaptersView, controlsSizeView, copyLinkView, episodesPanel, filesPanel, formatDelay, infoPanel, MAX_SUBTITLE_BYTES, PANEL_TITLES, pictureView, QUALITY_NAMES, queuePanel, SLEEP_CHOICES, sleepView, soundView, sourcePanel, speedView, subtitlesView, subtitleStyleView, timingView, type PanelKind, type PictureAndSound, type SleepChoice, type TracksPanel } from './panels';
+import { audioView, chaptersView, controlsSizeView, copyLinkView, episodesPanel, filesPanel, formatDelay, infoPanel, MAX_SUBTITLE_BYTES, PANEL_TITLES, pictureView, QUALITY_NAMES, queuePanel, SLEEP_CHOICES, sleepView, soundView, sourcePanel, speedView, subtitlesView, subtitleStyleView, timingView, type PanelKind, type PictureAndSound, type PlayableSource, type SleepChoice, type TracksPanel } from './panels';
 import { withKey } from './keys';
 import { chapterName, currentChapter } from './chapters';
 import { COPY_LINK_WARNED_PREFIX, copyableLink, createCopyLink } from './copy-link';
@@ -41,7 +43,9 @@ import { createTranscript } from './transcript-view';
 import type { PictureQuality } from './picture';
 import { isTorrent, torrentFiles } from './torrent';
 import { createInfoPoller } from './playback-info';
-import { FIX_CAPS_KEY, parseVolumeBoost, SDH_KEEP_LYRICS_KEY, STRIP_SDH_KEY, type VolumeBoostLevel } from './player-settings';
+import { hasEpisodes } from './cinema-info';
+import { episodic } from '../../catalog/titles';
+import { FIX_CAPS_KEY, parseVolumeBoost, SDH_KEEP_LYRICS_KEY, STRIP_SDH_KEY, SUBTITLE_ADDON_KEY, type VolumeBoostLevel } from './player-settings';
 import { openPasteSubtitles } from './paste-subtitles';
 import { choiceForAudio, matchAudio, matchSubtitle, playingAudio, remembersTracks, subtitleChoice, trackMemory } from './track-memory';
 import { shortReleaseName, videoRelease } from './subtitle-match';
@@ -50,7 +54,7 @@ import { createSubtitleTranslate, progressText } from './subtitle-translate';
 import { DEFAULT_SUBTITLE_STYLE, POSITION_BOTTOM, saveSubtitleStyle, subtitleOverride, type SubtitleStyle } from './subtitle-style';
 import { SOUND_NAMES } from './sound';
 import { roundSpeed, speedLabel } from './speed';
-import { audioLabel, autoSubtitle, bestOffers, forcedFix, groupSubtitles, isSdh, nextOffer, replacementTrack, subtitleToShow, subtitleTrackOption, titleOffers, type AddonSubtitle, type SubtitleOption, type TrackInfo } from './tracks';
+import { audioLabel, autoSubtitle, bestOffers, betterTimedOffer, forcedFix, groupSubtitles, isSdh, nextOffer, rankOffers, readChecks, replacementTrack, subtitleToShow, subtitleTrackOption, titleOffers, type AddonSubtitle, type SubtitleCheck, type SubtitleOption, type TrackInfo } from './tracks';
 
 export interface PanelHost {
   ctx: RoomContext;
@@ -82,8 +86,12 @@ export interface PanelHost {
   speedNote(): string;
   toggleDock(): void;
   shortcuts(): void;
+  /** Saves the scene on screen as a moment (the B key). */
+  saveMoment(): void;
   volumeBoost(): number;
   setVolumeBoost(level: VolumeBoostLevel): void;
+  /** Rows the hub adds for what the layout keeps off its bar (Stage's queue, shuffle and lock). */
+  hubActions?(): readonly HubAction[];
 }
 
 /** How far "What did they say?" goes back, with subtitles on until it catches up. */
@@ -117,6 +125,8 @@ export function createPanels(host: PanelHost) {
   const wantSubtitles = () => availableLanguage(wantLanguages, (lang) => tracks.some((t) => t.kind === 'sub' && languageKey(t.lang) === lang) || offers.some((o) => languageKey(o.lang) === lang));
   /** Whether this file has shown its first frame (its track list is complete). */
   let fileStarted = false;
+  /** Counts files (see `newFile`): an answer from mpv about the last one doesn't act on this one. */
+  let files = 0;
   /** Tracks named with these words aren't picked automatically (e.g. "commentary"). */
   let avoidWords: string[] = [];
   /** Done once per file, so turning subtitles off sticks. */
@@ -131,6 +141,14 @@ export function createPanels(host: PanelHost) {
   /** Whether the replay's subtitle was already picked but hidden: it's hidden again, not turned off. */
   let replayHides = false;
   let offersAbort: AbortController | undefined;
+  /** The offers' timing tested against this file's own subtitles, by address (see `checkOffers`). */
+  let checks = new Map<string, SubtitleCheck>();
+  /** Bumped by another file or offer list: a test started before is dropped. */
+  let checking = 0;
+  /** The languages tested (or being tested) for this file and offer list. */
+  let checkedLanguages = new Set<string>();
+  /** The offer the automatic pick added, while it's what shows: swapped for a better-timed one once tested. */
+  let autoAdded: string | undefined;
   /** What the offers were asked for (offersKey), so another source of the same title asks again. */
   let offersFor: string | undefined;
   let expandedLanguage: string | null = null;
@@ -177,7 +195,7 @@ export function createPanels(host: PanelHost) {
 
   // "Translate to <language>…" for an added subtitle (see subtitle-translate.ts).
   const translation = createSubtitleTranslate({
-    changed: () => (kind === 'subtitles' || kind === 'hub') && redraw(),
+    changed: () => (kind === 'subtitles' || kind === 'languages' || kind === 'hub') && redraw(),
     say: (text) => toast(text),
     // A translation keeps its source's timing: syncing it by itself again would only risk moving it off.
     added: (track) => sync.skip(track),
@@ -214,7 +232,7 @@ export function createPanels(host: PanelHost) {
         host.soft('player_set_audio_device', { device: wantedDevice }, t('audiodevice.error'));
         return listAudioDevices().then((listed) => {
           outputs = listed;
-          if (kind === 'audio') redraw();
+          if (kind === 'audio' || kind === 'languages') redraw();
         });
       })
       .catch((err: unknown) => console.warn('Could not list sound outputs', err));
@@ -237,6 +255,8 @@ export function createPanels(host: PanelHost) {
   speed.removeAttribute('title');
   const queue = button(t('watching.queue.title'), 'list');
   const source = h('button', { class: 'source-chip', title: t('player.controls.switch-source') });
+  // The tooltip says what it does; its name (renderRequest) also says what's playing.
+  source.dataset.tooltipLabel = t('player.controls.switch-source');
   const info = button(t('player.controls.info'), 'info');
   const opener: [PanelKind, HTMLElement][] = [
     ['episodes', episodes],
@@ -250,14 +270,25 @@ export function createPanels(host: PanelHost) {
     b.addEventListener('click', () => toggle(k));
     b.setAttribute('aria-expanded', 'false');
   }
+  /** Buttons that open a panel through their own handler (cinema.ts's Subtitles), marked open while `when` holds. */
+  const linked: { kinds: readonly PanelKind[]; button: HTMLElement; when: () => boolean }[] = [];
+  function markLinked(): void {
+    for (const { kinds, button, when } of linked) {
+      const on = !!kind && when() && kinds.includes(kind);
+      button.classList.toggle('open', on);
+      if (when()) button.setAttribute('aria-expanded', String(on));
+      else button.removeAttribute('aria-expanded');
+    }
+  }
 
   const title = h('h2', { class: 'player-panel-title', id: 'player-panel-title' });
   const backButton = button(t('player.controls.back'), 'back', 'player-panel-close player-panel-back');
   backButton.addEventListener('click', () => back());
   const closeButton = button(t('player.controls.close'), 'close', 'player-panel-close');
   closeButton.addEventListener('click', () => close());
-  const body = h('div', { class: 'player-panel-body' });
-  const panel = h('div', { class: 'player-panel', role: 'dialog', 'aria-labelledby': 'player-panel-title', hidden: true }, h('div', { class: 'player-panel-header' }, backButton, title, closeButton), body);
+  // Fades at its top or bottom where more of the view is scrolled out of it (a long season's episodes), rather than cutting a row in half.
+  const body = scrollFade(h('div', { class: 'player-panel-body' }), 'y');
+  const panel = h('div', { class: 'player-panel', role: 'dialog', 'aria-labelledby': 'player-panel-title', 'data-nav-trap': '', hidden: true }, h('div', { class: 'player-panel-header' }, backButton, title, closeButton), body);
 
   const transcript = createTranscript({
     seek: (seconds) => host.soft('player_seek', { seconds, relative: false }, t('player.error.go-back')),
@@ -287,14 +318,31 @@ export function createPanels(host: PanelHost) {
   /** What had focus when the panel opened: its button, or nothing (a shortcut from the picture). */
   let returnTo: Element | null = null;
 
+  /**
+   * Where the panel was opened from, for a layout that pops it up over its button (Stage, layout.css): which
+   * half of the player the button is in, its outer edge and its top. A key from the picture keeps the last place.
+   */
+  function anchor(from: Element | null): void {
+    // Its containing block: the controls' layer (the panel itself is still hidden on opening).
+    const box = panel.parentElement?.getBoundingClientRect();
+    if (!(from instanceof HTMLElement) || !from.closest('.player-top, .player-bottom') || !box?.width) return;
+    const r = from.getBoundingClientRect();
+    const end = r.left + r.width / 2 > box.left + box.width / 2;
+    panel.dataset.anchor = end ? 'end' : 'start';
+    panel.style.setProperty('--panel-anchor-x', `${end ? box.right - r.right : r.left - box.left}px`);
+    panel.style.setProperty('--panel-anchor-y', `${box.bottom - r.top}px`);
+  }
+
   /** Opens `next` on its own (its button or key), or closes it if it's showing on its own already. */
   function toggle(next: PanelKind): void {
+    if (next === 'episodes' && !hasEpisodes(host.request())) return;
     if (next === 'episodes' && host.episodesDocked()) {
       close();
       return host.toggleDock();
     }
     if (kind === next && stack.length === 1) return close();
     if (!kind) returnTo = document.activeElement;
+    anchor(document.activeElement);
     show([next], null);
   }
 
@@ -323,6 +371,8 @@ export function createPanels(host: PanelHost) {
     if (top === 'transcript') void transcript.load(tracks.find((track) => track.kind === 'sub' && track.selected)?.id ?? null, true);
     if (top === 'source' || top === 'files') lookUpFiles();
     panel.hidden = false;
+    // For the layouts that step aside while it's open (Stage's transport, stage.css); an attribute, not a :has() over the player.
+    panel.parentElement?.setAttribute('data-panel-open', '');
     // Opened from the top-right (source, info), the panel drops down from there.
     panel.classList.toggle('from-top', next[0] === 'source' || next[0] === 'info');
     // Focus is placed below; what had it is being replaced.
@@ -350,11 +400,13 @@ export function createPanels(host: PanelHost) {
     speedCustom = false;
     if (!infoPinned) infoPoll.reset();
     panel.hidden = true;
+    panel.parentElement?.removeAttribute('data-panel-open');
     body.replaceChildren();
     for (const [, b] of opener) {
       b.classList.remove('open');
       b.setAttribute('aria-expanded', 'false');
     }
+    markLinked();
     host.closed?.();
     if (!panel.contains(document.activeElement) && document.activeElement !== document.body) return;
     // Back to where it was opened from (its button, usually); opened by a shortcut from the
@@ -369,6 +421,7 @@ export function createPanels(host: PanelHost) {
       b.classList.toggle('open', k === kind);
       b.setAttribute('aria-expanded', String(k === kind));
     }
+    markLinked();
     if (!kind) return;
     const active = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement : undefined;
     const focusId = active?.dataset.focusId;
@@ -423,6 +476,9 @@ export function createPanels(host: PanelHost) {
             close();
             host.shortcuts();
           },
+          // Films and episodes from a catalog: as the B key (a channel, trailer or link has no page to list it on).
+          ...(request.live || request.trailer || request.link || request.local ? {} : { saveMoment: { run: () => host.saveMoment(), key: firstKey('player.moment') ?? '' } }),
+          actions: host.hubActions?.() ?? [],
         });
       case 'controls-size':
         return controlsSizeView(controlLayout, (scale) => {
@@ -457,6 +513,14 @@ export function createPanels(host: PanelHost) {
         return audioView(tracksData());
       case 'subtitles':
         return subtitlesView(tracksData());
+      case 'languages': {
+        // Audio beside Subtitles, each under its own heading (Bar, layout.ts); "Forget" once, under Subtitles.
+        const data = tracksData();
+        const audioData: typeof data = { ...data };
+        delete audioData.forget;
+        const column = (heading: PanelKind, parts: HTMLElement[]) => h('section', { class: 'languages-column' }, h('h3', { class: 'languages-heading' }, PANEL_TITLES[heading]), ...parts);
+        return [h('div', { class: 'languages-panel' }, column('audio', audioView(audioData)), column('subtitles', subtitlesView(data)))];
+      }
       case 'subtitle-style':
         return subtitleStyleView(tracksData());
       case 'timing':
@@ -492,7 +556,7 @@ export function createPanels(host: PanelHost) {
           currentId: request.source.id,
           // Another source loads first (which closes the panel): closing first would bring a failed source's error back for a moment.
           onPick: (picked) => {
-            if (picked.id !== request.source.id) host.load({ ...request, source: picked }, host.position());
+            if (picked.id !== request.source.id) host.load({ ...request, source: picked, byHand: true }, host.position());
             close();
           },
           files: videos > 1 ? { count: videos, onOpen: () => openView('files') } : undefined,
@@ -519,12 +583,16 @@ export function createPanels(host: PanelHost) {
           seasons: request.title.seasons ?? [],
           season: episodesSeason,
           current: request.episode ? { season: request.episode.season, number: request.episode.episode.number } : undefined,
+          overview: panel.closest<HTMLElement>('[data-layout]')?.dataset.layout === 'bar',
           onSeason: (n) => {
             episodesSeason = n;
             redraw();
           },
           onPick: (season, episode) => {
             close();
+            // The one playing: the menu just closes. Playing it again reloaded it, its sources searched afresh and the
+            // picture back from black at the same spot.
+            if (request.episode && request.episode.season === season && request.episode.episode.number === episode.number) return;
             // Plays here (the best source, or the picker over the player, per Settings).
             void playTitle(request.title, { episode: { season, episode }, ctx: host.ctx });
           },
@@ -569,7 +637,7 @@ export function createPanels(host: PanelHost) {
     const request = host.request();
     return {
       tracks,
-      groups: groupSubtitles(tracks, offers, preferred, bestOffers(offers, playingRelease()), playingRelease()),
+      groups: groupSubtitles(tracks, offers, preferred, bestOffers(offers, playingRelease()), playingRelease(), checks),
       expanded: expandedLanguage,
       filter: languageFilter,
       loadingOffers,
@@ -579,6 +647,8 @@ export function createPanels(host: PanelHost) {
       onSubtitle: (option) => chooseSubtitle(option),
       onExpand: (key) => {
         expandedLanguage = key;
+        // Opened by hand: its offers are tested too, not just the language picked automatically.
+        if (key) void checkOffers(key);
         redraw();
       },
       onFilter: (text) => {
@@ -628,7 +698,7 @@ export function createPanels(host: PanelHost) {
         },
       },
       ...(outputs ? { output: { choices: deviceChoices(outputs.devices, t('audiodevice.default')), wanted: wantedDevice, missing: deviceMissing(wantedDevice, outputs.devices), onPick: pickDevice } } : {}),
-      ...(memory().audio || memory().sub ? { forget: { label: request.title.type === 'series' ? t('watching.tracks.forget-show') : t('watching.tracks.forget-movie'), onForget: forget } } : {}),
+      ...(memory().audio || memory().sub ? { forget: { label: episodic(request.title) ? t('watching.tracks.forget-show') : t('watching.tracks.forget-movie'), onForget: forget } } : {}),
     };
   }
 
@@ -763,7 +833,7 @@ export function createPanels(host: PanelHost) {
     const source = { ...request.source, url: withFile(request.source.url, file.index), filename: baseName(file.name), videoSize: file.size, videoHash: undefined, fileChosen: true };
     // The sources listed (and those still coming) are this episode's: another episode's file has only itself to switch to.
     const sources = !episode || sameEpisode ? { sources: request.sources } : { sources: [source], moreSources: undefined };
-    host.load({ ...request, ...sources, episode: episode ?? request.episode, source }, sameEpisode ? (host.status().timePos ?? undefined) : undefined);
+    host.load({ ...request, ...sources, episode: episode ?? request.episode, source, byHand: true }, sameEpisode ? (host.status().timePos ?? undefined) : undefined);
   }
 
   function refreshInfo(): void {
@@ -843,7 +913,7 @@ export function createPanels(host: PanelHost) {
     // Asked for but not listed by mpv yet: quick presses move on from it, not from what's still showing.
     const pending = cycledTo !== undefined && !tracks.some((t) => t.kind === 'sub' && t.title === cycledTo) ? cycledTo : undefined;
     const remembered = memoryLanguage();
-    return nextOffer(tracks, offers, remembered && remembered !== 'off' ? remembered : wantSubtitles(), playingRelease(), pending);
+    return nextOffer(tracks, offers, remembered && remembered !== 'off' ? remembered : wantSubtitles(), playingRelease(), pending, checks);
   }
 
   function anotherRow(): Pick<TracksPanel, 'another'> {
@@ -890,6 +960,7 @@ export function createPanels(host: PanelHost) {
     offersAbort?.abort();
     const abort = (offersAbort = new AbortController());
     offers = [];
+    forgetChecks();
     // Subtitle addons know movies and episodes, not TV channels.
     // Nor files from this PC: their names stay on this PC. Nor pasted links: they aren't a title.
     if (host.request().live || host.request().replay || host.request().trailer || host.request().local || host.request().link) {
@@ -902,8 +973,16 @@ export function createPanels(host: PanelHost) {
     failedAddons = [];
     loadingOffers = true;
     const { title, episode, source: playing } = host.request();
-    void loadSubtitles(title, episode ? { season: episode.season, number: episode.episode.number, id: episode.episode.id } : undefined, { filename: playing.filename, videoSize: playing.videoSize, videoHash: playing.videoHash }, abort.signal, playing.subtitles)
-      .then(({ subtitles, failed }) => {
+    // The subtitle addon chosen in Settings, if any: its offers are tried first (rankOffers).
+    const preferred = settings
+      .get(SUBTITLE_ADDON_KEY)
+      .then((id) => (typeof id === 'string' && id ? addonKeysWithId(id) : new Set<string>()))
+      .catch(() => new Set<string>());
+    // The file's OpenSubtitles hash, for the addons to offer subtitles made for this exact release
+    // first. Few stream addons give it (debrid ones almost never), so Orbit reads it from the file, as Stremio does.
+    const hints = fileHints(playing);
+    void Promise.all([hints.then((h) => loadSubtitles(title, episode ? { season: episode.season, number: episode.episode.number, id: episode.episode.id } : undefined, h, abort.signal, playing.subtitles)), preferred])
+      .then(([{ subtitles, failed }, preferredKeys]) => {
         if (abort.signal.aborted) return;
         offers = titleOffers(
           subtitles.map((s) => ({
@@ -914,6 +993,8 @@ export function createPanels(host: PanelHost) {
             // Shown only from the file name the addon gave, never from the address (it can carry a key).
             name: shortReleaseName(s.item.subtitleFileName),
             sdh: isSdh(s.item.subtitleFileName, s.item.lang),
+            // Another addon may have listed it first: it counts if the preferred one returned it too.
+            preferred: s.origins.some((o) => preferredKeys.has(o.key)),
           })),
         );
         offerAddons = [...new Set(subtitles.map((s) => s.origins[0]?.name ?? t('player.tracks.addon')))];
@@ -925,9 +1006,19 @@ export function createPanels(host: PanelHost) {
       .finally(() => {
         if (abort.signal.aborted) return;
         loadingOffers = false;
-        if (kind === 'subtitles' || kind === 'hub') redraw();
+        if (kind === 'subtitles' || kind === 'languages' || kind === 'hub') redraw();
         pickAutomatically();
       });
+  }
+
+  /** What the subtitle addons are told about the file: its name, size and OpenSubtitles hash (worked out when the addon gave none). */
+  async function fileHints(playing: PlayableSource): Promise<{ filename?: string | undefined; videoSize?: number | undefined; videoHash?: string | undefined }> {
+    const given = { filename: playing.filename, videoSize: playing.videoSize, videoHash: playing.videoHash };
+    if (given.videoHash || !/^https?:\/\//i.test(playing.url)) return given;
+    const found = await invoke<[string, number] | null>('player_video_hash', { url: playing.url }).catch(() => null);
+    if (!Array.isArray(found) || typeof found[0] !== 'string' || !/^[\da-f]{16}$/.test(found[0])) return given;
+    // The size the hash was made with: an addon's hinted size can be rounded.
+    return { ...given, videoHash: found[0], videoSize: found[1] };
   }
 
   /** The release playing, to match subtitles to (its file name, or a debrid link's last part). */
@@ -967,6 +1058,50 @@ export function createPanels(host: PanelHost) {
     if (betterSub) selectSub(betterSub.id);
   }
 
+  /** Another file or offer list: what was tested doesn't apply to it. */
+  function forgetChecks(): void {
+    checking++;
+    checks = new Map();
+    checkedLanguages = new Set();
+    autoAdded = undefined;
+  }
+
+  /**
+   * Tests the best offers in language `lang` against the file's own
+   * subtitles (Rust reads only their timing, from the file's index), so the
+   * list can mark the ones timed for this file. If the automatic pick turns
+   * out timed for another cut and one of the others fits, it's swapped
+   * while it still shows. Quiet when the file has no subtitles of its own.
+   */
+  async function checkOffers(lang: string): Promise<void> {
+    // Before the file shows (its index read) or its offers are in, there's nothing to test yet.
+    if (!fileStarted || loadingOffers || checkedLanguages.has(lang)) return;
+    const urls = rankOffers(offers, lang, playingRelease()).map((o) => o.url);
+    if (!urls.length) return;
+    checkedLanguages.add(lang);
+    const mine = checking;
+    let found: { url: string; verdict: SubtitleCheck['verdict']; shift: number }[];
+    try {
+      found = await invoke('player_check_subtitles', { urls });
+    } catch {
+      return;
+    }
+    if (mine !== checking || disposed || !Array.isArray(found)) return;
+    // Another language's results stay.
+    checks = new Map([...checks, ...readChecks(found, offers)]);
+    if (kind === 'subtitles' || kind === 'languages' || kind === 'hub') redraw();
+    const showing = tracks.find((t) => t.kind === 'sub' && t.selected);
+    // Picked by hand meanwhile (or turned off): the person's choice stays.
+    if (autoAdded === undefined || showing?.title !== autoAdded) return;
+    const better = betterTimedOffer(tracks, offers, checks, playingRelease());
+    if (!better) return;
+    autoAdded = better.offer.title;
+    // Another file: a timing set for the last one rarely fits it (as when one is picked by hand). The video's own track keeps it.
+    toast(withNote(t('player.sync.check.switched'), better.track ? '' : timingForNewFile()));
+    if (better.track) selectSub(better.track.id);
+    else host.soft('player_add_subtitle', { url: better.offer.url, title: better.offer.title, lang: better.offer.lang }, t('player.error.subtitle-load'));
+  }
+
   /** Loads an addon subtitle in the wanted language if the file has none (once both are known). */
   function pickAutomatically(): void {
     if (autoPicked || !fileStarted || loadingOffers || !memoryLoaded) return;
@@ -985,8 +1120,17 @@ export function createPanels(host: PanelHost) {
     if (forcedOnly && !chosen && audio === want) return;
     // A choice for this title outranks the subtitle mpv picked by the preferred language.
     const considered = chosen ? tracks.map((t) => (t.kind === 'sub' && t.selected && languageKey(t.lang) !== want ? { ...t, selected: false } : t)) : tracks;
+    // Tested in the background either way: the list marks the ones timed for this file.
+    void checkOffers(want);
     const sub = autoSubtitle(considered, offers, want, audio, playingRelease());
-    if (sub) return host.soft('player_add_subtitle', { url: sub.url, title: sub.title, lang: sub.lang }, t('player.error.subtitle-load'));
+    if (sub) {
+      autoAdded = sub.title;
+      // An addon's file for this episode: a timing set for the last episode's file rarely fits it (the
+      // video's own tracks keep it, as the series' own timing).
+      const note = timingForNewFile();
+      if (note) toast(note);
+      return host.soft('player_add_subtitle', { url: sub.url, title: sub.title, lang: sub.lang }, t('player.error.subtitle-load'));
+    }
     // mpv picks by language, so it may show forced lines meant for other audio: the full track, or nothing.
     const fix = forcedFix(considered, audio);
     if (fix) selectSub(fix.id);
@@ -998,7 +1142,17 @@ export function createPanels(host: PanelHost) {
     refresh: () => { if (kind) redraw(); },
     buttons: { episodes, tracks: tracksButton, speed, queue, source, info },
     kind: () => kind,
+    /** The chapter playing, by name ('' without chapters): Pills' chapter button (layout.ts). */
+    chapterName(): string {
+      const chapter = currentChapter(chapters, host.status().timePos);
+      return chapter >= 0 ? chapterName(chapters[chapter]!, chapter) : '';
+    },
     toggle,
+    /** Marks `button` open while one of `kinds` shows, in the players where `when` holds (Bar, Pills and Reel's Subtitles). */
+    link(kinds: readonly PanelKind[], button: HTMLElement, when: () => boolean): void {
+      linked.push({ kinds, button, when });
+      markLinked();
+    },
     /** Opens a view on top of what's showing (the hub's views). */
     open: openView,
     /** Up one level (Esc, Back): to the hub, or closed. */
@@ -1022,7 +1176,7 @@ export function createPanels(host: PanelHost) {
       translation.tracks(next);
       // Another subtitle may be plain text or styled.
       applyOverride();
-      if (kind === 'audio' || kind === 'subtitles' || kind === 'timing' || kind === 'hub') redraw();
+      if (kind === 'audio' || kind === 'subtitles' || kind === 'languages' || kind === 'timing' || kind === 'hub') redraw();
     },
     /** The playing file's chapters (mpv lists them again for each file). */
     setChapters(next: Chapter[]): void {
@@ -1032,7 +1186,7 @@ export function createPanels(host: PanelHost) {
     /** mpv's sound outputs changed (one plugged in or removed), or the one it plays on. */
     setOutputs(next: AudioOutputs): void {
       outputs = next;
-      if (kind === 'audio') redraw();
+      if (kind === 'audio' || kind === 'languages') redraw();
     },
     /** A different movie or episode: its own tracks and subtitle offers. */
     newTitle(): void {
@@ -1087,9 +1241,13 @@ export function createPanels(host: PanelHost) {
       transcript.reset();
       // Another source, or another file of it: its file list is asked for again.
       torrentList = null;
+      files++;
+      // "What did they say?" showed hidden subtitles for a moment: they're hidden again, not left on for the next file.
+      if (replayUntil !== null && replayHides) host.soft('player_set_subtitles_visible', { visible: false }, t('player.error.subtitles-toggle'));
       replayUntil = null;
       sync.newFile();
       translation.newFile();
+      forgetChecks();
       // Another source brings its own subtitles, and the addons match theirs to its file: the last
       // source's offers would be cut for another release.
       if (offersFor !== undefined && offersKey() !== offersFor) loadOffers();
@@ -1109,9 +1267,12 @@ export function createPanels(host: PanelHost) {
       const subs = tracks.filter((t) => t.kind === 'sub');
       if (subs.some((t) => t.selected)) {
         // Hidden with the Subtitles key: shown for the replay, hidden again once it catches up.
+        const file = files;
         void invoke<boolean>('player_set_subtitles_visible', { visible: true })
           .then((was) => {
             if (was) return;
+            // The next file started meanwhile: hidden again now (its position has nothing to do with this one's).
+            if (file !== files) return host.soft('player_set_subtitles_visible', { visible: false }, t('player.error.subtitles-toggle'));
             replayUntil = from;
             replayHides = true;
           })
@@ -1158,10 +1319,14 @@ export function createPanels(host: PanelHost) {
     },
     /** The buttons that depend on what's playing. */
     renderRequest(): void {
-      const { title: playing, source: from } = host.request();
-      episodes.hidden = !playing.seasons?.length;
+      const { source: from } = host.request();
+      episodes.hidden = !hasEpisodes(host.request());
       queue.hidden = !queueItems().length && kind !== 'queue';
-      source.replaceChildren(h('span', { class: 'source-chip-label' }, t('player.controls.source')), h('span', {}, from.addon), icon('chevronDown'));
+      source.setAttribute('aria-label', `${t('player.controls.switch-source')}: ${from.addon}`);
+      source.replaceChildren(
+        h('span', { class: 'source-chip-text' }, h('span', { class: 'source-chip-label' }, t('player.info.source')), h('span', { class: 'source-chip-name', dir: 'auto' }, from.addon)),
+        icon('chevronDown'),
+      );
     },
     /** More sources arrived: an open Source panel redraws. */
     sourcesChanged(): void {
@@ -1198,3 +1363,4 @@ export function createPanels(host: PanelHost) {
     },
   };
 }
+

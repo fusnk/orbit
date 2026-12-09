@@ -131,7 +131,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': 'コレクションファイルを貼り付け',
   'collections.import.read': '読み込む',
   'collections.import.choose': 'ファイルを選択…',
-  'collections.import.too-large': 'ファイルが大きすぎます（コレクションファイルは2 MB未満です）。',
+  'collections.import.too-large': 'ファイルが大きすぎます（コレクションファイルは8 MB未満です）。',
   'collections.import.not-json': 'Orbitが読み込めるコレクションファイルではありません。',
   'collections.import.not-collections': 'このファイルにはコレクションがありません。',
   'collections.import.found.one': 'このファイルには{count}件のコレクションがあります。追加するものを選んでください。',

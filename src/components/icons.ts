@@ -22,7 +22,11 @@ const ICONS = {
   exitFullscreen: [['path', 'M9 4v5H4M15 4v5h5M15 20v-5h5M9 20v-5H4']],
   pip: [['path', 'M3.5 5.5h17v13h-17z'], ['path', 'M12.5 12h5.5v4h-5.5z']],
   subtitles: [['path', 'M3.5 6h17v12h-17zM7 11h4M13 11h4M7 14.5h7']],
+  // An audio track (the Stage player's Audio button; the speaker is its volume).
+  waveform: [['path', 'M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2']],
   next: [['path', 'M5.5 5.5v13l10-6.5zM18.5 5v14']],
+  // Skip intro / recap / credits: two arrowheads, drawn filled.
+  skipAhead: [['path', 'M4 6.5v11l7.5-5.5zM12.5 6.5v11l7.5-5.5z']],
   shuffle: [['path', 'M4 7h3c2 0 3 1 4 2.5l2 5C14 16 15 17 17 17h3M4 17h3c1.3 0 2.2-.5 2.9-1.3M14.1 8.3C14.8 7.5 15.7 7 17 7h3M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5']],
   lock: [['path', 'M8 11V8a4 4 0 0 1 8 0v3M5.5 11h13v9h-13z']],
   pencil: [['path', 'M4.5 19.5h4l10-10-4-4-10 10zM13 7l4 4']],
@@ -47,6 +51,8 @@ const ICONS = {
   info: [['circle', 12, 12, 9], ['path', 'M12 11v5M12 8h.01']],
   // No connection (empty and error states, see state-message.ts).
   offline: [['path', 'M4 4l16 16M2.5 9a14 14 0 0 1 4.6-2.8M10.6 5.1A14 14 0 0 1 21.5 9M5.5 12.5a9 9 0 0 1 4-2.2M15.6 10.9a9 9 0 0 1 2.9 1.6M8.8 15.8a4.6 4.6 0 0 1 6.4 0M12 19.5h.01']],
+  // A rosette with ribbons (the banner's "Winner of 4 Emmys").
+  award: [['circle', 12, 8.5, 5], ['path', 'm8.8 12.4-1.8 8.1 5-2.7 5 2.7-1.8-8.1']],
   star: [['path', 'm12 4 2.4 5 5.4.7-4 3.8 1 5.4-4.8-2.6-4.8 2.6 1-5.4-4-3.8 5.4-.7z']],
   // A title page's "liked" heart (your own ratings).
   heart: [['path', 'M12 19.5s-7.5-4.4-7.5-9.7A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6c0 5.3-7.5 9.7-7.5 9.7z']],

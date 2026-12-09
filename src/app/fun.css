@@ -86,6 +86,54 @@
   }
 }
 
+/* The glass ident: the glass canvas covers the stage and draws the mark until it lands, then fades and the mark
+   (laid out like the drawn one) shows; the wordmark slides in after it. */
+.launch-intro.glass .launch-intro-ident {
+  gap: 26px;
+}
+
+.launch-intro-glass-mark {
+  width: 96px;
+  height: 91px;
+}
+
+/* A square about three and a half marks wide, centred on the mark, that takes only the mark's room in the row. */
+.launch-intro-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 330px;
+  height: 330px;
+  margin-block: calc((91px - 330px) / 2);
+  margin-inline: calc((96px - 330px) / 2);
+}
+
+.launch-intro-glass {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.launch-intro.glass:not([data-state='ended']) .launch-intro-glass-mark {
+  visibility: hidden;
+}
+
+.launch-intro.glass[data-state='ended'] .launch-intro-glass {
+  opacity: 0;
+  transition: opacity 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* The wordmark waits for the glass. */
+.launch-intro.glass .launch-intro-word {
+  animation: none;
+}
+
+.launch-intro.glass[data-state='ended'] .launch-intro-word {
+  animation: intro-word 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
 /* ── Seasonal glyph by the wordmark (app/seasonal.ts) ── */
 .seasonal-mark {
   flex: none;
@@ -171,8 +219,107 @@
   height: 0.65em;
 }
 
+/* The one row in its season's colour: a soft panel of it behind the row, fading down, inset half a gutter from
+   the page's edges (the row's own gutter shrinks to match, so its heading and cards stay where the others' are). */
+.holiday-rail {
+  --holiday-inset: calc(var(--page-gutter) / 2);
+  margin-inline: var(--holiday-inset);
+  padding-block: var(--space-6) var(--space-4);
+  border-radius: 24px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--season-glyph) 16%, transparent), color-mix(in oklab, var(--season-glyph) 2%, transparent) 70%);
+}
+
+.holiday-rail > * {
+  --page-gutter: var(--holiday-inset);
+}
+
+.holiday-rail .rail-heading {
+  color: color-mix(in oklab, var(--season-glyph) 45%, var(--color-text));
+}
+
 :root[data-effects='reduced'] .seasonal-mark {
   display: none;
+}
+
+/* ── Christmas snow (app/seasonal.ts, Little extras → Christmas snow) ──
+   Snow falls over the pages, and a little sits on top of the cards. The sizes below are the flakes' and the
+   cap's own drawing, not layout spacing. One fixed layer per depth, each a tile of soft dots repeated;
+   seasonal.ts slides it down one tile and starts again (so the loop never shows), with a gentle sway, 30
+   times a second. Not a CSS animation: that ran at the screen's own rate (300 Hz on a gaming monitor) and
+   kept the GPU redrawing the whole window, Glass's blurs included, at every refresh. Only `transform`
+   changes, never a repaint. Above the pages and the bar, under every menu, sheet and dialog. */
+.snowfall {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+  --snow-flake: rgb(255 255 255 / 0.9);
+}
+
+:root[data-theme='light'] .snowfall {
+  --snow-flake: oklch(0.62 0.06 240 / 0.55);
+}
+
+/* seasonal.ts `snowShowing` keeps the same conditions, so the snow only moves while it shows. */
+@media not (prefers-reduced-motion: reduce) {
+  :root[data-snow]:not(.player-open, .art-view-open, [data-motion='reduce'], [data-effects='reduced']) .snowfall {
+    display: block;
+  }
+}
+
+.snow-layer.far {
+  --snow-tile: 190px;
+  --snow-r: 1.2px;
+  opacity: 0.45;
+}
+
+.snow-layer.mid {
+  --snow-tile: 290px;
+  --snow-r: 1.8px;
+  opacity: 0.65;
+}
+
+.snow-layer.near {
+  --snow-tile: 430px;
+  --snow-r: 2.6px;
+  opacity: 0.8;
+}
+
+/* A tile taller than the window and a sway wider, so the slide and the sway never show an edge. */
+.snow-layer {
+  position: absolute;
+  inset: calc(-1 * var(--snow-tile)) calc(-1 * var(--space-3)) 0;
+  background-image:
+    radial-gradient(circle calc(var(--snow-r) * 1.3) at 9% 14%, var(--snow-flake), transparent),
+    radial-gradient(circle var(--snow-r) at 37% 61%, var(--snow-flake), transparent),
+    radial-gradient(circle calc(var(--snow-r) * 0.8) at 58% 27%, var(--snow-flake), transparent),
+    radial-gradient(circle calc(var(--snow-r) * 1.1) at 81% 78%, var(--snow-flake), transparent),
+    radial-gradient(circle calc(var(--snow-r) * 0.7) at 23% 89%, var(--snow-flake), transparent),
+    radial-gradient(circle var(--snow-r) at 69% 46%, var(--snow-flake), transparent);
+  background-size: var(--snow-tile) var(--snow-tile);
+  will-change: transform;
+}
+
+/* The snow cap: a white band along the top of each card's picture, settling in uneven drifts. Still, so it
+   stays with Reduce motion; it goes with Reduce visual effects. Over the artwork, under the corner badges. */
+:root[data-snow]:not([data-effects='reduced']) .card > :is(.poster-frame, .still-frame, .ranked-frame)::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: var(--space-3);
+  background: linear-gradient(180deg, #fff 40%, oklch(0.94 0.02 240));
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 12' preserveAspectRatio='none'%3E%3Cpath d='M0 0H150V5C145 5 143 8 139 8S133 4 126 4 117 10 112 10 108 6 101 6 93 5 88 5 83 8 77 8 72 3 64 3 57 7 52 7 49 11 44 11 40 5 33 5 25 7 20 7 15 4 9 4 4 5 0 5Z'/%3E%3C/svg%3E")
+    repeat-x 0 0 / 150px 100%;
+  pointer-events: none;
+}
+
+:root[data-snow]:not([data-effects='reduced']) .card > .frame > .poster-badge {
+  z-index: 2;
 }
 
 /* ── Lines that change (components/fun-lines.ts) ── */

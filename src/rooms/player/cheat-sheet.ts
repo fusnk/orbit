@@ -13,11 +13,13 @@ import { HOLD_MS } from './hold-speed';
 const GROUPS: readonly [MessageKey, readonly ActionId[]][] = [
   ['playerplus.cheat.playback', ['player.play-pause', 'player.seek-back', 'player.seek-forward', 'player.seek-back-small', 'player.seek-forward-small', 'player.speed-down', 'player.speed-up', 'player.chapter-previous', 'player.chapter-next', 'player.previous', 'player.next', 'player.replay']],
   ['playerplus.cheat.sound', ['player.volume-up', 'player.volume-down', 'player.mute', 'player.tracks', 'player.transcript', 'player.subtitles', 'player.next-subtitle', 'player.sub-earlier', 'player.sub-later', 'player.audio-earlier', 'player.audio-later']],
-  ['playerplus.cheat.window', ['player.fullscreen', 'player.pip', 'player.fit', 'player.screenshot', 'player.channels', 'player.lock', 'player.shortcuts']],
+  ['playerplus.cheat.window', ['player.fullscreen', 'player.pip', 'player.fit', 'player.screenshot', 'player.moment', 'player.channels', 'player.about', 'player.lock', 'player.shortcuts']],
 ];
 
-/** Keys that do nothing on a live channel (it can't change speed or step), left off its list. */
-const NOT_LIVE = new Set<ActionId>(['player.seek-back-small', 'player.seek-forward-small', 'player.speed-down', 'player.speed-up']);
+/** Keys that do nothing on a live channel (it can't change speed or step, and has no episode before or after), left off its list. */
+const NOT_LIVE = new Set<ActionId>(['player.seek-back-small', 'player.seek-forward-small', 'player.speed-down', 'player.speed-up', 'player.moment', 'player.about', 'player.previous', 'player.next']);
+/** The keys that change channel on a live channel (channel-surf.ts takes them, with Shift too, before any shortcut's). */
+const surfs = (key: string) => /^(Shift\+)?(Arrow(Up|Down)|Page(Up|Down)|MediaTrack(Next|Previous))$/.test(key);
 
 export interface CheatHost {
   /** Number keys and hold-for-2× are on (Settings → Player). */
@@ -41,19 +43,24 @@ export function createCheatSheet(host: CheatHost) {
   const line = (label: string, keyPart: HTMLElement) => h('div', { class: 'cheat-row' }, h('span', { class: 'cheat-label' }, label), keyPart);
 
   function draw(): void {
+    const live = host.live();
     const map = keymap();
+    // On a live channel the keys that change channel do only that (the list's own key comes first): an action left with none of its keys goes.
+    const keysOf = (id: ActionId) => (live && id !== 'player.channels' ? map[id].filter((k) => !surfs(k)) : map[id]);
+    const listed = (id: ActionId) => (id === 'player.channels' ? live : !(live && (NOT_LIVE.has(id) || (map[id].length > 0 && !keysOf(id).length))));
     const groups = GROUPS.map(([heading, ids]) =>
       h(
         'section',
         { class: 'cheat-group' },
         h('h3', { class: 'cheat-heading' }, t(heading)),
-        ...ids.filter((id) => (id === 'player.channels' ? host.live() : !(host.live() && NOT_LIVE.has(id)))).map((id) => line(t(ACTION_LABELS[id]), keys(map[id]))),
+        ...ids.filter(listed).map((id) => line(t(ACTION_LABELS[id]), keys(keysOf(id)))),
       ),
     );
-    // A live channel can't jump to a point or speed up: those keys do nothing there.
-    const live = host.live();
+    // A live channel changes channel on ↑ ↓ and Page Up/Down (channel-surf.ts); it can't jump to a point or speed up: those keys do nothing there.
     const fixed: HTMLElement[] = [
       line(t('settings.shortcuts.escape'), keys(['Escape'])),
+      live ? line(t('playerplus.keys.channel-previous'), keys(['ArrowUp', 'PageUp'])) : null,
+      live ? line(t('playerplus.keys.channel-next'), keys(['ArrowDown', 'PageDown'])) : null,
       host.numberJump() && !live ? line(t('playerplus.keys.number-jump'), h('span', { class: 'cheat-keys', dir: 'ltr' }, h('kbd', {}, '0'), '–', h('kbd', {}, '9'))) : null,
       host.holdBoost() && !live && map['player.play-pause'][0] ? line(t('playerplus.keys.hold-boost'), h('span', { class: 'cheat-keys' }, t('playerplus.cheat.hold', { key: keysLabel(map['player.play-pause'].slice(0, 1)) }))) : null,
     ].filter((el) => el !== null);

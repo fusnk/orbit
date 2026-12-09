@@ -13,6 +13,12 @@ export const livetv: Catalog<typeof source> = {
   'livetv.surf.until': 'עד {time}',
   'livetv.surf.next': 'בהמשך',
   'livetv.surf.no-guide': 'אין מדריך לערוץ הזה',
+  'livetv.recover.tuning': 'מכוון לערוץ…',
+  'livetv.recover.reconnecting': 'מתחבר מחדש…',
+  'livetv.recover.again-in': 'ניסיון נוסף בעוד {seconds} ש׳',
+  'livetv.recover.feed': 'מנסה שידור אחר: {name}',
+  'livetv.recover.failed-title': '{name} לא נקלט',
+  'livetv.recover.failed-body': 'Orbit ניסה במשך כדקה. ייתכן שיש תקלה אצל הספק, או שהערוץ לא משדר כרגע.',
   // רשימת הערוצים ליד הנגן
   'livetv.channels.title': 'ערוצים',
   'livetv.channels.button': 'ערוצים',

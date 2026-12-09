@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 class FakeEl {
+  className = '';
   dataset: Record<string, string> = {};
   hidden = false;
   parent: FakeEl | null = null;
@@ -49,20 +50,24 @@ vi.mock('../../lib/dom', () => ({
   h: (_tag: string, attrs: Record<string, unknown>, ...children: unknown[]) => {
     const el = new FakeEl();
     if (typeof attrs['data-section'] === 'string') el.dataset.section = attrs['data-section'];
+    if (typeof attrs.class === 'string') el.className = attrs.class;
     el.append(...children);
     return el;
   },
 }));
-vi.mock('../../app/router', () => ({ VIEW_SHOWN: 'shown' }));
+vi.mock('../../app/router', () => ({ VIEW_HIDDEN: 'hidden', VIEW_SHOWN: 'shown' }));
 vi.mock('../../catalog/explore', () => ({ EXPLORE_CHANGED: 'explore-changed', exploreLayout: async () => ({ order: [], hidden: [] }), listSectionId: () => 'lb', SECTIONS: ['featured', 'queue', 'in-cinemas', 'services', 'genres'] }));
 vi.mock('../../catalog/streaming', () => ({ pickedServices: async () => [], STREAMING_CHANGED: 'streaming-changed', streamingRegion: async () => 'US' }));
-const taste = vi.hoisted(() => ({ up: [] as { id: string; type: 'movie'; name: string }[] }));
+const taste = vi.hoisted(() => ({ up: [] as { id: string; type: 'movie'; name: string }[], hintDone: true, saves: 0 }));
 vi.mock('../../catalog/taste', () => ({
   favouriteGenres: () => [],
   interleave: (lists: unknown[][]) => lists.flat(),
   seedsFrom: (up: unknown[]) => up,
-  taste: async () => ({ up: taste.up, down: [], hidden: [], lists: [], hintDone: true }),
-  updateTaste: async () => {},
+  taste: async () => ({ up: taste.up, down: [], hidden: [], lists: [], hintDone: taste.hintDone }),
+  updateTaste: async (change: (t: { hintDone: boolean }) => { hintDone: boolean }) => {
+    taste.saves++;
+    taste.hintDone = change({ hintDone: taste.hintDone }).hintDone;
+  },
 }));
 vi.mock('../../catalog/tmdb', () => ({ recommendationsFor: async () => [], streamingServices: async () => [], tmdbConnected: async () => true }));
 vi.mock('../../components/icons', () => ({ icon: () => '' }));
@@ -96,6 +101,31 @@ beforeEach(() => {
   built.clear();
   featured.drawn = 0;
   taste.up = [];
+  taste.hintDone = true;
+  taste.saves = 0;
+});
+
+const find = (el: FakeEl, className: string): FakeEl | undefined =>
+  el.className === className ? el : el.children.map((c) => find(c, className)).find(Boolean);
+
+it('says the thumbs tip once: shown on the first visit, kept while there, gone after leaving', async () => {
+  taste.hintDone = false;
+  const page = exploreRoom.render({} as never) as unknown as FakeEl;
+  await settle();
+  const slot = find(page, 'explore-hint-slot')!;
+  expect(slot.children).toHaveLength(1);
+  expect(taste.hintDone).toBe(true);
+  // A redraw while still there (a thumbs up, say) keeps it.
+  doc.dispatch('explore-changed');
+  await settle();
+  expect(slot.children).toHaveLength(1);
+  // Left (another page, or a title opened from it): gone at once, and not back.
+  page.dispatch('hidden');
+  expect(slot.children).toHaveLength(0);
+  page.dispatch('shown');
+  await settle();
+  expect(slot.children).toHaveLength(0);
+  expect(taste.saves).toBe(1);
 });
 
 it('rebuilds the sections that depend on the streaming country when it changes', async () => {

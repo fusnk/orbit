@@ -82,6 +82,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': '시스템 키체인이 잠겨 있어서 저장된 링크를 열 수 없어요.',
   'downloads.error.storage': 'Orbit이 다운로드 정보를 저장하지 못했어요.',
   'downloads.error.not-found': '이 다운로드는 더 이상 없어요.',
+  'downloads.error.cloud-gone': 'Debrid 계정에 더 이상 없는 파일이에요.',
   'downloads.error.missing': '파일이 옮겨지거나 삭제됐어요. 다시 시도하면 새로 다운로드해요.',
   'downloads.error.invalid': '이 작품은 다운로드할 수 없어요.',
   'downloads.error.unknown': '다운로드가 갑자기 멈췄어요. 다시 시도해 주세요.',

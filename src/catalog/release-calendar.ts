@@ -48,7 +48,7 @@ interface FilmLike {
 
 /**
  * The saved films worth asking about, in the order given: films with an IMDb
- * id from last year on (or with no year yet). Older films' releases are long
+ * id (or the TMDB addon's TMDB id, see `savedFilmReleases`) from last year on (or with no year yet). Older films' releases are long
  * past, so they'd only cost lookups.
  */
 export function calendarFilms<T extends FilmLike>(titles: readonly T[], today: Date, max = MAX_FILMS): T[] {
@@ -56,7 +56,7 @@ export function calendarFilms<T extends FilmLike>(titles: readonly T[], today: D
   const seen = new Set<string>();
   return titles
     .filter((t) => {
-      if (t.type !== 'movie' || !/^tt\d+$/.test(t.id) || seen.has(t.id)) return false;
+      if (t.type !== 'movie' || !/^(?:tt|tmdb:)\d+$/.test(t.id) || seen.has(t.id)) return false;
       seen.add(t.id);
       const year = /^\d{4}/.exec(t.year ?? '');
       return !year || Number(year[0]) >= from;

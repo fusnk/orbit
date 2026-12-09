@@ -239,6 +239,11 @@
   gap: var(--space-2);
 }
 
+/* A text field grows along a row (flex: 1); down this column that would squeeze it to its text's height. */
+.collection-field > .text-field {
+  flex: none;
+}
+
 .collection-cover-row {
   display: flex;
   flex-wrap: wrap;
@@ -256,6 +261,11 @@
   aspect-ratio: 2 / 3;
   border-radius: var(--radius-card);
   background: var(--color-surface-raised);
+}
+
+/* Its shape class (poster) is also the app's poster, whose width: 100% would take the whole row. */
+.collection-cover-row .collection-cover-preview {
+  width: 140px;
 }
 
 .collection-cover-controls {

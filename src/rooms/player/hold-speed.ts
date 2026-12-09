@@ -22,8 +22,8 @@ export interface HoldHost {
   /** The speed playing now (mpv's report). */
   speed(): number;
   setSpeed(speed: number): void;
-  /** Shows or hides the pill. */
-  boosting(on: boolean): void;
+  /** Shows the pill with the speed playing while held (2×, or the faster speed it already had), or hides it. */
+  boosting(on: boolean, speed?: number): void;
 }
 
 /** The window's timers, called as plain functions (a browser's setTimeout can't be called as another object's method). */
@@ -62,7 +62,7 @@ export function createHoldSpeed(host: HoldHost, timers = WINDOW_TIMERS) {
         // Already at 2× or faster: holding has nothing to add (and releasing mustn't pause).
         restore = now;
         if (now < BOOST_SPEED) host.setSpeed(BOOST_SPEED);
-        host.boosting(true);
+        host.boosting(true, Math.max(now, BOOST_SPEED));
       }, HOLD_MS);
     },
     /** A key came up: the held one ends the hold (a short press pauses). */

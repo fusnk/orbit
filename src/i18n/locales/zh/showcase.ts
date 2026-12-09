@@ -3,9 +3,11 @@ import type { Catalog } from '../types';
 
 export const showcase: Catalog<typeof source> = {
   'showcase.setting.label': "详情页",
-  'showcase.setting.hint': "经典样式把海报放在卡片里。沉浸式让海报铺满窗口，详细信息分区排列在下方。",
+  'showcase.setting.hint': "经典样式把海报放在卡片里。沉浸式让海报铺满窗口，详细信息分区排列在下方。面板把它放在模糊海报上方的卡片中，剧集以列表显示。",
   'showcase.setting.classic': "经典",
   'showcase.setting.showcase': "沉浸式",
+  'showcase.setting.panel': "面板",
+  'panel.more': "更多",
   'showcase.start-episode': "开始观看 S{season} · E{episode}",
   'showcase.ends-at': "{time} 结束",
   'showcase.ends-at-hint': "如果现在开始看，结束的时间",

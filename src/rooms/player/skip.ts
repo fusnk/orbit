@@ -25,8 +25,12 @@ export interface LooseSegment {
   kind: SegmentKind;
   start: number | null;
   end: number | null;
-  /** AniSkip: how long the video the times were taken from was, in seconds. */
+  /** AniSkip, TheIntroDB: how long the video the times were taken from was, in seconds. */
   length?: number | null;
+  /** TheIntroDB: how far its submissions agree on these times, 0 to 1. */
+  confidence?: number | null;
+  /** TheIntroDB: how many submissions there were. */
+  submissions?: number | null;
 }
 
 export interface Chapter {

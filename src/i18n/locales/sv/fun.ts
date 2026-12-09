@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': 'Det tomma sökfältet växlar mellan exempel på sökningar.',
   'fun.settings.seasonal': 'Säsongsdetaljer',
   'fun.settings.seasonal-hint': "Kring halloween, Thanksgiving och jul: en liten symbol vid logotypen, ett varmare sken på Hem och titelsidor, högtidens filmer på Hem och några högtidsfraser medan något laddas. Symbol och sken döljs med Minska visuella effekter på.",
+  'fun.settings.snow': "Julsnö",
+  'fun.settings.snow-hint': "Under julen faller långsam snö över sidorna och lite snö ligger på affischerna. Aldrig i spelaren. Kräver Säsongsdetaljer. Snön slutar falla med Minska rörelse på; båda döljs med Minska visuella effekter.",
   'fun.seasonal.halloween': 'Glad Halloween',
   'fun.seasonal.winter': 'God helg',
   'fun.seasonal.thanksgiving': "Glad Thanksgiving",

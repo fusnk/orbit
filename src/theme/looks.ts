@@ -11,31 +11,27 @@
  * matches), and goes once it's restored. Every bundled setting is global, as
  * the snapshot is; nothing per profile is in a Look.
  *
- * A Look may also set the interface scale (only Couch does, for a TV across
- * the room). The scale is otherwise the person's own, so while a Look's scale
- * is on screen the snapshot keeps theirs beside the value the Look set; going
- * to a Look without a scale, or restoring, puts theirs back. A scale changed
- * by hand since (it no longer equals the Look's) is theirs and stays. The
- * font pair works the same way: a Look with a type of its own sets it, and a
- * Look without one (Orbit, Crimson, Orbit Arc) shows the person's own.
+ * A Look may also set the font pair. It is otherwise the person's own, so
+ * while a Look's pair is on screen the snapshot keeps theirs beside the one
+ * the Look set; going to a Look without one (Orbit Arc, Crimson), or
+ * restoring, puts theirs back. A pair changed by hand since (it no longer
+ * equals the Look's) is theirs and stays.
  */
 import { settings } from '../lib/ipc';
-import { choosePreset, layoutChanged, loadPlayerLayout, parsePlayerLayout, PLAYER_LAYOUT_KEY, watchPlayerLayout, type PlayerLayout } from '../rooms/player/layout';
+import { choosePreset, layoutChanged, loadPlayerLayout, parsePlayerLayout, PLAYER_LAYOUT_KEY, type PlayerLayout } from '../rooms/player/layout';
 import { parseAccentChoice, THEME_ACCENT, type AccentChoice } from './accent';
-import { appearance, APPEARANCE_DEFAULTS, parseAppearance, SCALES, setAppearance, type Appearance } from './appearance';
+import { appearance, APPEARANCE_DEFAULTS, parseAppearance, setAppearance, type Appearance } from './appearance';
 import { chooseTheme, currentAccentChoice, currentFonts, currentThemeId, isThemeId, myThemes, setAccent, setFonts, setNavLayout } from './engine';
 import { FONT_PAIRS, type FontPairId } from './fonts';
-import { currentNavLayout, NAV_LAYOUT_CHANGED, parseNavLayout, type NavLayout } from './layout';
+import { currentNavLayout, parseNavLayout, type NavLayout } from './layout';
 import { DEFAULT_PRESET, findPreset } from './palette';
-import './tv.css';
 
-export const LOOK_IDS = ['orbit', 'crimson', 'marquee', 'premiere', 'glass', 'aurora', 'couch', 'afterglow', 'arc'] as const;
+export const LOOK_IDS = ['arc', 'crimson', 'premiere', 'glass', 'afterglow'] as const;
 export type LookId = (typeof LOOK_IDS)[number];
 
-/** The appearance fields every Look sets; the rest (motion, spoilers…) are the person's own, and so is the scale unless a Look sets it (LookPreset.scale). */
+/** The appearance fields every Look sets; the rest (motion, spoilers, the scale…) are the person's own. */
 export const LOOK_FIELDS = ['tint', 'glow', 'heroStyle', 'detailLayout', 'detailBackground', 'corners', 'posterSize', 'rowStyle', 'heroOverlap'] as const;
 export type LookAppearance = Pick<Appearance, (typeof LOOK_FIELDS)[number]>;
-type Scale = Appearance['scale'];
 
 export interface LookPreset {
   id: LookId;
@@ -46,10 +42,8 @@ export interface LookPreset {
   appearance: LookAppearance;
   /** The nav's place (and the floating pill's, for a Look that uses it); its items (order, names, hidden) are left as they are. */
   nav: Pick<NavLayout, 'position' | 'side' | 'align'> & Partial<Pick<NavLayout, 'place'>>;
-  /** A player preset, with its size or controls background changed where the Look wants. */
-  player: Pick<PlayerLayout, 'preset'> & Partial<Pick<PlayerLayout, 'size' | 'background'>>;
-  /** The interface scale, for a Look that sets it; left out, the person's own stays. */
-  scale?: Scale;
+  /** A player preset, with its controls background changed where the Look wants. */
+  player: Pick<PlayerLayout, 'preset'> & Partial<Pick<PlayerLayout, 'background'>>;
   /** The font pair, for a Look with a type of its own; left out, the person's own stays. */
   fonts?: FontPairId;
 }
@@ -60,28 +54,20 @@ const TOP: LookPreset['nav'] = { position: 'top', side: 'start', align: 'center'
 // Each Look differs in its frame, not only its colours: where the menu sits, the banner's shape, the cards, the corners, the
 // type and the player, so two Looks are told apart even in a greyscale thumbnail.
 export const LOOKS: readonly LookPreset[] = [
-  { id: 'orbit', name: 'Orbit', theme: 'dark', appearance: STOCK, nav: TOP, player: { preset: 'orbit' } },
+  // Orbit's own pages, banner and colours, with the Arc bar (nav-layouts.css), the banner's ring timer (home.css) and
+  // the Stage player (player/stage.css). The stock Look: a new install starts on it (layout.ts DEFAULT_NAV_LAYOUT,
+  // player/layout.ts DEFAULT_LAYOUT, and the theme, appearance and fonts' own defaults).
+  { id: 'arc', name: 'Orbit Arc', theme: 'dark', appearance: STOCK, nav: { position: 'arc', side: 'start', align: 'start' }, player: { preset: 'stage' } },
   // Crimson's own theme has no glow (true black); sharp corners and the full-bleed banner suit its red bars.
   // Landscape rails with title logos, the first one rising into the banner, and the menu at the start of the bar right after the wordmark (crimson.css).
-  { id: 'crimson', name: 'Crimson', theme: 'crimson', appearance: { ...STOCK, glow: 'off', heroStyle: 'cinematic', detailLayout: 'showcase', corners: 'sharp', rowStyle: 'landscape', heroOverlap: true }, nav: { ...TOP, align: 'start' }, player: { preset: 'theater' } },
-  // A picture palace: wine velvet and gold, condensed billboard titles, the logo-led Spotlight banner, big square-cut
-  // posters, a slim rail so the posters get the width, and the Cinema player.
-  { id: 'marquee', name: 'Marquee', theme: 'royal', fonts: 'orbit', appearance: { ...STOCK, glow: 'subtle', heroStyle: 'spotlight', detailLayout: 'showcase', corners: 'sharp', posterSize: 'large' }, nav: { position: 'rail', side: 'start', align: 'center' }, player: { preset: 'cinema' } },
+  { id: 'crimson', name: 'Crimson', theme: 'crimson', appearance: { ...STOCK, glow: 'off', heroStyle: 'cinematic', detailLayout: 'panel', corners: 'sharp', rowStyle: 'landscape', heroOverlap: true }, nav: { ...TOP, align: 'start' }, player: { preset: 'stage' } },
   // A polished streaming service: deep blue tinted panels, Jakarta, the Carousel banner (a wide slide with the titles
   // either side peeking in) under a centred bar, soft round cards and the Showcase title page over blurred artwork.
-  { id: 'premiere', name: 'Premiere', theme: 'midnight', fonts: 'jakarta', appearance: { ...STOCK, tint: true, heroStyle: 'carousel', detailLayout: 'showcase', detailBackground: 'blur', corners: 'round' }, nav: TOP, player: { preset: 'streaming' } },
-  // Light and airy: a frosted pill floating at the top, small round posters (more on screen), Plex type and a floating glass player.
-  { id: 'glass', name: 'Glass', theme: 'glass', fonts: 'plex', appearance: { ...STOCK, tint: true, glow: 'subtle', detailBackground: 'blur', corners: 'round', posterSize: 'small' }, nav: { position: 'dock', side: 'start', align: 'center', place: 'top' }, player: { preset: 'floating', background: 'blur' } },
-  // Nothing at the top: the Split banner (the art framed beside the text), the menu floating at the bottom, wide landscape
-  // tiles and Space Grotesk.
-  { id: 'aurora', name: 'Aurora', theme: 'stremio', fonts: 'grotesk', appearance: { ...STOCK, tint: true, glow: 'normal', heroStyle: 'split', detailBackground: 'color', corners: 'round', rowStyle: 'landscape' }, nav: { position: 'dock', side: 'start', align: 'center', place: 'bottom' }, player: { preset: 'floating' } },
-  // Warm Ember browns, wide Montserrat read from the sofa.
-  { id: 'couch', name: 'Couch', theme: 'ember', fonts: 'montserrat', appearance: { ...STOCK, posterSize: 'large' }, nav: { position: 'sidebar', side: 'start', align: 'center' }, player: { preset: 'tv', size: 'large' }, scale: 150 },
+  { id: 'premiere', name: 'Premiere', theme: 'midnight', fonts: 'jakarta', appearance: { ...STOCK, tint: true, heroStyle: 'carousel', detailLayout: 'showcase', detailBackground: 'blur', corners: 'round' }, nav: TOP, player: { preset: 'stage' } },
+  // Light and airy: a frosted pill floating at the top, small round posters (more on screen), Plex type and the Stage player with frosted buttons.
+  { id: 'glass', name: 'Glass', theme: 'glass', fonts: 'plex', appearance: { ...STOCK, tint: true, glow: 'subtle', detailBackground: 'blur', corners: 'round', posterSize: 'small' }, nav: { position: 'dock', side: 'start', align: 'center', place: 'top' }, player: { preset: 'stage' } },
   // Calm by design: no glow, so the copper stays on Play, the current page and progress. Fraunces titles, like a magazine.
-  { id: 'afterglow', name: 'Afterglow', theme: 'afterglow', fonts: 'editorial', appearance: { ...STOCK, glow: 'off', heroStyle: 'cinematic', detailLayout: 'showcase', posterSize: 'large' }, nav: { position: 'cinematic', side: 'start', align: 'center' }, player: { preset: 'streaming' } },
-  // Orbit's own pages, banner and colours; only the controls change: the Arc bar (nav-layouts.css), the banner's
-  // ring timer (home.css) and the Arc player (player/layout.css).
-  { id: 'arc', name: 'Orbit Arc', theme: 'dark', appearance: STOCK, nav: { position: 'arc', side: 'start', align: 'start' }, player: { preset: 'arc' } },
+  { id: 'afterglow', name: 'Afterglow', theme: 'afterglow', fonts: 'editorial', appearance: { ...STOCK, glow: 'off', heroStyle: 'cinematic', detailLayout: 'showcase', posterSize: 'large' }, nav: { position: 'cinematic', side: 'start', align: 'center' }, player: { preset: 'stage' } },
 ];
 
 export const findLook = (id: unknown): LookPreset | undefined => LOOKS.find((look) => look.id === id);
@@ -94,9 +80,7 @@ export interface LookBackup {
   appearance: LookAppearance;
   nav: NavLayout;
   player: PlayerLayout;
-  /** Only while a Look's scale is on screen: the person's own (`own`) and the one that Look set (`look`). */
-  scale?: Owned<Scale>;
-  /** The same for the font pair. */
+  /** Only while a Look's font pair is on screen: the person's own (`own`) and the one that Look set (`look`). */
   fonts?: Owned<FontPairId>;
 }
 
@@ -119,14 +103,11 @@ export function parseLookBackup(value: unknown): LookBackup | null {
   const accent = parseAccentChoice(saved.accent);
   if (!accent) return null;
   const backup: LookBackup = { theme: saved.theme, accent, appearance: pickFields(parseAppearance(saved.appearance)), nav: parseNavLayout(saved.nav), player: parsePlayerLayout(saved.player) };
-  const scale = parseOwned(saved.scale, isScale);
-  if (scale) backup.scale = scale;
   const fonts = parseOwned(saved.fonts, isFontPair);
   if (fonts) backup.fonts = fonts;
   return backup;
 }
 
-const isScale = (value: unknown): value is Scale => SCALES.includes(value as Scale);
 const isFontPair = (value: unknown): value is FontPairId => FONT_PAIRS.some((pair) => pair.id === value);
 
 function parseOwned<T>(value: unknown, valid: (value: unknown) => value is T): Owned<T> | undefined {
@@ -144,16 +125,7 @@ function lookValue<T>(value: T | undefined, current: T, saved: Owned<T> | undefi
   return value === undefined ? { value: own, saved: undefined } : { value, saved: { own, look: value } };
 }
 
-/** The person's own scale: the saved one while the scale on screen is still the one a Look set, otherwise the one on screen. */
-export const ownScale = (current: Scale, saved: LookBackup['scale']): Scale => ownValue(current, saved);
-
-/** The scale applying `look` gives, and what the snapshot keeps of it (nothing once the person's own is back). */
-export function scaleFor(look: LookPreset, current: Scale, saved: LookBackup['scale']): { scale: Scale; saved: LookBackup['scale'] } {
-  const { value, saved: kept } = lookValue(look.scale, current, saved);
-  return { scale: value, saved: kept };
-}
-
-/** The font pair applying `look` gives, and what the snapshot keeps of it, as for the scale. */
+/** The font pair applying `look` gives, and what the snapshot keeps of it (nothing once the person's own is back). */
 export function fontsFor(look: LookPreset, current: FontPairId, saved: LookBackup['fonts']): { fonts: FontPairId; saved: LookBackup['fonts'] } {
   const { value, saved: kept } = lookValue(look.fonts, current, saved);
   return { fonts: value, saved: kept };
@@ -163,15 +135,11 @@ export async function lookBackup(): Promise<LookBackup | null> {
   return parseLookBackup(await settings.get(LOOK_BACKUP_KEY).catch(() => null));
 }
 
-/**
- * The player layout `look` gives, keeping the switches a preset leaves alone (the clock) and the person's own
- * control scale, unless the Look sets a size of its own (Couch's large): the scale replaces the size, so keeping
- * it would undo the Look's. Restore puts it back from the snapshot.
- */
+/** The player layout `look` gives, keeping the switches a preset leaves alone (the clock) and the person's own control scale. */
 export const playerFor = (look: LookPreset, current: PlayerLayout): PlayerLayout => ({
   ...choosePreset(current, look.player.preset),
   ...look.player,
-  ...(current.scale === undefined || look.player.size ? {} : { scale: current.scale }),
+  ...(current.scale === undefined ? {} : { scale: current.scale }),
 });
 
 /** The side only matters beside the page, the alignment only in a bar across the top, and the place only for the floating pill. */
@@ -187,7 +155,6 @@ export interface LookState {
   theme: string;
   accent: AccentChoice;
   appearance: LookAppearance;
-  scale: Scale;
   fonts: FontPairId;
   nav: LookPreset['nav'];
   player: PlayerLayout;
@@ -200,7 +167,6 @@ export function matchesLook(look: LookPreset, state: LookState): boolean {
     state.theme === look.theme &&
     state.accent === THEME_ACCENT &&
     LOOK_FIELDS.every((key) => state.appearance[key] === look.appearance[key]) &&
-    (look.scale === undefined || state.scale === look.scale) &&
     (look.fonts === undefined || state.fonts === look.fonts) &&
     sameNavPlace(look.nav, state.nav) &&
     state.player.preset === player.preset &&
@@ -212,18 +178,17 @@ export function matchesLook(look: LookPreset, state: LookState): boolean {
 
 /** The Look on screen, if the settings match one; the player's layout is the saved one, as it isn't kept in memory. */
 export function activeLook(player: PlayerLayout): LookPreset | undefined {
-  const state: LookState = { theme: currentThemeId(), accent: currentAccentChoice(), appearance: pickFields(appearance()), scale: appearance().scale, fonts: currentFonts(), nav: currentNavLayout(), player };
+  const state: LookState = { theme: currentThemeId(), accent: currentAccentChoice(), appearance: pickFields(appearance()), fonts: currentFonts(), nav: currentNavLayout(), player };
   return LOOKS.find((look) => matchesLook(look, state));
 }
 
 /**
  * What a field of `appearance` goes back to on "Reset this section": the
- * Look on screen's own value where it sets one (its scale included), so a
- * reset leaves the Look as freshly chosen rather than turning it into
- * "Custom"; Orbit's default for the rest, and for everything without a Look.
+ * Look on screen's own value where it sets one, so a reset leaves the Look
+ * as freshly chosen rather than turning it into "Custom"; Orbit's default for
+ * the rest, and for everything without a Look.
  */
 export function lookDefault<K extends keyof Appearance>(look: LookPreset | undefined, field: K): Appearance[K] {
-  if (look?.scale !== undefined && field === 'scale') return look.scale as Appearance[K];
   if (look && (LOOK_FIELDS as readonly string[]).includes(field)) return look.appearance[field as keyof LookAppearance] as Appearance[K];
   return APPEARANCE_DEFAULTS[field];
 }
@@ -234,15 +199,17 @@ export async function applyLook(id: LookId): Promise<void> {
   if (!look) return;
   const player = await loadPlayerLayout();
   const backup: LookBackup = (await lookBackup()) ?? { theme: currentThemeId(), accent: currentAccentChoice(), appearance: pickFields(appearance()), nav: currentNavLayout(), player };
-  const scale = scaleFor(look, appearance().scale, backup.scale);
   const fonts = fontsFor(look, currentFonts(), backup.fonts);
-  // Saved every time, as the scale and fonts it keeps come and go with the Look; the rest stays as before the first Look.
-  await settings.set(LOOK_BACKUP_KEY, { ...backup, scale: scale.saved, fonts: fonts.saved });
-  // The theme first: one of the person's own would bring its nav layout along, and the Look's must win.
-  await chooseTheme(look.theme);
+  // Saved every time, as the fonts it keeps come and go with the Look; the rest stays as before the first Look.
+  await settings.set(LOOK_BACKUP_KEY, { ...backup, fonts: fonts.saved });
+  // The theme first: one of the person's own would bring its nav layout along, and the Look's must win. A built-in
+  // theme brings nothing along, so everything goes on screen in the same moment: applied one after another (each
+  // after the last had saved), the page was restyled a dozen times over and the window froze for up to half a second.
+  const theme = findPreset(look.theme) ? chooseTheme(look.theme) : await chooseTheme(look.theme);
   const next = playerFor(look, player);
   await Promise.all([
-    setAppearance({ ...look.appearance, scale: scale.scale }),
+    theme,
+    setAppearance(look.appearance),
     setNavLayout({ ...currentNavLayout(), ...look.nav }),
     settings.set(PLAYER_LAYOUT_KEY, next),
     fonts.fonts === currentFonts() ? undefined : setFonts(fonts.fonts),
@@ -258,45 +225,16 @@ export async function restoreLook(): Promise<boolean> {
   const theme = findPreset(backup.theme) || myThemes().some((own) => own.id === backup.theme) ? backup.theme : DEFAULT_PRESET.id;
   // Choosing the theme drops any picked accent, so the saved one goes back after it.
   await chooseTheme(theme);
-  const scale = ownScale(appearance().scale, backup.scale);
   const fonts = ownValue(currentFonts(), backup.fonts);
   await Promise.all([
     setAccent(backup.accent),
-    setAppearance({ ...backup.appearance, scale }),
-    setNavLayout(backup.nav),
+    setAppearance(backup.appearance),
+    // Where the menu sits, as a Look sets it: the pages in it (order, names, hidden) are the person's, changed since maybe.
+    setNavLayout({ ...backup.nav, items: currentNavLayout().items }),
     settings.set(PLAYER_LAYOUT_KEY, backup.player),
     fonts === currentFonts() ? undefined : setFonts(fonts),
   ]);
   layoutChanged(backup.player);
   await settings.set(LOOK_BACKUP_KEY, null);
   return true;
-}
-
-/**
- * TV mode (tv.css: a stronger focus ring, and a margin a TV's overscan can't
- * crop) is on while the menu is Couch's sidebar and the player is Couch's TV
- * preset. Those two make a setup a TV one, so tweaking Couch's theme, posters
- * or scale afterwards keeps it, where "Couch is the active Look" would not.
- */
-export function isTvSetup(nav: Pick<NavLayout, 'position'>, player: Pick<PlayerLayout, 'preset'>): boolean {
-  const couch = findLook('couch');
-  return !!couch && nav.position === couch.nav.position && player.preset === couch.player.preset;
-}
-
-/** Sets <html data-tv> now, and again whenever the menu's place or the player's layout changes. */
-export async function startTvMode(): Promise<void> {
-  let nav: Pick<NavLayout, 'position'> = currentNavLayout();
-  let player: Pick<PlayerLayout, 'preset'> = await loadPlayerLayout();
-  const sync = () => {
-    document.documentElement.dataset.tv = isTvSetup(nav, player) ? 'on' : 'off';
-  };
-  document.addEventListener(NAV_LAYOUT_CHANGED, (event) => {
-    nav = (event as CustomEvent<NavLayout>).detail;
-    sync();
-  });
-  watchPlayerLayout((layout) => {
-    player = layout;
-    sync();
-  });
-  sync();
 }

@@ -36,7 +36,7 @@ vi.mock('../lib/dom', () => ({
   },
 }));
 vi.mock('../lib/ipc', () => ({ settings: { get: async () => null, set: async () => {} } }));
-vi.mock('../lib/platform', () => ({ isAndroid: false }));
+vi.mock('../lib/platform', () => ({ isAndroid: false, isMac: false }));
 vi.mock('./connect.css', () => ({}));
 
 import { invoke } from '@tauri-apps/api/core';
@@ -95,6 +95,63 @@ describe('Play on… buttons', () => {
     // The page drew its hero again, with a button of its own: this one stops following.
     hero.parentElement = null;
     await devicesNow([]);
+    expect(button.hidden).toBe(false);
+  });
+});
+
+/** Node's garbage collector, to show what a listener still holds (Node's own modules, named so the app's types don't need them). */
+async function collector(): Promise<() => void> {
+  const [v8, vm] = ['node:v8', 'node:vm'];
+  const { setFlagsFromString } = (await import(v8)) as { setFlagsFromString(flags: string): void };
+  const { runInNewContext } = (await import(vm)) as { runInNewContext(code: string): unknown };
+  setFlagsFromString('--expose-gc');
+  return runInNewContext('gc') as () => void;
+}
+
+/** Whether `ref`'s target is collected. Each look keeps it alive until the next task, so the collector runs after a wait. */
+async function collected(ref: WeakRef<object>, gc: () => void): Promise<boolean> {
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  for (let i = 0; i < 10; i++) {
+    await tick();
+    gc();
+    await tick();
+    if (!ref.deref()) return true;
+  }
+  return false;
+}
+
+describe('Play on… buttons, left behind', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are let go once their page drops them, though Connect never changes (it is off)', async () => {
+    vi.stubGlobal('document', new EventTarget());
+    const gc = await collector();
+    const outlet = new FakeEl(['outlet']);
+    const page = child(outlet);
+    // A title page's hero, drawn again (or a player closed): its old button is off the page, and nothing in the
+    // app holds it any more. Its options stand for the page's state (the player's, a title page's) they reach.
+    const left = ((): WeakRef<FakeEl> => {
+      const hero = child(page);
+      const button = child(hero);
+      const state = { artwork: new Array(1000).fill(hero) };
+      attachPlayOn(button as unknown as HTMLButtonElement, { message: () => null, available: () => state.artwork.length > 0 });
+      hero.parentElement = null;
+      return new WeakRef(button);
+    })();
+    expect(await collected(left, gc)).toBe(true);
+  });
+
+  it('still follow the devices while their page keeps them', async () => {
+    vi.stubGlobal('document', new EventTarget());
+    const gc = await collector();
+    await devicesNow([]);
+    const page = child(new FakeEl(['outlet']));
+    const button = child(child(page));
+    attachPlayOn(button as unknown as HTMLButtonElement, { message: () => null });
+    expect(button.hidden).toBe(true);
+    gc();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await devicesNow([TV]);
     expect(button.hidden).toBe(false);
   });
 });

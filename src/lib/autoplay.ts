@@ -9,11 +9,13 @@
  *   picker), these are a filter on top of that order: the pick is the
  *   best-ranked source that fits. When none fits, the best-ranked one plays
  *   anyway and the person is told.
+ * - On Android TV, a file the TV has no decoder for is passed over while
+ *   anything else is left.
  * - A debrid source that isn't cached yet is never picked automatically: it
  *   would play the service's "downloading" clip instead of the film.
  */
 import * as v from 'valibot';
-import type { Resolution, SourceTraits } from './ranking-fallback';
+import { decodes, type DeviceSupport, type Resolution, type SourceTraits } from './ranking-fallback';
 
 export interface AutoplayLimits {
   /** Sources below this (or of unknown quality) don't fit; null is any. */
@@ -46,8 +48,8 @@ export function parseAutoplayLimits(value: unknown): AutoplayLimits {
   return parsed.success ? parsed.output : { ...NO_AUTOPLAY_LIMITS };
 }
 
-/** Why a source isn't a first choice for an automatic pick; undefined when it is. */
-export type AutoplayGate = 'uncached' | 'outside-limits';
+/** Why a source isn't a first choice for an automatic pick; undefined when it is. 'unplayable': this TV can't decode it (see `DeviceSupport`). */
+export type AutoplayGate = 'uncached' | 'unplayable' | 'outside-limits';
 
 /**
  * `largestGB`: the larger of the size the addon hints and the one its text
@@ -63,25 +65,45 @@ export function withinLimits(source: { traits: SourceTraits; largestGB?: number 
   return !(limits.maxSizeGB > 0 && size !== undefined && size > limits.maxSizeGB);
 }
 
-export function autoplayGate(source: { traits: SourceTraits; largestGB?: number | undefined }, limits: AutoplayLimits): AutoplayGate | undefined {
+export function autoplayGate(source: { traits: SourceTraits; largestGB?: number | undefined }, limits: AutoplayLimits, device?: DeviceSupport): AutoplayGate | undefined {
   if (source.traits.uncached) return 'uncached';
+  if (!decodes(source.traits, device)) return 'unplayable';
   return withinLimits(source, limits) ? undefined : 'outside-limits';
 }
 
 /**
  * What an automatic pick chooses from, keeping the ranked order: the sources
  * that fit the limits, or (`fellBack`) when none does, every one that may be
- * started automatically at all. Empty when every source is uncached.
+ * started automatically at all, files this TV can't decode last. Empty when
+ * every source is uncached.
  */
 export function autoCandidates<T extends { autoplay?: AutoplayGate | undefined }>(sources: readonly T[]): { list: T[]; fellBack: boolean } {
   const fits = sources.filter((s) => !s.autoplay);
   if (fits.length) return { list: fits, fellBack: false };
-  const allowed = sources.filter((s) => s.autoplay !== 'uncached');
-  return { list: allowed, fellBack: allowed.length > 0 };
+  // A file this TV can't decode only after every one it can; "nothing fits your limits" only when a limit is why.
+  const allowed = [...sources.filter((s) => s.autoplay === 'outside-limits'), ...sources.filter((s) => s.autoplay === 'unplayable')];
+  return { list: allowed, fellBack: allowed[0]?.autoplay === 'outside-limits' };
 }
 
-/** A source as good as the profile allows (4K, or the highest-quality limit): no need to wait long for better. */
-export const isTopQuality = (traits: SourceTraits, limits: AutoplayLimits) => traits.resolution === (limits.maxQuality ?? '2160p');
+/**
+ * The first of `ranked` that `ok` allows, passing over uncached debrid
+ * sources while there's another: pressing "Play best match" on one started
+ * the "downloading" clip and then switched source. An uncached one only when
+ * nothing else is left.
+ */
+export function firstStartable<T extends { traits: { uncached?: boolean | undefined } }>(ranked: readonly T[], ok: (source: T) => boolean = () => true): T | undefined {
+  return ranked.find((s) => ok(s) && !s.traits.uncached) ?? ranked.find(ok);
+}
+
+/**
+ * A source the ranking would put first on quality: the preferred quality (Settings → Playback), or the
+ * highest-quality limit when that's lower; 4K when neither is set. No need to wait long for better then.
+ * Ranking puts a source above the preferred quality below one at it, so a 4K arriving first isn't the one to stop for.
+ */
+export function isTopQuality(traits: SourceTraits, limits: AutoplayLimits, preferred: Resolution = '2160p'): boolean {
+  const top = limits.maxQuality && RANK[limits.maxQuality] < RANK[preferred] ? limits.maxQuality : preferred;
+  return traits.resolution === top;
+}
 
 /** How long an automatic pick waits for slower addons, and how much longer once a top-quality source is in. */
 export const COLLECT_WINDOW_MS = 2000;

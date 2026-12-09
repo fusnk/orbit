@@ -16,8 +16,11 @@ mod paste;
 mod placement;
 mod proxy_headers;
 mod rewind_cache;
+mod same_route;
 mod sdh;
 mod sub_colors;
+#[cfg(all(test, target_os = "linux"))]
+mod real_mpv_tests;
 pub mod subsync;
 pub mod subtrans;
 mod surface;
@@ -38,7 +41,33 @@ pub use surface::Surface;
 
 /// The bundled libmpv beside the app. On Linux `Mpv::load` ignores the path and uses the
 /// system library found by pkg-config, but the name is still passed (subtitle sync, previews).
-const LIBMPV: &str = if cfg!(windows) { "libmpv-2.dll" } else { "libmpv.so.2" };
+const LIBMPV: &str = if cfg!(windows) {
+    "libmpv-2.dll"
+} else if cfg!(target_os = "macos") {
+    "libmpv.dylib"
+} else {
+    "libmpv.so.2"
+};
+
+/// Where the bundled libmpv is, given the app's resources folder. On macOS it and the
+/// libraries it needs are in the bundle's `Contents/Frameworks`, beside `Contents/Resources`
+/// (see tauri.macos.conf.json); everywhere else it's in the resources folder itself.
+pub(crate) fn libmpv_in(resources: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(target_os = "macos") {
+        return frameworks_dir(resources).join(LIBMPV);
+    }
+    resources.join(LIBMPV)
+}
+
+/// A macOS bundle's `Contents/Frameworks`, from its `Contents/Resources`.
+fn frameworks_dir(resources: &std::path::Path) -> std::path::PathBuf {
+    resources.parent().unwrap_or(resources).join("Frameworks")
+}
+
+/// libmpv, as `libmpv_in` finds it for this app.
+pub(crate) fn libmpv(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path().resource_dir().map(|r| libmpv_in(&r)).map_err(|e| e.to_string())
+}
 /// The bundled subtitle fonts, under the resources folder.
 const FONTS_DIR: &str = "fonts";
 /// The WebView's background outside the player (matches tauri.conf.json).
@@ -79,6 +108,17 @@ const REQUIRED_OPTIONS: &[(&str, &str)] = &[
     ("terminal", "no"),
     ("hwdec", "auto-safe"),
 ];
+
+/// Options that exist only in an mpv built with scripting: the script loader, and
+/// the on-screen controller and yt-dlp hook, which are Lua scripts. The macOS
+/// libmpv has no scripting, so it lacks them and can't run any script either;
+/// for these alone, a missing option is as safe as "no".
+const SCRIPTING_ONLY: &[&str] = &["load-scripts", "osc", "ytdl"];
+
+/// Sets an option mpv must have (hardening or required). Only `SCRIPTING_ONLY` ones may be missing.
+pub(crate) fn set_required(mpv: &Mpv, name: &str, value: &str) -> Result<(), String> {
+    if SCRIPTING_ONLY.contains(&name) { mpv.set_option_if_built(name, value).map(drop) } else { mpv.set_option(name, value) }
+}
 
 /// Built-in overlays nothing can open anyway (mpv gets no input); off to save work.
 /// Names vary between mpv versions, so failures here are ignored.
@@ -231,7 +271,13 @@ enum PlayerEvent {
     /// Playback (re)started: the first frame is up, or a seek finished.
     Ready,
     Ended,
-    Error { message: String },
+    /// mpv couldn't open or go on with the file. `http_status`: what the stream's server answered,
+    /// when mpv's log said (a 403 or 429 reads as the same "loading failed" otherwise).
+    Error {
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        http_status: Option<u16>,
+    },
     /// Android: the person left the player screen (Back); the page closes its player too.
     #[cfg(target_os = "android")]
     Closed,
@@ -372,7 +418,13 @@ impl PlayerState {
             surface.shutdown();
         }
         let _ = engine.events.join();
+        // On macOS this runs on the main thread, and mpv's video output tears its view down
+        // by waiting on that same thread: terminating here would never return. Orbit is
+        // quitting, so mpv simply ends with it.
+        #[cfg(target_os = "macos")]
+        std::mem::forget(engine.mpv);
         // The event thread's reference is gone, so this drop terminates mpv.
+        #[cfg(not(target_os = "macos"))]
         drop(engine.mpv);
     }
 
@@ -422,19 +474,21 @@ impl PlayerState {
         let surface = self.surface.clone().ok_or("video playback isn't available on this platform yet")?;
         let resources = app.path().resource_dir().map_err(|e| e.to_string())?;
         #[cfg(not(target_os = "linux"))]
-        let mpv = Mpv::load(&resources.join(LIBMPV))?;
+        let mpv = Mpv::load(&libmpv_in(&resources))?;
         #[cfg(target_os = "linux")]
         let mpv = Mpv::load(std::path::Path::new(env!("ORBIT_SYSTEM_LIBMPV")))?;
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         mpv.set_option("wid", &surface.wid())?;
-        #[cfg(target_os = "linux")]
+        // Linux and the Mac draw through mpv's render API into a view of Orbit's (surface/linux.rs, surface/macos.rs).
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         mpv.set_option("vo", "libmpv")?;
-        // GTK renders on the UI thread: let mpv schedule frames without a
-        // deliberate wait in render_context_render (see mpv/render.h).
-        #[cfg(target_os = "linux")]
+        // GTK (and the Mac's layer, surface/macos.rs) render on the UI thread: let mpv schedule frames
+        // without a deliberate wait in render_context_render (see mpv/render.h). On a Mac that wait held
+        // the main thread at every frame, and a resize or full screen (a draw per step) stalled the window.
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         mpv.set_option("video-timing-offset", "0")?;
         for (name, value) in STREAM_HARDENING.iter().chain(REQUIRED_OPTIONS) {
-            mpv.set_option(name, value).map_err(|e| format!("mpv option {name}: {e}"))?;
+            set_required(&mpv, name, value).map_err(|e| format!("mpv option {name}: {e}"))?;
         }
         for (name, value) in OPTIONAL_OPTIONS {
             let _ = mpv.set_option(name, value);
@@ -450,8 +504,11 @@ impl PlayerState {
         for (id, name, fmt) in OBSERVED {
             mpv.observe(*id, name, *fmt)?;
         }
+        // Warnings and errors only: what a stream's server answered (see `http_status_in`). Optional,
+        // like the overlays above: without them an error just carries no status.
+        let _ = mpv.request_log_messages("warn");
         let mpv = Arc::new(mpv);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         surface.attach(mpv.clone())?;
         let stop = Arc::new(AtomicBool::new(false));
         let events = {
@@ -470,6 +527,81 @@ impl PlayerState {
     }
 }
 
+/// How long an error waits for the log line with the server's answer: mpv's log and its events
+/// come through separate queues, and the line can come just after the end of the file it explains.
+const HTTP_STATUS_WAIT: Duration = Duration::from_millis(300);
+
+/// The HTTP status in one of mpv's log lines, from FFmpeg's "HTTP error 429 Too Many Requests"
+/// (prefixed "http: " by mpv). Only the number is ever kept: the rest of a log line can hold the address.
+fn http_status_in(text: &str) -> Option<u16> {
+    let rest = text.trim_start().strip_prefix("http: ").unwrap_or(text.trim_start()).strip_prefix("HTTP error ")?;
+    let digits = rest.get(..3).filter(|d| d.bytes().all(|b| b.is_ascii_digit()))?;
+    if rest.as_bytes().get(3).is_some_and(u8::is_ascii_digit) {
+        return None;
+    }
+    digits.parse().ok().filter(|status| (400..600).contains(status))
+}
+
+/// mpv's errors on their way to the page, each with the HTTP status the stream's server answered
+/// when mpv's log says (see `http_status_in`). The log and the events come through separate queues:
+/// an error with no status yet is held up to `HTTP_STATUS_WAIT` for the line that explains it.
+#[derive(Default)]
+struct ErrorStatus {
+    /// The status the server last answered with, since the file started or last played.
+    status: Option<u16>,
+    /// An error waiting for its status: (playlist entry, mpv's text, until when).
+    held: Option<(i64, String, Instant)>,
+}
+
+/// An error ready for the page: (playlist entry, mpv's text, HTTP status).
+type ReadyError = (i64, String, Option<u16>);
+
+impl ErrorStatus {
+    /// How long the event loop may wait for its next event (mpv's -1: as long as it takes).
+    fn wait(&self, now: Instant) -> f64 {
+        self.held.as_ref().map_or(-1.0, |(_, _, until)| until.saturating_duration_since(now).as_secs_f64())
+    }
+
+    /// A held error whose wait is over goes without a status.
+    fn due(&mut self, now: Instant) -> Option<ReadyError> {
+        if self.held.as_ref().is_some_and(|(_, _, until)| now >= *until) { self.release() } else { None }
+    }
+
+    fn release(&mut self) -> Option<ReadyError> {
+        self.held.take().map(|(entry, message, _)| (entry, message, self.status))
+    }
+
+    /// A log line: one with a status lets a held error go with it. While seek-bar `previews` run, a
+    /// status may be the preview mpv's (FFmpeg's log comes to the player's mpv, see `thumbs::running`),
+    /// so it explains nothing here.
+    fn logged(&mut self, text: &str, previews: bool) -> Option<ReadyError> {
+        let status = http_status_in(text)?;
+        if previews {
+            return None;
+        }
+        self.status = Some(status);
+        self.release()
+    }
+
+    /// mpv ended `entry` with an error: it goes now if the status is known, else it's held (and one held before goes).
+    fn failed(&mut self, entry: i64, message: String, now: Instant) -> Option<ReadyError> {
+        if self.status.is_some() {
+            return Some((entry, message, self.status));
+        }
+        let before = self.release();
+        self.held = Some((entry, message, now + HTTP_STATUS_WAIT));
+        before
+    }
+
+    /// Another file starts, or this one plays again: an error still held is the one before's and goes
+    /// now, and a status from before (a reconnect that then worked) explains nothing after.
+    fn restarted(&mut self) -> Option<ReadyError> {
+        let before = self.release();
+        self.status = None;
+        before
+    }
+}
+
 /// Drains mpv's events on its own thread and forwards them to the page.
 fn event_loop(mpv: &Mpv, surface: &Surface, stop: &AtomicBool, app: &AppHandle, current: &Current) {
     let mut status = Status::default();
@@ -481,13 +613,13 @@ fn event_loop(mpv: &Mpv, surface: &Surface, stop: &AtomicBool, app: &AppHandle, 
     let emit_for = |entry: i64, event: PlayerEvent| {
         if let Some(load) = load_for(current.lock().ok().and_then(|c| *c), entry) {
             mirror_to_remote(app, &event);
-            // Windows' media flyout and Linux's MPRIS show mpv's play/pause (see media_controls.rs).
+            // Windows' media flyout, Linux's MPRIS and the Mac's Now Playing show mpv's play/pause (see media_controls.rs).
             if let PlayerEvent::Status(s) = &event {
                 crate::media_controls::playback(app, s.paused);
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 crate::media_controls::progress(app, s.time_pos, s.duration, s.speed);
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if matches!(event, PlayerEvent::Ready) {
                 crate::media_controls::restarted(app);
             }
@@ -502,9 +634,16 @@ fn event_loop(mpv: &Mpv, surface: &Surface, stop: &AtomicBool, app: &AppHandle, 
     // Whether the screen is being kept awake (see idle_inhibit.rs).
     #[cfg(target_os = "linux")]
     let mut awake = false;
+    let mut errors = ErrorStatus::default();
+    let send_error = |ready: Option<ReadyError>| {
+        if let Some((entry, message, http_status)) = ready {
+            emit_for(entry, PlayerEvent::Error { message, http_status });
+        }
+    };
 
     loop {
-        let ev = mpv.wait_event(-1.0);
+        let ev = mpv.wait_event(errors.wait(Instant::now()));
+        send_error(errors.due(Instant::now()));
         match ev.event_id {
             event::NONE => {
                 if stop.load(Ordering::SeqCst) {
@@ -513,7 +652,18 @@ fn event_loop(mpv: &Mpv, surface: &Surface, stop: &AtomicBool, app: &AppHandle, 
                 continue;
             }
             event::SHUTDOWN => break,
+            event::LOG_MESSAGE => {
+                // SAFETY: LOG_MESSAGE events carry an mpv_event_log_message valid until the next wait.
+                let log = unsafe { &*(ev.data as *const mpv::EventLogMessage) };
+                // SAFETY: a NUL-terminated string owned by mpv for this event.
+                if !log.text.is_null() {
+                    // SAFETY: a NUL-terminated string owned by mpv for this event.
+                    send_error(errors.logged(&unsafe { std::ffi::CStr::from_ptr(log.text) }.to_string_lossy(), thumbs::running()));
+                }
+                continue;
+            }
             event::START_FILE => {
+                send_error(errors.restarted());
                 // SAFETY: START_FILE events carry an mpv_event_start_file.
                 entry = unsafe { &*(ev.data as *const mpv::EventStartFile) }.playlist_entry_id;
             }
@@ -522,11 +672,14 @@ fn event_loop(mpv: &Mpv, surface: &Surface, stop: &AtomicBool, app: &AppHandle, 
                 status = status.for_new_file(paused);
                 emit_for(entry, PlayerEvent::Loaded);
             }
-            // mpv (re)created its video window, on top of the WebView: move it beneath.
+            // mpv (re)created its video window, on top of the WebView: move it beneath (Windows; on a Mac, drawn again).
             event::VIDEO_RECONFIG => {
                 surface.push_video_behind();
             }
-            event::PLAYBACK_RESTART => emit_for(entry, PlayerEvent::Ready),
+            event::PLAYBACK_RESTART => {
+                send_error(errors.restarted());
+                emit_for(entry, PlayerEvent::Ready);
+            }
             event::SET_PROPERTY_REPLY if ev.reply_userdata == outputs::REPLY && ev.error < 0 => {
                 if let Ok(mut outputs) = app.state::<PlayerState>().outputs.lock() {
                     outputs.refused();
@@ -536,7 +689,7 @@ fn event_loop(mpv: &Mpv, surface: &Surface, stop: &AtomicBool, app: &AppHandle, 
                 // SAFETY: END_FILE events carry an mpv_event_end_file.
                 let end = unsafe { &*(ev.data as *const mpv::EventEndFile) };
                 if end.reason == mpv::end_reason::ERROR {
-                    emit_for(end.playlist_entry_id, PlayerEvent::Error { message: mpv.error_text(end.error) });
+                    send_error(errors.failed(end.playlist_entry_id, mpv.error_text(end.error), Instant::now()));
                 }
             }
             event::PROPERTY_CHANGE => {
@@ -859,6 +1012,11 @@ pub async fn player_open(
     // the page's own picks (the title's remembered choice, the preferred languages) don't expect.
     let sid = if subtitles == Some(false) { "sid=no" } else { "sid=auto" };
     options.push(sid.to_string());
+    // The same goes for an audio track or a second subtitle picked by hand (player_select_track): mpv kept that track
+    // number for the next episode or film, whatever its language there. Each file starts from the preferred languages;
+    // the page then puts back a title's remembered audio by its language.
+    options.push("aid=auto".to_string());
+    options.push("secondary-sid=no".to_string());
     // YouTube sends the best picture and sound separately.
     if let Some(a) = audio {
         options.push(format!("audio-files-append=%{}%{a}", a.len()));
@@ -871,6 +1029,11 @@ pub async fn player_open(
     // `-append` adds each as one entry, so commas inside a value are kept.
     for header in headers.iter().filter(|h| !h.chars().any(char::is_control)) {
         options.push(format!("http-header-fields-append=%{}%{header}", header.len()));
+    }
+    // An addon's stream may play only on the connection that asked for it: it's fetched from the
+    // same address as Orbit's request for it, not whichever of IPv4 and IPv6 mpv gets to first (see same_route.rs).
+    if web && same_route::wanted(&url) && let Some(proxy) = same_route::proxy().await {
+        options.push(format!("http-proxy=%{}%{proxy}", proxy.len()));
     }
     for s in subtitle_files.iter().filter(|s| check_stream_url(s).is_ok()) {
         options.push(format!("sub-files-append=%{}%{s}", s.len()));
@@ -886,7 +1049,7 @@ pub async fn player_open(
         return Ok(());
     }
     // Only now: an open overtaken by closing the player would otherwise leave the page see-through after it.
-    window.set_background_color(Some(TRANSPARENT)).map_err(|e| e.to_string())?;
+    page_background(&window, TRANSPARENT)?;
     state.signed_in.store(!headers.is_empty(), Ordering::SeqCst);
     *state.media.lock().map_err(|_| "player unavailable")? = media;
     mpv.loadfile(&url, "replace", &options.join(","))?;
@@ -1091,7 +1254,17 @@ pub async fn player_stop(window: WebviewWindow, state: State<'_, PlayerState>) -
         // Stopping also closes mpv's video window.
         mpv.command(&["stop"])?;
     }
-    window.set_background_color(Some(OPAQUE)).map_err(|e| e.to_string())
+    page_background(&window, OPAQUE)
+}
+
+/// The colour behind the page: see-through while the player is open, so the video shows.
+/// On a Mac only the page's own: the window stays black behind the video (surface/macos.rs),
+/// or the desktop showed through while a video was still loading.
+fn page_background(window: &WebviewWindow, color: Color) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    return AsRef::<tauri::Webview>::as_ref(window).set_background_color(Some(color)).map_err(|e| e.to_string());
+    #[cfg(not(target_os = "macos"))]
+    window.set_background_color(Some(color)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1229,7 +1402,9 @@ pub async fn player_set_subtitle_style(app: AppHandle, state: State<'_, PlayerSt
         mpv.set_property("sub-shadow-offset", shadow)?;
         mpv.set_property("sub-shadow-color", "#99000000")?;
         mpv.set_property("sub-back-color", &back_color)?;
-        mpv.set_property("sub-border-style", border_style)
+        // mpv 0.38 added the box style; an older mpv (the Mac's) draws the background
+        // its own way and has no property for it, which isn't worth a toast every play.
+        mpv.set_property_if_built("sub-border-style", border_style).map(drop)
     }
 }
 
@@ -1560,13 +1735,20 @@ fn quality_options(preset: &str) -> Result<Option<&'static [(&'static str, &'sta
 pub async fn player_set_quality(app: AppHandle, state: State<'_, PlayerState>, preset: String) -> Result<(), String> {
     let options = quality_options(&preset)?;
     let mpv = state.mpv(&app)?;
+    apply_quality(&mpv, options.unwrap_or_default())
+}
+
+/// Puts every picture quality option back to this mpv's default, then sets `options`. One this mpv is
+/// too old for is left out, as the reset leaves it: `hdr-peak-percentile` came with mpv 0.37, and the
+/// Mac's libmpv is 0.36 (scripts/setup-libmpv.mjs).
+fn apply_quality(mpv: &Mpv, options: &[(&str, &str)]) -> Result<(), String> {
     for name in QUALITY_OPTIONS {
         if let Some(default) = mpv.get_string(&format!("option-info/{name}/default-value")) {
             mpv.set_property(name, &default)?;
         }
     }
-    for (name, value) in options.unwrap_or_default() {
-        mpv.set_property(name, value)?;
+    for (name, value) in options {
+        mpv.set_property_if_built(name, value)?;
     }
     Ok(())
 }
@@ -1618,7 +1800,12 @@ pub async fn player_set_languages(app: AppHandle, state: State<'_, PlayerState>,
         let mpv = state.mpv(&app)?;
         mpv.set_property("alang", &audio)?;
         mpv.set_property("slang", &subtitle)?;
-        mpv.set_property("subs-with-matching-audio", if forced_only { "forced" } else { "yes" })
+        if !forced_only {
+            return mpv.set_property("subs-with-matching-audio", "yes");
+        }
+        // "forced" came with mpv 0.38; an older mpv (the Mac's) takes only yes/no, and
+        // "no" is its nearest: no full subtitles in the language being heard.
+        mpv.set_property("subs-with-matching-audio", "forced").or_else(|_| mpv.set_property("subs-with-matching-audio", "no"))
     }
 }
 
@@ -1672,14 +1859,28 @@ pub async fn player_set_corner(app: AppHandle, state: State<'_, PlayerState>, on
 /// Chooses the audio, subtitle or second subtitle track; `id: None` turns subtitles off.
 #[tauri::command]
 pub async fn player_select_track(app: AppHandle, state: State<'_, PlayerState>, kind: String, id: Option<i64>) -> Result<(), String> {
-    let property = match kind.as_str() {
+    select_track(&*state.mpv(&app)?, &kind, id)
+}
+
+/// Picks track `id` (None: off) of `kind` ("audio", "sub", or "sub2" for the second subtitle).
+///
+/// A track the file playing doesn't have is left alone: mpv takes any number and turns the track off
+/// (checked on libmpv 0.37: `aid=5` on a one-track file answers "success" and plays silence). Such a pick is
+/// one made for the file before: a remembered track restored just as failover or Next Up opened another
+/// file, or a pick from a list that was still the old file's. The new file's own list follows.
+fn select_track(mpv: &Mpv, kind: &str, id: Option<i64>) -> Result<(), String> {
+    let property = match kind {
         "audio" => "aid",
         "sub" => "sid",
         "sub2" => "secondary-sid",
         _ => return Err("unknown track kind".into()),
     };
+    if let Some(id) = id
+        && !has_track(mpv, if kind == "audio" { "audio" } else { "sub" }, id)
+    {
+        return Ok(());
+    }
     let value = id.map_or_else(|| "no".to_string(), |id| id.to_string());
-    let mpv = state.mpv(&app)?;
     // mpv won't make the second subtitle the main one too ("Track is already selected", and nothing
     // changes): it stops being the second one first, as picking it as the main one asks.
     if kind == "sub" && id.is_some() && mpv.get_string("secondary-sid").as_deref() == Some(value.as_str()) {
@@ -1692,6 +1893,15 @@ pub async fn player_select_track(app: AppHandle, state: State<'_, PlayerState>, 
     }
     Ok(())
 }
+
+/// Whether the file playing has track `id` of mpv's `kind` ("audio", "sub").
+fn has_track(mpv: &Mpv, kind: &str, id: i64) -> bool {
+    let count = mpv.get_string("track-list/count").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0).min(MAX_TRACKS);
+    (0..count).any(|i| mpv.get_string(&format!("track-list/{i}/type")).as_deref() == Some(kind) && mpv.get_string(&format!("track-list/{i}/id")).and_then(|t| t.parse::<i64>().ok()) == Some(id))
+}
+
+/// More tracks than any real file has: the list is looked through no further.
+const MAX_TRACKS: usize = 1000;
 
 /// Labels shown in mpv's track list: short, and free of control characters.
 fn clean_label(text: &str) -> String {
@@ -1783,11 +1993,37 @@ pub async fn player_add_subtitle(app: AppHandle, state: State<'_, PlayerState>, 
             }
             Err(e) if mpv_may_fetch_subtitle(&parsed, &e, state.signed_in.load(Ordering::SeqCst)) => {
                 let mpv = state.mpv(&app)?;
-                on_same_file(&state, asked, || mpv.command(&["sub-add", &url, "select", &clean_label(&title), &clean_label(&lang)])).map(drop)
+                // mpv's fetch waits as long as the host takes (up to its 60-second network timeout): off the async
+                // workers, and not under the lock files are handed over with (see `add_fetched_subtitle`).
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || add_fetched_subtitle(&mpv, || app.state::<PlayerState>().same_file(asked), &url, &title, &lang))
+                    .await
+                    .map_err(|e| e.to_string())?
             }
             Err(_) => Err("err.subtitles.download".into()),
         }
     }
+}
+
+/// Has mpv fetch and show a subtitle Orbit couldn't fetch itself (see `mpv_may_fetch_subtitle`), while
+/// `current` says the file it's for is still the one open.
+///
+/// mpv's `sub-add` waits for the download: a slow or dead host held it up to mpv's 60-second network timeout.
+/// It used to run under the lock `player_open` hands files over with (`on_same_file`), and the player's events
+/// wait on that lock too: the time stood still, and the next source or episode couldn't open, for that minute.
+/// Now nothing waits on it. Another file opening stops mpv's download, and nothing is added (checked on libmpv
+/// 0.37); one that opened just as it was asked for gets the subtitle taken off again.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn add_fetched_subtitle(mpv: &Mpv, current: impl Fn() -> bool, url: &str, title: &str, lang: &str) -> Result<(), String> {
+    if !current() {
+        return Ok(());
+    }
+    mpv.command(&["sub-add", url, "select", &clean_label(title), &clean_label(lang)])?;
+    if !current() {
+        // Added with "select": it's the subtitle showing.
+        let _ = mpv.command(&["sub-remove"]);
+    }
+    Ok(())
 }
 
 /// Runs `add` (which hands mpv a subtitle) only while the file `opens` was taken for is still
@@ -1951,6 +2187,11 @@ pub(crate) fn fuzz_input(data: &[u8]) {
     paste::fuzz_input(data);
     caps::fuzz_input(data);
     let _ = sdh::strip(data, false);
+    let _ = placement::strip(data);
+    // As a subtitle reaches mpv with every clean-up on (see `cleaned_subtitle`): each step reads the one before's bytes.
+    let stripped = sdh::strip(data, true).unwrap_or_else(|| data.to_vec());
+    let recased = caps::fix(&stripped).unwrap_or(stripped);
+    let _ = placement::strip(&recased);
     subsync::fuzz_input(data);
 }
 
@@ -1958,6 +2199,17 @@ pub(crate) fn fuzz_input(data: &[u8]) {
 mod tests {
     use super::{AudioPrefs, BOOSTED_MAX, MAX_CHAPTERS, PlayerEvent, Sound, Status, Tagged, ass_override, audio_options, chapters_from, check_equalizer, check_hex, check_languages, check_passthrough, check_stream_url, check_volume, clean_label, corner_margins, hdr_hint, lifted_position, load_for, local_file_options, mpv_may_fetch_subtitle, passes_through, quality_options, sub_font, subtitle_mime, tracks_from, QUALITY_OPTIONS, SMOOTH_MOTION, HDR_SUBTITLE_NITS};
     use crate::addons::AddonError;
+
+    #[test]
+    fn a_mac_bundle_keeps_libmpv_in_frameworks_beside_resources() {
+        let resources = std::path::Path::new("/Applications/Orbit.app/Contents/Resources");
+        assert_eq!(super::frameworks_dir(resources), std::path::Path::new("/Applications/Orbit.app/Contents/Frameworks"));
+        if cfg!(target_os = "macos") {
+            assert_eq!(super::libmpv_in(resources), std::path::Path::new("/Applications/Orbit.app/Contents/Frameworks/libmpv.dylib"));
+        } else {
+            assert_eq!(super::libmpv_in(resources), resources.join(super::LIBMPV));
+        }
+    }
 
     #[test]
     fn a_subtitle_still_downloading_when_another_file_opens_is_for_the_one_before() {
@@ -2198,10 +2450,77 @@ mod tests {
     }
 
     #[test]
+    fn the_servers_answer_is_read_from_mpvs_log_and_nothing_else() {
+        use super::http_status_in;
+        // As libmpv 0.37 logs them (checked against a local server answering each).
+        assert_eq!(http_status_in("http: HTTP error 429 Too Many Requests"), Some(429));
+        assert_eq!(http_status_in("http: HTTP error 403 Forbidden\n"), Some(403));
+        assert_eq!(http_status_in("HTTP error 503 Service Unavailable"), Some(503));
+        // Other lines, and numbers that aren't an HTTP error.
+        assert_eq!(http_status_in("http: Stream ends prematurely at 265888, should be 277808"), None);
+        assert_eq!(http_status_in("Failed to open https://cdn.example/HTTP error 404/x."), None);
+        assert_eq!(http_status_in("http: HTTP error 4290 Nope"), None);
+        assert_eq!(http_status_in("http: HTTP error 200 OK"), None);
+        assert_eq!(http_status_in("http: HTTP error 4x9"), None);
+        assert_eq!(http_status_in(""), None);
+    }
+
+    #[test]
+    fn an_error_waits_a_moment_for_the_servers_answer_and_no_longer() {
+        use super::{ErrorStatus, HTTP_STATUS_WAIT};
+        let now = std::time::Instant::now();
+        // The log line after the error (as libmpv 0.37 sometimes sends it): the error goes with it.
+        let mut errors = ErrorStatus::default();
+        assert_eq!(errors.failed(3, "loading failed".into(), now), None);
+        assert!(errors.wait(now) > 0.0 && errors.wait(now) <= HTTP_STATUS_WAIT.as_secs_f64());
+        assert_eq!(errors.logged("http: Will reconnect at 1 in 0 second(s)", false), None);
+        assert_eq!(errors.logged("http: HTTP error 429 Too Many Requests", false), Some((3, "loading failed".into(), Some(429))));
+        assert_eq!(errors.wait(now), -1.0);
+        // The line before the error: it goes at once.
+        let mut errors = ErrorStatus::default();
+        assert_eq!(errors.logged("http: HTTP error 403 Forbidden", false), None);
+        assert_eq!(errors.failed(4, "loading failed".into(), now), Some((4, "loading failed".into(), Some(403))));
+        // No line: it goes when the wait is over, without one, and never before.
+        let mut errors = ErrorStatus::default();
+        assert_eq!(errors.failed(5, "unrecognized file format".into(), now), None);
+        assert_eq!(errors.due(now), None);
+        assert_eq!(errors.due(now + HTTP_STATUS_WAIT), Some((5, "unrecognized file format".into(), None)));
+        // The next file starts first: the held error goes, and the old status doesn't carry over.
+        let mut errors = ErrorStatus::default();
+        assert_eq!(errors.logged("http: HTTP error 404 Not Found", false), None);
+        assert_eq!(errors.restarted(), None);
+        assert_eq!(errors.failed(6, "loading failed".into(), now), None);
+        assert_eq!(errors.restarted(), Some((6, "loading failed".into(), None)));
+    }
+
+    /// FFmpeg's log goes to the first mpv in the process, the player's (see real_mpv_tests.rs): while seek-bar
+    /// previews run, an HTTP status in it may be the preview mpv's, which opens the same link on its own connection.
+    #[test]
+    fn a_status_the_preview_mpv_may_have_got_isnt_pinned_on_the_playing_stream() {
+        use super::{ErrorStatus, HTTP_STATUS_WAIT};
+        let now = std::time::Instant::now();
+        let mut errors = ErrorStatus::default();
+        assert_eq!(errors.logged("http: HTTP error 429 Too Many Requests", true), None);
+        assert_eq!(errors.failed(3, "loading failed".into(), now), None);
+        assert_eq!(errors.due(now + HTTP_STATUS_WAIT), Some((3, "loading failed".into(), None)));
+        // A held error doesn't go with one either.
+        let mut errors = ErrorStatus::default();
+        assert_eq!(errors.failed(4, "loading failed".into(), now), None);
+        assert_eq!(errors.logged("http: HTTP error 403 Forbidden", true), None);
+        assert_eq!(errors.due(now + HTTP_STATUS_WAIT), Some((4, "loading failed".into(), None)));
+        // The player's own status from before previews started still counts.
+        let mut errors = ErrorStatus::default();
+        assert_eq!(errors.logged("http: HTTP error 503 Service Unavailable", false), None);
+        assert_eq!(errors.logged("http: HTTP error 429 Too Many Requests", true), None);
+        assert_eq!(errors.failed(5, "loading failed".into(), now), Some((5, "loading failed".into(), Some(503))));
+    }
+
+    #[test]
     fn events_carry_their_load() {
         let json = |event| serde_json::to_value(Tagged { load: 4, event }).unwrap();
         assert_eq!(json(PlayerEvent::Loaded), serde_json::json!({"kind": "loaded", "load": 4}));
-        assert_eq!(json(PlayerEvent::Error { message: "x".into() }), serde_json::json!({"kind": "error", "load": 4, "message": "x"}));
+        assert_eq!(json(PlayerEvent::Error { message: "x".into(), http_status: None }), serde_json::json!({"kind": "error", "load": 4, "message": "x"}));
+        assert_eq!(json(PlayerEvent::Error { message: "x".into(), http_status: Some(429) }), serde_json::json!({"kind": "error", "load": 4, "message": "x", "httpStatus": 429}));
         let status = json(PlayerEvent::Status(Status { paused: true, ..Status::default() }));
         assert_eq!((status["kind"].as_str(), status["load"].as_u64(), status["paused"].as_bool()), (Some("status"), Some(4), Some(true)));
     }
@@ -2337,6 +2656,19 @@ mod tests {
     }
 
     #[test]
+    fn only_scripting_options_may_be_missing_from_mpv() {
+        // The macOS libmpv has no scripting and so no load-scripts, osc or ytdl:
+        // refusing to play without them left video unplayable on a Mac.
+        for name in ["load-scripts", "osc", "ytdl"] {
+            assert!(super::SCRIPTING_ONLY.contains(&name), "{name}");
+        }
+        // Everything else that hardens or is required still has to apply.
+        for (name, _) in super::STREAM_HARDENING.iter().chain(super::REQUIRED_OPTIONS) {
+            assert_eq!(super::SCRIPTING_ONLY.contains(name), ["load-scripts", "osc", "ytdl"].contains(name), "{name}");
+        }
+    }
+
+    #[test]
     fn picture_adjustments_stay_in_mpvs_range() {
         assert_eq!(check_equalizer([0, 0, 0, 0]), Ok([0, 0, 0, 0]));
         assert_eq!(check_equalizer([-100, 100, 6, -4]), Ok([-100, 100, 6, -4]));
@@ -2367,6 +2699,65 @@ mod tests {
         }
         for bad in ["", "Balanced", "high-quality", "fast;scale=x", "ewa_lanczossharp"] {
             assert!(quality_options(bad).is_err(), "{bad}");
+        }
+    }
+}
+
+/// Malformed and oddly encoded subtitles through every clean-up step, as `cleaned_subtitle` runs them.
+#[cfg(test)]
+mod subtitle_encoding_tests {
+    use super::{caps, placement, sdh};
+    use proptest::prelude::*;
+
+    fn cleaned(raw: &[u8]) -> Vec<u8> {
+        let stripped = sdh::strip(raw, false).unwrap_or_else(|| raw.to_vec());
+        let recased = caps::fix(&stripped).unwrap_or(stripped);
+        placement::strip(&recased).unwrap_or(recased)
+    }
+
+    /// A cue in SubRip or ASS around `text`, with `\n` or `\r\n`.
+    fn cue(ass: bool, crlf: bool, text: &[u8]) -> Vec<u8> {
+        let head: &[u8] = if ass { b"[Script Info]\n[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an8}[DOOR SLAMS] " } else { b"1\n00:00:01,000 --> 00:00:02,000\n{\\an8}[DOOR SLAMS] JOHN: " };
+        let mut out = [head, text, b"\n\n2\n00:00:03,000 --> 00:00:04,000\nWHERE ARE YOU GOING?\n"].concat();
+        if crlf {
+            out = String::from_utf8_lossy(&out).replace('\n', "\r\n").into_bytes();
+        }
+        out
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 512, ..ProptestConfig::default() })]
+
+        /// A one-byte-per-character file (Windows-1252, ISO 8859, Cyrillic 1251…) stays one byte per
+        /// character: no letter is lost to a "?" (a case change that leaves the codepage), and it isn't
+        /// turned into UTF-8, so mpv still detects the codepage it's in.
+        #[test]
+        fn legacy_codepages_stay_single_byte(text in prop::collection::vec(0x80u8..=0xff, 1..64), ass: bool, crlf: bool) {
+            let raw = cue(ass, crlf, &text);
+            prop_assume!(std::str::from_utf8(&raw).is_err());
+            let out = cleaned(&raw);
+            let questions = |b: &[u8]| b.iter().filter(|&&c| c == b'?').count();
+            prop_assert!(questions(&out) <= questions(&raw));
+            // Not re-encoded: what's left beyond ASCII is still the file's own single bytes.
+            prop_assert!(out.iter().all(u8::is_ascii) || std::str::from_utf8(&out).is_err(), "still the legacy codepage");
+        }
+
+        /// UTF-8 stays valid UTF-8, whatever the text.
+        #[test]
+        fn utf8_stays_utf8(text in ".{0,64}", ass: bool, crlf: bool) {
+            let out = cleaned(&cue(ass, crlf, text.as_bytes()));
+            prop_assert!(std::str::from_utf8(&out).is_ok());
+        }
+
+        /// UTF-16 with either byte order mark, cut off at any byte (an odd length, half a surrogate pair):
+        /// no panic, and what comes out is UTF-8 mpv can read.
+        #[test]
+        fn utf16_cut_anywhere(text in ".{0,64}", little: bool, cut in 0usize..400) {
+            let units: Vec<u8> = String::from_utf8_lossy(&cue(false, false, text.as_bytes())).encode_utf16().flat_map(|u| if little { u.to_le_bytes() } else { u.to_be_bytes() }).collect();
+            let mut raw = if little { vec![0xff, 0xfe] } else { vec![0xfe, 0xff] };
+            raw.extend_from_slice(&units[..cut.min(units.len())]);
+            let out = cleaned(&raw);
+            prop_assert!(std::str::from_utf8(&out).is_ok() || out == raw);
         }
     }
 }

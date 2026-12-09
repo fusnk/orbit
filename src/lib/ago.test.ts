@@ -20,6 +20,13 @@ describe('agoText', () => {
     expect(agoText(minutes(48 * 60), now, 'en-US')).toBe('2 days ago');
   });
 
+  it('counts whole units gone by, not rounded up', () => {
+    expect(agoText(now - 30_000, now, 'en-US')).toBeNull();
+    expect(agoText(now - 89_000, now, 'en-US')).toBe('1 minute ago');
+    expect(agoText(minutes(90), now, 'en-US')).toBe('1 hour ago');
+    expect(agoText(minutes(71 * 60), now, 'en-US')).toBe('2 days ago');
+  });
+
   it('speaks the interface language', () => {
     expect(agoText(minutes(5), now, 'fr-FR')).toBe('il y a 5 minutes');
     expect(agoText(minutes(3 * 60), now, 'de-DE')).toBe('vor 3 Stunden');

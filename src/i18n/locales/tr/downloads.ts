@@ -74,6 +74,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': "Sistem anahtar zinciri kilitli, bu yüzden kayıtlı bağlantı açılamıyor.",
   'downloads.error.storage': "Orbit indirmenin ayrıntılarını kaydedemedi.",
   'downloads.error.not-found': "Bu indirme artık yok.",
+  'downloads.error.cloud-gone': "Bu dosya artık Debrid hesabında değil.",
   'downloads.error.missing': "Dosya taşındı ya da silindi. Yeniden indirmek için tekrar dene.",
   'downloads.error.invalid': "Bu yapım indirilemez.",
   'downloads.error.unknown': 'İndirme beklenmedik şekilde durdu. Tekrar dene.',

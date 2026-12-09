@@ -1,10 +1,12 @@
 /** "Add to collection…": a side drawer with a switch per collection of picked titles, and a field to start a new one with this title. */
+import { shownNow } from '../../catalog/parental';
 import type { Title } from '../../catalog/titles';
 import { openDrawer } from '../../components/drawer';
 import { createSwitch } from '../../components/switch';
 import { createTextField } from '../../components/text-field';
 import { toast } from '../../components/toast';
-import { t } from '../../i18n';
+import { t, tn } from '../../i18n';
+import { pickerHead, pickerRow } from '../lists/lists';
 import { h } from '../../lib/dom';
 import { addToCollection, createCollection, customCollections, isDynamic, loadCollections, MAX_NAME, removeFromCollection } from '../../library/collections';
 import '../lists/lists.css';
@@ -53,8 +55,9 @@ export function openCollectionPicker(title: Title): void {
                 failed(err);
               }),
             );
-            toggle.classList.add('wide');
-            return toggle;
+            // Counted as the collection's tile and page count it: titles the profile may see (not blocked, nor over its limit).
+            const others = shownNow(c.titles.filter((other) => other.id !== title.id), (other) => other, draw).length;
+            return pickerRow(toggle, 'folder', (on) => tn('collections.page.title-count', others + (on ? 1 : 0)));
           })
         : [h('p', { class: 'muted' }, t('collections.picker.none'))]),
     );
@@ -63,8 +66,7 @@ export function openCollectionPicker(title: Title): void {
   const content = h(
     'div',
     { class: 'list-picker' },
-    h('h2', { class: 'list-picker-title' }, t('collections.picker.title')),
-    h('p', { class: 'muted' }, title.name),
+    pickerHead(t('collections.picker.title'), title),
     rows,
     h('div', { class: 'list-picker-new' }, name, createButton),
     h('div', { class: 'list-picker-actions' }, done),

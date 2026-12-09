@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': 'הפעלה אוטומטית של טריילרים',
   'quick.trailers-partly': 'מופעל רק בדפי כותרים או רק בבאנרים. הפעלה תנגן טריילרים בשניהם.',
   'quick.skip-intros': 'דילוג אוטומטי על פתיחים',
+  'quick.holiday': "אפקטים של החגים",
+  'quick.holiday-hint': "שלג, הסמל ליד הלוגו וסרטי החג בדף הבית.",
   'quick.all-settings': 'כל ההגדרות',
   'quick.chip': 'ההיסטוריה מושהית',
   'quick.chip-label': 'היסטוריית הצפייה מושהית. פתיחת הגדרות מהירות',

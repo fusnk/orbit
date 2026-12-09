@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Telecomando sul telefono',
   'remote.settings.enabled': 'Telecomando sul telefono',
-  'remote.settings.enabled-hint': 'Controlla Orbit dal browser del telefono sulla stessa rete Wi-Fi: riproduci, metti in pausa, scorri, volume, sottotitoli, ricerca e frecce per spostarti. Resta attivo finché non lo disattivi o chiudi Orbit.',
+  'remote.settings.enabled-hint': 'Controlla Orbit dal browser del telefono sulla stessa Wi-Fi, o guarda direttamente sul telefono: riproduci, pausa, avanza, volume, sottotitoli, ricerca e frecce per spostarti. Resta attivo, anche quando Orbit si riavvia, finché non lo disattivi.',
   'remote.settings.scan': 'Inquadra con la fotocamera del telefono per associarlo.',
   'remote.settings.or-type': 'Oppure apri {address} sul telefono e inserisci questo codice:',
   'remote.settings.code': 'Codice di associazione',

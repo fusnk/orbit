@@ -58,10 +58,11 @@
   box-shadow: var(--focus-ring);
 }
 
+/* While typing: the accent, unless the Look says otherwise (Orbit Arc's is the text's colour, arc-bar.css). */
 .search-box:has(.search-input.editing) {
   box-shadow:
-    inset 0 0 0 2px var(--color-accent),
-    0 0 0 6px var(--color-accent-soft),
+    inset 0 0 0 2px var(--search-editing-ring, var(--color-accent)),
+    0 0 0 6px var(--search-editing-glow, var(--color-accent-soft)),
     0 24px 48px -28px rgba(0, 0, 0, 0.7);
 }
 
@@ -70,8 +71,14 @@
   box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 
+/* The plain frame above outweighed the focus ring: arrowed onto (not typing yet), the box showed nothing. Before the
+   typing rule, which is as specific and so wins while typing. */
+:root[data-effects='reduced'] .search-box:has(.search-input:focus-visible) {
+  box-shadow: var(--focus-ring), inset 0 0 0 1px var(--color-border-strong);
+}
+
 :root[data-effects='reduced'] .search-box:has(.search-input.editing) {
-  box-shadow: inset 0 0 0 2px var(--color-accent);
+  box-shadow: inset 0 0 0 2px var(--search-editing-ring, var(--color-accent));
 }
 
 .search-box > .icon {
@@ -140,6 +147,11 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-faint);
+}
+
+/* Not searching: unseen but keeping its room (index.ts). */
+.search-note.quiet {
+  visibility: hidden;
 }
 
 /* ── Sections ─────────────────────────────────────────────────────────── */
@@ -457,18 +469,6 @@
   text-transform: uppercase;
 }
 
-.search-score {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.search-score .icon {
-  width: 12px;
-  height: 12px;
-  color: var(--color-rating);
-}
-
 /* Name or logo: the logo, once loaded, takes the name's place (the name stays for screen readers). */
 .search-name {
   display: block;
@@ -557,11 +557,18 @@
 
 /* ── Top result ───────────────────────────────────────────────────────── */
 
+.search-top,
+.search-top-skeleton {
+  --search-top-height: clamp(300px, min(32vw, max(440px, 50vh)), 1080px);
+}
+
 .search-top {
   position: relative;
   display: flex;
   align-items: flex-end;
-  min-height: clamp(300px, 32vw, 440px);
+  /* A third of the width, and on a big window up to half its height: held to 440px, a wide window showed a thin
+     slice across the middle of the art (at 2560 wide about a third of it, at 4K a fifth), heads cut off. */
+  min-height: var(--search-top-height);
   overflow: clip;
   padding: clamp(22px, 3vw, 44px);
   border-radius: var(--radius-xl);
@@ -576,14 +583,82 @@
     0 40px 80px -40px rgba(0, 0, 0, 0.85);
 }
 
+.search-top {
+  transition:
+    background-color var(--duration-enter) var(--ease),
+    box-shadow var(--duration-enter) var(--ease);
+}
+
+.search-top > * {
+  transition:
+    opacity var(--duration-enter) var(--ease),
+    visibility var(--duration-enter) var(--ease);
+}
+
+/* Waiting for its picture (cards.ts): no black slab in the meantime, the card shows whole once it's ready. Until
+   then it's the loading placeholder it replaced (.skeleton's tint, not a blank gap), and nothing in it can be
+   clicked or reached by Tab: an unseen Play or Details took the press. */
+.search-top.art-waiting {
+  background: color-mix(in srgb, var(--base-text) 6%, transparent);
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.search-top.art-waiting > * {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* No artwork (cards.ts): only as tall as its words, on the title's own hue, as Trending's cards without art are. */
+.search-top.artless {
+  min-height: 0;
+  background: hsl(var(--hue, 220) 30% 22%);
+}
+
+/* The art blurred and dim across the whole card (cards.ts sets it once the picture is in), under the art itself and
+   the shade: the words' side has the picture's colours instead of a bare black field on a wide window. */
+.search-top::before {
+  position: absolute;
+  inset: calc(var(--space-12) * -1);
+  z-index: -3;
+  background: var(--top-ambient, none) center / cover no-repeat;
+  content: '';
+  filter: blur(var(--space-12)) saturate(1.2);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* Reduced effects: no blur, so the title's own hue instead (as an artless card has), fading out under the art. */
+:root[data-effects='reduced'] .search-top::before {
+  inset: 0;
+  background: linear-gradient(90deg, hsl(var(--hue, 220) 30% 22%), transparent 70%);
+  filter: none;
+  opacity: 1;
+}
+
 :root[data-effects='reduced'] .search-top {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 .search-top-art {
   position: absolute;
-  inset: 0;
+  inset-block: 0;
+  inset-inline-end: 0;
   z-index: -2;
+  /* Never wider than 2.2:1, at the end side, fading in from the words' side: spread across a wide window, cover
+     cropped a 16:9 backdrop to a strip and The Office's cast lost their heads at any focus. The words' side is under
+     the shade's near-black anyway, the card's own colour, so the fade meets it without a seam. */
+  aspect-ratio: 2.2;
+  max-inline-size: 100%;
+  mask-image: linear-gradient(to right, transparent, #000 30%);
+}
+
+[dir='rtl'] .search-top-art {
+  mask-image: linear-gradient(to left, transparent, #000 30%);
+}
+
+.search-top-art .art {
+  object-position: var(--art-focus);
 }
 
 .search-top-shade {
@@ -614,7 +689,7 @@
   padding: 5px 10px;
   border-radius: var(--radius-full);
   background: rgba(255, 255, 255, 0.14);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
@@ -663,7 +738,7 @@
 }
 
 .search-top-skeleton {
-  height: clamp(300px, 32vw, 440px);
+  height: var(--search-top-height);
   border-radius: var(--radius-xl);
 }
 

@@ -148,6 +148,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'Utgiven',
   'explore.filters.any-time': 'När som helst',
   'explore.filters.decade': '{decade}-talet',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'Sedan {year}',
+  'explore.filters.years-until': 'Till och med {year}',
   'explore.filters.year': 'År',
   'explore.filters.any-year': 'Alla år',
   'explore.filters.certification': 'Åldersgräns',
@@ -163,4 +166,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'Rensa filter',
   'explore.filters.empty': 'Inget matchar filtren',
   'explore.filters.empty-detail': 'Prova att lätta på eller rensa några av dem.',
+  'explore.for-you.title': 'Vi tror att du kommer att gilla det här',
+  'explore.platforms.title': 'Bläddra efter tjänst',
+  'explore.themes.label': 'Temarader, del {n}',
+  'explore.talked-about.title': 'Alla pratar om det här',
 };

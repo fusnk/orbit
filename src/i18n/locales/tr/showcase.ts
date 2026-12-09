@@ -3,9 +3,11 @@ import type { Catalog } from '../types';
 
 export const showcase: Catalog<typeof source> = {
   'showcase.setting.label': "Yapım sayfası",
-  'showcase.setting.hint': "Klasik, görseli bir kartta tutar. Vitrin onu pencereye yayar, ayrıntılar aşağıda bölümler hâlinde gelir.",
+  'showcase.setting.hint': "Klasik, görseli bir kartta tutar. Vitrin onu pencereye yayar, ayrıntılar aşağıda bölümler hâlinde gelir. Panel onu bulanık görselin üstünde bir sayfaya koyar, bölümler bir listede gelir.",
   'showcase.setting.classic': "Klasik",
   'showcase.setting.showcase': "Vitrin",
+  'showcase.setting.panel': "Panel",
+  'panel.more': "daha fazla",
   'showcase.start-episode': "Başlat: S{season} · B{episode}",
   'showcase.ends-at': "Bitiş: {time}",
   'showcase.ends-at-hint': "Şimdi başlarsan biteceği saat",

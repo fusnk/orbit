@@ -1,17 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const calls: string[] = [];
+const moves: unknown[] = [];
+const installs: unknown[] = [];
+let onInstall: (() => void) | null = null;
 let readable = true;
+let stored: unknown[] | null = null;
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (command: string) => {
+  invoke: async (command: string, args?: unknown) => {
     calls.push(command);
+    if (command === 'addon_move') moves.push(args);
+    if (command === 'addon_install') {
+      installs.push(args);
+      onInstall?.();
+    }
     if (command === 'addon_install') return { key: 'a', manifest: null, urlReadable: true };
+    if (command === 'addon_list' && stored) return stored;
     return command === 'addon_list' ? [{ key: 'a', manifest: null, urlReadable: readable }] : undefined;
   },
 }));
 
 import type { InstalledAddon, Manifest } from './types';
-import { forgetList, inOneChange, install, reconfigures, list, move, onAddonsChange, refreshDue, remove, restore, setAllShared, setEnabled, setShared } from './registry';
+import { CINEMETA_URL, ensureBuiltins, forgetList, inOneChange, install, reconfigures, list, move, onAddonsChange, refreshDue, remove, restore, setAllShared, setEnabled, setShared } from './registry';
 
 describe('the installed list', () => {
   it('is asked for once, and again after a change', async () => {
@@ -35,6 +45,73 @@ describe('the installed list', () => {
     await list();
     expect(calls).toEqual(['addon_list', 'addon_list']);
     readable = true;
+  });
+});
+
+describe('a built-in addon saved twice', () => {
+  const manifest = (id: string) => ({ id, version: '1.0.0', name: id, types: ['movie'], resources: ['subtitles'] });
+  const entry = (key: string, extra: Record<string, unknown> = {}) =>
+    ({ key, manifest: manifest('org.stremio.opensubtitlesv3'), displayHost: 'opensubtitles-v3.strem.io', urlReadable: true, builtIn: false, owned: true, ...extra });
+
+  it('lists once, keeping the person’s own copy, and leaves other addons alone', async () => {
+    stored = [entry('builtin', { builtIn: true, owned: false }), entry('mine'), entry('mine2'), { ...entry('other'), manifest: manifest('other') }, { ...entry('elsewhere'), displayHost: 'subs.example' }];
+    forgetList();
+    expect((await list()).map((a) => a.key)).toEqual(['mine', 'other', 'elsewhere']);
+    stored = [entry('builtin', { builtIn: true, owned: false })];
+    forgetList();
+    expect((await list()).map((a) => a.key)).toEqual(['builtin']);
+    stored = null;
+    forgetList();
+  });
+
+  // Its saved address unreadable (the key store lost its key), the built-in is installed again: the readable copy is
+  // the one listed, not a "Reinstall needed" twin.
+  it('lists the built-in itself once when it was saved again after its address became unreadable', async () => {
+    stored = [entry('old', { builtIn: true, owned: false, urlReadable: false, enabled: true }), entry('new', { builtIn: true, owned: false, enabled: true })];
+    forgetList();
+    expect((await list()).map((a) => a.key)).toEqual(['new']);
+    stored = [entry('first', { builtIn: true, owned: false, enabled: true }), entry('second', { builtIn: true, owned: false, enabled: true })];
+    forgetList();
+    expect((await list()).map((a) => a.key)).toEqual(['first']);
+    stored = null;
+    forgetList();
+  });
+
+  // Nothing else saves it again: an unreadable copy can't be used, so it doesn't count as installed.
+  it('is installed again when its saved address became unreadable, from the manifest it still has', async () => {
+    const cinemeta = { ...manifest('com.linvo.cinemeta'), resources: ['catalog'] };
+    // Turned off, first in the list; Rust saves the new copy ('a') last.
+    stored = [{ ...entry('cin', { builtIn: true, owned: false, urlReadable: false, enabled: false }), manifest: cinemeta, displayHost: 'v3-cinemeta.strem.io' }, entry('subs', { builtIn: true, owned: false })];
+    onInstall = () => stored!.push({ ...entry('a', { builtIn: true, owned: false }), manifest: cinemeta, displayHost: 'v3-cinemeta.strem.io' });
+    forgetList();
+    calls.length = 0;
+    installs.length = 0;
+    moves.length = 0;
+    try {
+      await ensureBuiltins();
+      expect(installs).toEqual([{ url: CINEMETA_URL, manifest: expect.objectContaining({ id: 'com.linvo.cinemeta' }) }]);
+      expect(calls).not.toContain('addon_fetch_manifest');
+      // Back in the old copy's place (Rust's place 1, just after it), and off as it was.
+      expect(moves).toEqual([{ key: 'a', index: 1 }]);
+      expect(calls).toContain('addon_set_enabled');
+    } finally {
+      onInstall = null;
+      stored = null;
+      forgetList();
+    }
+  });
+
+  it('moves among the addons as shown: the built-in left out still counts in Rust’s list', async () => {
+    stored = [{ ...entry('cin'), manifest: manifest('com.linvo.cinemeta'), builtIn: true, owned: false, displayHost: 'v3-cinemeta.strem.io' }, entry('builtin', { builtIn: true, owned: false }), entry('mine'), { ...entry('x'), manifest: manifest('x') }, { ...entry('y'), manifest: manifest('y') }];
+    forgetList();
+    expect((await list()).map((a) => a.key)).toEqual(['cin', 'mine', 'x', 'y']);
+    moves.length = 0;
+    // Move down x (shown 2 -> 3) and Move up y (shown 3 -> 2): Rust's places 4 and 3.
+    await move('x', 3);
+    await move('y', 2);
+    expect(moves).toEqual([{ key: 'x', index: 4 }, { key: 'y', index: 3 }]);
+    stored = null;
+    forgetList();
   });
 });
 

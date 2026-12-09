@@ -7,13 +7,19 @@ import { h } from '../../lib/dom';
 import { anilistState, authorizeAniList, connectAniList, disconnectAniList, importAniListCandidates, onAniListChange, refreshAniList, setAniListEnabled } from '../../library/anilist';
 import { inLibrary, toggleLibrary } from '../../library/library';
 import { activeProfileId } from '../../library/profiles';
-import { onSettingsPage } from './dependent-rows';
+import { followWhileOnPage } from './dependent-rows';
 import { row } from './playback';
 
 const ERRORS: Record<string, MessageKey> = {
   unconfigured: 'integrations.anilist.unconfigured', 'signed-out': 'integrations.anilist.signed-out', denied: 'integrations.anilist.denied', network: 'integrations.anilist.network',
   'invalid-data': 'integrations.anilist.invalid-data', keychain: 'integrations.anilist.keychain', 'rate-limited': 'integrations.anilist.rate-limited',
 };
+
+/**
+ * Sign in was pressed: the token field and Connect show (before that, Sign in is the one thing to press). Kept while
+ * Orbit runs, so a redraw of Accounts while the person is in the browser doesn't take the field away.
+ */
+let signingIn = false;
 
 export function anilistSection(): HTMLElement {
   const body = h('div');
@@ -43,7 +49,8 @@ export function anilistSection(): HTMLElement {
     const profile = await activeProfileId();
     const account = anilistState().account?.id;
     const titles = (await importAniListCandidates()).filter((title) => !inLibrary(title.id));
-    if (disposed || (await activeProfileId()) !== profile || anilistState().account?.id !== account) return;
+    if (disposed) return;
+    if ((await activeProfileId()) !== profile || anilistState().account?.id !== account) { message.textContent = ""; return; }
     if (!titles.length) { message.textContent = t('integrations.anilist.empty'); return; }
     message.textContent = '';
     const label = tn('integrations.anilist.confirm', titles.length);
@@ -87,8 +94,19 @@ export function anilistSection(): HTMLElement {
       body.replaceChildren(row(t('integrations.anilist.account'), t('integrations.anilist.hint'), h('div', { class: 'provider-key' }, identity, disconnect)), row(t('integrations.anilist.update'), t('integrations.anilist.update-hint'), toggle), row(t('integrations.anilist.import'), t('integrations.anilist.mapping'), importButton));
       return;
     }
-    const authorize = h('button', { class: 'button', 'data-anilist-control': 'authorize', disabled: busy || !state.configured }, t('integrations.anilist.authorize'));
-    authorize.addEventListener('click', () => void run(authorizeAniList));
+    // One step at a time: Sign in first (it opens AniList in the browser), then the token it shows and Connect.
+    // Both buttons at once left it unclear which to press.
+    const authorize = h('button', { class: signingIn || state.connected ? 'button' : 'button primary', 'data-anilist-control': 'authorize', disabled: busy || !state.configured }, t('integrations.anilist.authorize'));
+    authorize.addEventListener('click', () =>
+      void run(async () => {
+        // Shown even if the browser didn't open: a token got some other way can still be pasted.
+        try {
+          await authorizeAniList();
+        } finally {
+          signingIn = true;
+        }
+      }).then(() => signingIn && section.querySelector<HTMLElement>('[data-anilist-control="token"]:not(:disabled)')?.focus({ preventScroll: true })),
+    );
     const token = createTextField({ label: t('integrations.anilist.token'), placeholder: t('integrations.anilist.token'), className: 'anilist-token', onSubmit: () => void connect() });
     token.dataset.anilistControl = 'token';
     token.type = 'password'; token.maxLength = 8192; token.disabled = busy || !state.configured;
@@ -98,10 +116,14 @@ export function anilistSection(): HTMLElement {
       const value = token.value.trim();
       token.value = '';
       message.textContent = t('integrations.anilist.connecting');
-      await run(() => connectAniList(value));
+      // Connected: "Connecting…" goes (a failure replaces it with what went wrong).
+      await run(async () => {
+        await connectAniList(value);
+        message.textContent = '';
+      });
     }
     connectButton.addEventListener('click', () => void connect());
-    const controls = h('div', { class: 'provider-key anilist-controls' }, authorize, token, connectButton);
+    const controls = h('div', { class: 'provider-key anilist-controls' }, authorize, ...(signingIn || state.connected ? [token, connectButton] : []));
     if (state.connected) {
       const disconnect = h('button', { class: 'button danger', 'data-anilist-control': 'disconnect', disabled: busy }, t('integrations.common.disconnect'));
       disconnect.addEventListener('click', () => void run(async () => { await disconnectAniList(); message.textContent = ''; }));
@@ -112,14 +134,12 @@ export function anilistSection(): HTMLElement {
   const dispose = () => { disposed = true; stop(); };
   // Settings is never discarded, but a redraw of Accounts (a reset, one of its settings saved elsewhere) replaces
   // this section: once it has been on a Settings page and no longer is, it stops drawing (as `whenSaved` does).
-  let attached = false;
-  const stop = onAniListChange(() => {
-    if (onSettingsPage(section)) attached = true;
-    else if (attached) return dispose();
-    draw();
-  });
+  // Its listener on the Settings page (kept all session) goes with it: held there, every Accounts page drawn
+  // again (each Look picked) stayed in memory.
+  const kept = new AbortController();
+  const stop = followWhileOnPage(section, onAniListChange, draw, () => kept.abort());
   requestAnimationFrame(() => {
-    section.closest('.room')?.addEventListener(VIEW_DISCARDED, dispose, { once: true });
+    section.closest('.room')?.addEventListener(VIEW_DISCARDED, dispose, { once: true, signal: kept.signal });
   });
   draw();
   void refreshAniList().then(() => { if (!disposed) draw(); }, (error: unknown) => { if (!disposed) failed(error); });

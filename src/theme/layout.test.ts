@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { arrangeItems, cleanLabel, moveItem, parseNavLayout } from './layout';
 
 describe('nav layouts', () => {
-  it('read a saved layout and fall back to the top bar', () => {
+  it("read a saved layout and fall back to Orbit Arc's bar", () => {
     expect(parseNavLayout({ position: 'rail', side: 'end', items: [{ id: 'anime', hidden: true }] })).toEqual({ position: 'rail', side: 'end', align: 'center', place: 'bottom', items: [{ id: 'anime', label: null, hidden: true }] });
     expect(parseNavLayout({ position: 'dock' })).toEqual({ position: 'dock', side: 'start', align: 'center', place: 'bottom', items: [] });
     for (const bad of [null, 'sidebar', { position: 'floating' }, { position: 'top', side: 'left' }, { position: 'top', items: [{ id: '<b>' }] }]) {
-      expect(parseNavLayout(bad)).toEqual({ position: 'top', side: 'start', align: 'center', place: 'bottom', items: [] });
+      expect(parseNavLayout(bad)).toEqual({ position: 'arc', side: 'start', align: 'center', place: 'bottom', items: [] });
     }
   });
 

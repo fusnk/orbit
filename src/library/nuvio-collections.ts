@@ -158,10 +158,15 @@ function mapFolder(raw: unknown, group: string | undefined, key: string): Import
   };
 }
 
+/** The id Orbit's export gives the collection holding its ungrouped collections. */
+const UNGROUPED_ID = 'orbit-ungrouped';
+
 /** The file's collections, whatever shape it came in: each with a group name and folders. */
 function collectionsOf(json: unknown): { title?: string | undefined; folders: unknown[] }[] {
   const isFolder = (x: unknown) => isRecord(x) && !Array.isArray(x.folders) && ('sources' in x || 'catalogSources' in x || 'coverImageUrl' in x || 'orbitTitles' in x);
-  const asCollection = (x: unknown) => (isRecord(x) && Array.isArray(x.folders) ? [{ title: text(x.title, MAX_NAME) ?? text(x.name, MAX_NAME), folders: x.folders }] : []);
+  // Orbit's own ungrouped collections come back without a group.
+  const asCollection = (x: unknown) =>
+    isRecord(x) && Array.isArray(x.folders) ? [{ title: x.id === UNGROUPED_ID ? undefined : (text(x.title, MAX_NAME) ?? text(x.name, MAX_NAME)), folders: x.folders }] : [];
   if (Array.isArray(json)) {
     if (json.length && json.every(isFolder)) return [{ folders: json }];
     return json.slice(0, MAX_GROUPS).flatMap(asCollection);
@@ -227,14 +232,15 @@ function exportSource(source: CollectionSource): Record<string, unknown> {
  * Orbit's collections a folder.
  */
 export function exportCollections(collections: readonly Collection[], ungrouped: string): unknown[] {
-  const groups = new Map<string, Collection[]>();
+  // Keyed apart from named groups, so a group called the same as `ungrouped` stays its own.
+  const groups = new Map<string | null, Collection[]>();
   for (const c of collections) {
-    const name = c.group ?? ungrouped;
+    const name = c.group ?? null;
     groups.set(name, [...(groups.get(name) ?? []), c]);
   }
-  return [...groups].map(([title, members], g) => ({
-    id: `orbit-group-${g + 1}`,
-    title,
+  return [...groups].map(([name, members], g) => ({
+    id: name === null ? UNGROUPED_ID : `orbit-group-${g + 1}`,
+    title: name ?? ungrouped,
     backdropImageUrl: null,
     pinToTop: false,
     viewMode: 'TABBED_GRID',

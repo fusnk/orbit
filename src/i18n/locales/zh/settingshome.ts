@@ -39,6 +39,7 @@ export const settingshome: Catalog<typeof source> = {
   'settingshome.updates.idle-manual-auto': 'Orbit 只在你要求时检查，并在你退出时安装更新。',
   'settingshome.updates.checking': "正在检查更新…",
   'settingshome.updates.up-to-date': "Orbit 已是最新版本。",
+  'settingshome.updates.no-build': '这台电脑暂时还没有更新。Orbit 稍后会再检查。',
   'settingshome.updates.downloading': "正在下载 Orbit {version}…",
   'settingshome.updates.failed': "无法检查更新。请稍后再试。",
   'settingshome.updates.download-failed': '无法下载 Orbit {version}。Orbit 会稍后重试。',

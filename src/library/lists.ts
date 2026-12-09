@@ -93,7 +93,7 @@ export const renameList = (id: string, name: string) => change(() => invoke<void
 export const describeList = (id: string, description: string) => change(() => invoke<void>('list_describe', { id, description }));
 export const deleteList = (id: string) => change(() => invoke<void>('list_delete', { id }));
 /** Saves one list's export where the person picks (Downloads suggested); resolves to its path, or `null` if cancelled. */
-export const saveListExport = (text: string) => withDialog('list_export_save', { text });
+export const saveListExport = (text: string) => withDialog('list_export_save', { text, utcOffset: new Date().getTimezoneOffset() });
 /** Creates a list from an imported file (already checked by list-file.ts); returns its id. */
 export const importList = (list: ImportedList) => change(() => invoke<string>('list_import', { name: list.name, description: list.description, items: list.items }));
 export const addToList = (listId: string, title: Title) => change(() => invoke<void>('list_add', { listId, titleId: title.id, title: snapshot(title) }));

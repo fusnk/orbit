@@ -65,6 +65,8 @@ export const playerplus: Record<keyof typeof source, string> = {
   'playerplus.keys.number-jump-keys': '0 – 9',
   'playerplus.keys.hold-boost': 'Op 2× afspelen zolang ingedrukt',
   'playerplus.keys.hold-boost-keys': '{key} ingedrukt houden',
+  'playerplus.keys.channel-previous': 'Vorige zender',
+  'playerplus.keys.channel-next': 'Volgende zender',
 
   'playerplus.lock.action': 'Bediening vergrendelen',
   'playerplus.lock.unlock': 'Ontgrendelen',

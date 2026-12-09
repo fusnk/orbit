@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 /** German strings for the Showcase title page layout. */
 export const showcase: Catalog<typeof source> = {
   'showcase.setting.label': 'Titelseite',
-  'showcase.setting.hint': 'Klassisch zeigt das Bild in einer Karte. Showcase breitet es über das ganze Fenster aus, mit den Details in Abschnitten darunter.',
+  'showcase.setting.hint': 'Klassisch zeigt das Bild in einer Karte. Showcase breitet es über das ganze Fenster aus, mit den Details in Abschnitten darunter. Panel setzt sie auf ein Blatt über dem unscharfen Bild, mit den Folgen als Liste.',
   'showcase.setting.classic': 'Klassisch',
   'showcase.setting.showcase': 'Showcase',
+  'showcase.setting.panel': 'Panel',
+  'panel.more': 'mehr',
   'showcase.start-episode': 'S{season} · F{episode} starten',
   'showcase.ends-at': 'Endet um {time}',
   'showcase.ends-at-hint': 'Wann es endet, wenn du jetzt anfängst',

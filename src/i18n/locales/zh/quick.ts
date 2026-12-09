@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': "自动播放预告片",
   'quick.trailers-partly': "仅在详情页或横幅中开启。打开后两处都会播放预告片。",
   'quick.skip-intros': "自动跳过片头",
+  'quick.holiday': "节日效果",
+  'quick.holiday-hint': "雪花、标志旁的图案和主页上的节日电影。",
   'quick.all-settings': "所有设置",
   'quick.chip': "观看记录已暂停",
   'quick.chip-label': "观看记录已暂停。打开快捷设置",

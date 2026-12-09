@@ -8,6 +8,7 @@ export const pstreamPages: Catalog<typeof source> = {
   'pages.open.imdb': 'Abrir no IMDb',
   'pages.open.tmdb': 'Abrir no TMDB',
   'pages.open.letterboxd': 'Abrir no Letterboxd',
+  'pages.open.on': 'Abrir no…',
   'pages.undo': 'Desfazer',
   'pages.shortcut.save-card': 'Salvar o título em foco na Minha biblioteca',
   'pages.cards.actions': 'Ações rápidas nos cartões',

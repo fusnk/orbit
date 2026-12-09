@@ -43,10 +43,18 @@ const recommended = new Map<string, { at: number; value: Promise<unknown> }>();
 const RECOMMENDED_TTL_MS = 30 * 60 * 1000;
 /** Every title page asks for its own, so a long session would otherwise keep them all. */
 const MAX_RECOMMENDED = 100;
+let forgettingRecommended = false;
 
 /** Titles like `title`, or null without a TMDB token (or for titles TMDB can't look up). */
 export function recommendationsFor(title: Pick<Title, 'id' | 'type'>): Promise<Title[] | null> {
+  // The TMDB addon's titles ("tmdb:1399"): by their IMDb id, so Home's "Because you watched…" has them too.
+  if (title.id.startsWith('tmdb:')) return withImdbId(title).then((found) => (found.id === title.id ? null : recommendationsFor(found)));
   if (!/^tt\d+$/.test(title.id) || (title.type !== 'movie' && title.type !== 'series')) return Promise.resolve(null);
+  if (!forgettingRecommended && typeof document !== 'undefined') {
+    forgettingRecommended = true;
+    // Saving or removing a token starts afresh.
+    document.addEventListener(TMDB_CHANGED, () => recommended.clear());
+  }
   const key = `${title.type}|${title.id}`;
   const hit = recommended.get(key);
   const fresh = hit && Date.now() - hit.at < RECOMMENDED_TTL_MS ? hit : null;
@@ -56,8 +64,9 @@ export function recommendationsFor(title: Pick<Title, 'id' | 'type'>): Promise<T
     for (const [k, e] of recommended) if (entry.at - e.at >= RECOMMENDED_TTL_MS) recommended.delete(k);
     while (recommended.size >= MAX_RECOMMENDED) recommended.delete(recommended.keys().next().value!);
     recommended.set(key, entry);
-    // Failures aren't kept, so Retry (or the next Home) asks again.
-    entry.value.catch(() => recommended.get(key) === entry && recommended.delete(key));
+    // Failures aren't kept, so Retry (or the next Home) asks again. No token (null) isn't kept either: one saved later answers.
+    const forget = () => recommended.get(key) === entry && recommended.delete(key);
+    entry.value.then((raw) => raw === null && forget(), forget);
   }
   return entry.value.then((raw) => allowedOrNull(toTitles(raw)));
 }
@@ -113,6 +122,8 @@ export type CastMember = v.InferOutput<typeof CastSchema>;
 
 /** A title's cast with photos, or null without a TMDB token (or for titles TMDB can't look up). */
 export async function castFor(title: Pick<Title, 'id' | 'type'>): Promise<CastMember[] | null> {
+  // The TMDB addon's titles ("tmdb:1399") by their IMDb id, so Explore's favourite actor counts them too.
+  if (title.id.startsWith('tmdb:')) title = await withImdbId(title);
   if (!/^tt\d+$/.test(title.id) || (title.type !== 'movie' && title.type !== 'series')) return null;
   const raw = await invoke<unknown>('tmdb_cast', { imdbId: title.id, kind: title.type });
   return raw === null ? null : v.parse(v.array(CastSchema), raw);
@@ -129,9 +140,40 @@ const PersonSchema = v.object({
 });
 export type Person = Omit<v.InferOutput<typeof PersonSchema>, 'knownFor'> & { knownFor: Title[] };
 
+/**
+ * TMDB's answers for people's pages this session, and ones on their way: Back to a title and into the same
+ * person again (or a warm-up from resting on their cast card) doesn't ask TMDB a second time (two requests in
+ * Rust, one after the other). Failures aren't kept; saving or removing a token starts afresh. The content limit is
+ * applied on every read, so a profile's limit is never baked in.
+ */
+const people = new Map<number, Promise<unknown>>();
+const MAX_PEOPLE = 40;
+let forgettingPeople = false;
+
+function personAnswer(id: number): Promise<unknown> {
+  if (!forgettingPeople && typeof document !== 'undefined') {
+    forgettingPeople = true;
+    document.addEventListener(TMDB_CHANGED, () => people.clear());
+  }
+  const known = people.get(id);
+  if (known) return known;
+  const asked = invoke<unknown>('tmdb_person', { id });
+  while (people.size >= MAX_PEOPLE) people.delete(people.keys().next().value!);
+  people.set(id, asked);
+  asked.then(
+    // No token (null) isn't kept either: one saved later answers.
+    (raw) => raw === null && people.get(id) === asked && people.delete(id),
+    () => people.get(id) === asked && people.delete(id),
+  );
+  return asked;
+}
+
+/** Asks for a person's page ahead of its opening (rooms/detail/warm.ts). */
+export const warmPerson = (id: number): Promise<unknown> => personAnswer(id).catch(() => null);
+
 /** A person's page, or null without a TMDB token. */
 export async function personDetails(id: number): Promise<Person | null> {
-  const raw = await invoke<unknown>('tmdb_person', { id });
+  const raw = await personAnswer(id);
   if (raw === null) return null;
   const person = v.parse(PersonSchema, raw);
   return { ...person, knownFor: await allowedTitles(toTitles(person.knownFor) ?? []) };
@@ -220,9 +262,12 @@ async function toFranchise(raw: unknown): Promise<Franchise> {
  * The franchise a movie belongs to: null without a TMDB token, undefined when
  * TMDB puts it in none (or it isn't a movie TMDB can look up).
  */
-export async function titleCollection(title: Pick<Title, 'id' | 'type'>): Promise<Franchise | null | undefined> {
-  if (!/^tt\d+$/.test(title.id) || title.type !== 'movie') return undefined;
-  const raw = await invoke<unknown>('tmdb_title_collection', { imdbId: title.id });
+export async function titleCollection(title: Pick<Title, 'id' | 'type' | 'defaultVideoId'>): Promise<Franchise | null | undefined> {
+  if (title.type !== 'movie') return undefined;
+  // The TMDB addon's films ("tmdb:671") by their IMDb id.
+  const { id } = await withImdbId(title);
+  if (!/^tt\d+$/.test(id)) return undefined;
+  const raw = await invoke<unknown>('tmdb_title_collection', { imdbId: id });
   if (raw === null) return null;
   const { franchise } = v.parse(v.object({ franchise: v.unknown() }), raw);
   return franchise === null || franchise === undefined ? undefined : toFranchise(franchise);
@@ -272,6 +317,15 @@ export async function awardPage(award: Award, page: number): Promise<{ titles: T
   return { titles: await allowedTitles(toTitles(result.titles) ?? []), done: result.done };
 }
 
+const AwardWinsSchema = v.array(v.object({ imdbId: v.pipe(v.string(), v.regex(/^tt\d{1,12}$/)), year: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(9999)), wins: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(99)) }));
+
+/** Every winner of an award by IMDb id, with the year it won and how many times; null without a TMDB token. */
+export async function awardWins(award: Award): Promise<Map<string, { year: number; wins: number }> | null> {
+  const raw = await invoke<unknown>('award_wins', { award });
+  if (raw === null) return null;
+  return new Map(v.parse(AwardWinsSchema, raw).map(({ imdbId, year, wins }) => [imdbId, { year, wins }]));
+}
+
 /**
  * The title an IMDb id or a TMDB id names (Search's "Top result" for a
  * pasted id or link): undefined when TMDB doesn't know it, null without a
@@ -281,6 +335,39 @@ export async function titleById(ref: { imdbId: string } | { tmdbId: number; kind
   const raw = 'imdbId' in ref ? await invoke<unknown>('tmdb_find_title', { imdbId: ref.imdbId }) : await invoke<unknown>('tmdb_title_by_id', { id: ref.tmdbId, kind: ref.kind === undefined ? null : ref.kind === 'tv' ? 'series' : 'movie' });
   const titles = toTitles(raw);
   return titles === null ? null : (await allowedTitles(titles))[0];
+}
+
+/** IMDb ids found for titles an addon names by TMDB id ("tmdb:603", as the TMDB addon does), by `type|id`. */
+const imdbIdsFound = new Map<string, Promise<string | null>>();
+const MAX_IMDB_IDS_FOUND = 500;
+
+/**
+ * `title` as TMDB's lookups need it: under its IMDb id. The TMDB addon names
+ * its titles "tmdb:603"; a film carries its IMDb id as its default video, a
+ * show's is asked of TMDB (nothing without a token). Anything else, or a
+ * title TMDB can't place, comes back as it is.
+ */
+export async function withImdbId<T extends Pick<Title, 'id' | 'type' | 'defaultVideoId'>>(title: T): Promise<T> {
+  if (/^tt\d+$/.test(title.id)) return title;
+  if (title.defaultVideoId && /^tt\d+$/.test(title.defaultVideoId)) return { ...title, id: title.defaultVideoId };
+  const tmdb = /^tmdb:(\d{1,10})$/.exec(title.id);
+  if (!tmdb || (title.type !== 'movie' && title.type !== 'series')) return title;
+  const key = `${title.type}|${title.id}`;
+  let found = imdbIdsFound.get(key);
+  if (!found) {
+    const answer = invoke<unknown>('tmdb_title_by_id', { id: Number(tmdb[1]), kind: title.type });
+    const asked = answer.then((raw) => toTitles(raw)?.[0]?.id ?? null);
+    while (imdbIdsFound.size >= MAX_IMDB_IDS_FOUND) imdbIdsFound.delete(imdbIdsFound.keys().next().value!);
+    imdbIdsFound.set(key, asked);
+    found = asked;
+    // A failure (offline, say) isn't kept: the next page asks again. Nor is "no token" (null): one saved later
+    // answers. TMDB's own "no such title" ([]) is.
+    const forget = () => imdbIdsFound.get(key) === asked && imdbIdsFound.delete(key);
+    answer.then((raw) => raw === null && forget(), forget);
+    asked.catch(forget);
+  }
+  const imdbId = await found.catch(() => null);
+  return imdbId ? { ...title, id: imdbId } : title;
 }
 
 /** The titles the profile's content limit allows (see parental.ts). */

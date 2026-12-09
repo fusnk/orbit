@@ -5,7 +5,7 @@
  * focus stays on the same action for the next title.
  */
 import type { RoomContext } from '../../app/router';
-import { fallbackHue, type Title } from '../../catalog/titles';
+import { displayYear, fallbackHue, type Title } from '../../catalog/titles';
 import { tmdbRating } from '../../catalog/tmdb';
 import { backdropImage, withHue } from '../../components/cards';
 import { icon } from '../../components/icons';
@@ -77,7 +77,7 @@ export function createQueuePage(pool: readonly Title[], ctx: RoomContext): HTMLE
       'button large glass',
       'hide',
     );
-    const art = withHue(h('div', { class: 'explore-queue-art' }, backdropImage(title, 'hero-art active', true), h('div', { class: 'hero-shade title-shade', 'aria-hidden': 'true' })), fallbackHue(title.id));
+    const art = withHue(h('div', { class: 'explore-queue-art' }, backdropImage(title, 'hero-art active', true, true), h('div', { class: 'hero-shade title-shade', 'aria-hidden': 'true' })), fallbackHue(title.id));
     stage.replaceChildren(
       art,
       h(
@@ -85,7 +85,7 @@ export function createQueuePage(pool: readonly Title[], ctx: RoomContext): HTMLE
         { class: 'explore-queue-content' },
         h('span', { class: 'eyebrow' }, t('explore.queue.title'), ' · ', t('explore.queue.position', { index: index + 1, count: titles.length })),
         h('h1', { class: 'hero-title' }, title.name),
-        h('div', { class: 'hero-meta' }, ...[title.year, rating === undefined ? undefined : t('explore.queue.rating', { rating: formatDecimal(rating) })].filter((part): part is string => !!part).flatMap((part, i) => (i ? [h('span', { class: 'meta-dot', 'aria-hidden': 'true' }, '·'), h('span', {}, part)] : [h('span', {}, part)]))),
+        h('div', { class: 'hero-meta' }, ...[displayYear(title.year), rating === undefined ? undefined : t('explore.queue.rating', { rating: formatDecimal(rating) })].filter((part): part is string => !!part).flatMap((part, i) => (i ? [h('span', { class: 'meta-dot', 'aria-hidden': 'true' }, '·'), h('span', {}, part)] : [h('span', {}, part)]))),
         title.description ? h('p', { class: 'hero-desc' }, title.description) : '',
         h('div', { class: 'hero-actions' }, add, hide, next, details),
       ),

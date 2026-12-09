@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { openInBrowser } from '../../lib/browser';
 import { createSwitch } from '../../components/switch';
+import tmdbLogo from '../../assets/tmdb-logo.svg?url';
 import { brandMark } from '../../app/titlebar';
 import { AUTO_CHECK_KEY, AUTO_UPDATE_KEY, checkForUpdates, installUpdate, UPDATE_FAILED, UPDATE_READY, updateStatus, type CheckOutcome } from '../../app/updates';
 import { t } from '../../i18n';
@@ -21,7 +22,7 @@ const SOURCE_URL = 'https://github.com/fusnk/orbit' as string | null;
 const AUTHOR = 'fusnk';
 const LICENCE = 'GPL-3.0-or-later';
 /** Names Orbit shows or works with, listed in the legal note as their owners'. */
-const NAMES = ['Stremio', 'Cinemeta', 'OpenSubtitles', 'Real-Debrid', 'TorBox', 'TMDB', 'IMDb', 'TVmaze', 'Letterboxd', 'Jellyfin', 'Plex', 'Discord', 'Trakt', 'AniList', 'MyAnimeList', 'Kitsu', 'AniSkip', 'TheIntroDB', 'RPDB', 'JustWatch', 'TheTVDB', 'YouTube', 'OpenAI', 'Google Gemini', 'Anthropic', 'Netflix', 'Disney+'];
+const NAMES = ['Stremio', 'Cinemeta', 'OpenSubtitles', 'Real-Debrid', 'TorBox', 'TMDB', 'IMDb', 'TVmaze', 'Letterboxd', 'Jellyfin', 'Plex', 'Discord', 'Trakt', 'Simkl', 'AniList', 'MyAnimeList', 'Kitsu', 'AniSkip', 'TheIntroDB', 'RPDB', 'JustWatch', 'TheTVDB', 'YouTube', 'OpenAI', 'Google Gemini', 'Anthropic', 'Netflix', 'Disney+'];
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -63,8 +64,9 @@ export function aboutSection(): HTMLElement {
     h('h4', { class: 'about-legal-heading' }, t('settingshome.about.legal-heading')),
     h('p', {}, t('settingshome.about.legal-independent', { names: NAMES.join(', ') })),
     h('p', {}, t('settingshome.about.legal-content')),
-    // TMDB's terms ask apps that use its API for this notice. As text: Orbit has no copy of TMDB's logo to show under its licence.
-    h('p', { class: 'about-tmdb' }, t('pages.about.tmdb')),
+    // TMDB's terms ask apps that use its API for its logo and this notice, in an About or Credits section, with the logo
+    // smaller than the app's own mark and unaltered (the approved "blue short" logo, as TMDB supplies it).
+    h('div', { class: 'about-tmdb' }, h('img', { class: 'about-tmdb-logo', src: tmdbLogo, alt: 'TMDB', width: '273', height: '36', draggable: 'false' }), h('p', {}, t('pages.about.tmdb'))),
     // TVmaze's data is CC BY-SA 4.0, which asks for credit wherever it's shown (exact air times in Release Radar).
     h('p', { class: 'about-tvmaze' }, t('pages.about.tvmaze')),
   );
@@ -123,6 +125,7 @@ function updateRows(): HTMLElement[] {
       outcome.state === 'downloading' ? t('settingshome.updates.downloading', { version: outcome.version })
       : outcome.state === 'busy' ? t('settingshome.updates.checking')
       : outcome.state === 'off' ? t('settingshome.updates.off')
+      : outcome.state === 'no-build' ? t('settingshome.updates.no-build')
       : t('settingshome.updates.up-to-date');
   };
 

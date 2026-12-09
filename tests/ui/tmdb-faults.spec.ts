@@ -30,3 +30,33 @@ for (const fault of ['fail.tmdb_*=network', 'offline']) {
     await expect(page.getByText('Connect TMDB to discover more')).toHaveCount(0);
   });
 }
+
+// TMDB down takes every TMDB row with it. Each row said so in its own box ("Couldn't load In cinemas now … Other rails
+// aren't affected"), a wall of the same error, wrong about the other rows. The page says it once, and its Retry
+// reloads every row that failed.
+for (const room of ['explore', 'search']) {
+  test(`${room}: TMDB unreachable is said once for every row, and one Retry reloads them all`, async ({ page }) => {
+    await open(page, `room=${room}&fail.tmdb_*=network`);
+    await page.evaluate(() => window.orbitTest.settled());
+    const boxes = page.locator('.outlet > .view-shown .rail-error').filter({ visible: true });
+    await expect(boxes).toHaveCount(1);
+    await expect(boxes).toContainText('Couldn’t reach TMDB');
+    await expect(boxes).not.toContainText('Other rails');
+    const tmdbCalls = () => page.evaluate(() => window.orbitTest.calls.filter(([cmd]) => cmd.startsWith('tmdb_') && !cmd.includes('token')).length);
+    const before = await tmdbCalls();
+    await boxes.getByRole('button', { name: 'Try again' }).click();
+    await page.evaluate(() => window.orbitTest.settled());
+    expect(await tmdbCalls() - before, 'every row asked TMDB again, not just the first').toBeGreaterThan(1);
+    await expect(boxes).toHaveCount(1);
+  });
+}
+
+// Only a failure that names its service is said once: rows from addons timing out with the same plain words each keep
+// their own box, naming their row, rather than one "Some rows couldn't load" that says nothing of which.
+test('addon rows that time out keep a box each, naming their row', async ({ page }) => {
+  await open(page, 'room=home&fail.addon_request=timeout');
+  await page.evaluate(() => window.orbitTest.settled());
+  const boxes = page.locator('.outlet .rail-error').filter({ visible: true });
+  expect(await boxes.count(), 'more than one failed row').toBeGreaterThan(1);
+  await expect(page.locator('.outlet .rail-error-title').filter({ visible: true, hasText: 'Some rows couldn’t load' })).toHaveCount(0);
+});

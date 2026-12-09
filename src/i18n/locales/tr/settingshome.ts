@@ -39,6 +39,7 @@ export const settingshome: Catalog<typeof source> = {
   'settingshome.updates.idle-manual-auto': 'Orbit yalnızca sen istediğinde denetler ve güncellemeyi çıktığında yükler.',
   'settingshome.updates.checking': "Güncellemeler denetleniyor…",
   'settingshome.updates.up-to-date': "Orbit güncel.",
+  'settingshome.updates.no-build': 'Bu bilgisayar için henüz güncelleme yok. Orbit daha sonra yeniden bakacak.',
   'settingshome.updates.downloading': "Orbit {version} indiriliyor…",
   'settingshome.updates.failed': "Güncellemeler denetlenemedi. Daha sonra tekrar dene.",
   'settingshome.updates.download-failed': 'Orbit {version} indirilemedi. Orbit daha sonra tekrar deneyecek.',

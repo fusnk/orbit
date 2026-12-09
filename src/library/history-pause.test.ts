@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Title } from '../catalog/titles';
 import { historyPaused, loadHistoryPause, setHistoryPaused } from './history-pause';
 import { createOwnServerReporter } from './own-servers';
+import { createServerReporter } from './media-server';
 import { continueWatching, loadWatch, onWatchSaved, recordProgress, resumePosition } from './watch';
 
 const mocked = vi.mocked(invoke);
@@ -47,16 +48,17 @@ describe('pause watch history', () => {
   });
 
   it('tells no media server about playback while paused', async () => {
-    const server = { status: vi.fn(), stop: vi.fn(), newFile: vi.fn() };
-    const reporter = createOwnServerReporter([server] as unknown as Parameters<typeof createOwnServerReporter>[0]);
+    const send = vi.fn();
+    const server = createServerReporter(() => true, send);
+    const reporter = createOwnServerReporter([server]);
     await setHistoryPaused(true);
     reporter.status('orbit-plex://1/2', 10, false, 100);
+    // Forwarded, but with nothing started there's nothing to end.
     reporter.stop();
-    expect(server.status).not.toHaveBeenCalled();
-    expect(server.stop).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     await setHistoryPaused(false);
     reporter.status('orbit-plex://1/2', 10, false, 100);
-    expect(server.status).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('is kept per profile and read back at startup', async () => {

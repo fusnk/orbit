@@ -11,10 +11,11 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { allowedTitles } from '../catalog/parental';
+import { isShowType } from '../catalog/titles';
 import { settings } from '../lib/ipc';
 import { isAndroid } from '../lib/platform';
 import { activeProfileId, listProfiles } from './profiles';
-import { continueWatching, onWatchChange, watchRecord, type ContinueEntry } from './watch';
+import { continueWatching, latestRow, onWatchChange, watchRecord, type ContinueEntry } from './watch';
 
 export const WATCH_NEXT_KEY = 'android.watch-next';
 
@@ -41,13 +42,14 @@ const https = (url: string | undefined): url is string => !!url && url.startsWit
 export function watchNextItems(entries: readonly ContinueEntry[], recordOf: (titleId: string) => WatchRecord): WatchNextItem[] {
   return entries.slice(0, 20).map(({ title, progress }) => {
     const record = recordOf(title.id);
-    const latest = record?.rows.slice().sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    // Where Continue Watching resumes (`latestRow`): an episode only ticked since (nothing played) isn't it.
+    const latest = record && latestRow(record.rows);
     // Part-way through: where, and which episode. A next episode has neither until it starts.
     const resuming = progress > 0 && latest ? latest : undefined;
     const wide = https(title.background);
     return {
       id: title.id,
-      kind: title.type === 'series' ? 'series' : 'movie',
+      kind: isShowType(title.type) ? 'series' : 'movie',
       title: title.name,
       season: resuming?.season ?? null,
       episode: resuming?.episode ?? null,

@@ -27,6 +27,7 @@ Orbit does talk to other services, because that's how it finds things to show an
 | Real-Debrid (`api.real-debrid.com`) and TorBox (`api.torbox.app`) | Your API key and the files you open. |
 | IPTV providers | Your provider login and the channels and guides you open. |
 | AniList (`graphql.anilist.co`) | Your AniList sign-in and episode progress for anime you mark watched. Without signing in, when you pick a profile picture from an anime, Orbit asks AniList for that anime's characters (only its AniList id) and loads their pictures from `s4.anilist.co`. Orbit also downloads a public anime id list from `raw.githubusercontent.com` (no personal data). |
+| Simkl (`api.simkl.com`) | Only if you sign in to Simkl: your Simkl sign-in, and the IMDb, TMDB, Kitsu, MyAnimeList or AniList id, season and episode of films and episodes you finish in Orbit after connecting. |
 | AniSkip (`api.aniskip.com`), off by default | A MyAnimeList id and an episode number. |
 | TVmaze (`api.tvmaze.com`), off by default | A show's IMDb or TheTVDB id. |
 | RPDB (`api.ratingposterdb.com`), with your key | Your key and the IMDb ids of posters shown. |
@@ -51,4 +52,4 @@ On Windows, Orbit keeps its files in:
 - `Videos\Orbit`: downloads, unless you picked another folder.
 - Windows Credential Manager: entries for `io.github.fusnk.orbit`.
 
-Uninstalling Orbit and deleting these removes everything Orbit stored on your PC. Data you sent to a service you connected (for example your Stremio or AniList account) stays with that service.
+Uninstalling Orbit and deleting these removes everything Orbit stored on your PC. Data you sent to a service you connected (for example your Stremio, AniList or Simkl account) stays with that service.

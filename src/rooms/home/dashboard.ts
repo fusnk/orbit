@@ -7,7 +7,8 @@
  */
 import { locale, t, tn } from '../../i18n';
 import type { RoomContext } from '../../app/router';
-import { liveTvAllowed } from '../../catalog/parental';
+import { onBlockedChange } from '../../catalog/blocked';
+import { liveTvAllowed, shownNow } from '../../catalog/parental';
 import type { CatalogRef, Title } from '../../catalog/titles';
 import { rail } from '../../components/cards';
 import { icon, type IconName } from '../../components/icons';
@@ -84,7 +85,11 @@ export function statusTiles(deps: TileDeps): HTMLElement {
   const group = h('div', { class: 'status-tiles', role: 'group', 'aria-label': t('homerows.status.label') });
   let shown = '';
   const draw = () => {
-    const items = statusItems({ newEpisode: latestNewEpisode(), downloads: allDownloads(), library: libraryEntries().length });
+    // As My Library and Continue Watching show them: no blocked title, none over a Kids limit (drawn again once
+    // a rating being looked up comes in).
+    const offered = (title: Title) => shownNow([title], (one) => one, draw).length > 0;
+    const library = shownNow(libraryEntries(), (entry) => entry.title, draw).length;
+    const items = statusItems({ newEpisode: latestNewEpisode(offered), downloads: allDownloads(), library });
     const key = JSON.stringify(items.map((item) => (item.kind === 'episode' ? [item.kind, item.title.id, item.episode.videoId, item.airedAt] : [item.kind, item.count])));
     if (key === shown) return;
     shown = key;
@@ -94,7 +99,7 @@ export function statusTiles(deps: TileDeps): HTMLElement {
   };
   draw();
   // Cheap to work out, and it only redraws on a real change.
-  whileKept(group, draw, (poke) => [onWatchChange(poke), onDownloadsChange(poke), onLibraryChange(poke)]);
+  whileKept(group, draw, (poke) => [onWatchChange(poke), onDownloadsChange(poke), onLibraryChange(poke), onBlockedChange(poke)]);
   return group;
 }
 

@@ -30,6 +30,11 @@ describe('firstDayOfWeek', () => {
     expect(firstDayOfWeek('ja')).toBe(0);
     expect(firstDayOfWeek('zh')).toBe(0);
     expect(firstDayOfWeek('he')).toBe(0);
+    // Indonesian and Portuguese (Indonesia's and Brazil's weeks start on Sunday), with or without the region.
+    expect(firstDayOfWeek('id-ID')).toBe(0);
+    expect(firstDayOfWeek('id')).toBe(0);
+    expect(firstDayOfWeek('pt-BR')).toBe(0);
+    expect(firstDayOfWeek('pt')).toBe(0);
     expect(firstDayOfWeek('en-GB')).toBe(1);
     expect(firstDayOfWeek('fr')).toBe(1);
     expect(firstDayOfWeek('de-DE')).toBe(1);

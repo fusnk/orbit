@@ -9,7 +9,7 @@ import { invoke } from '@tauri-apps/api/core';
 import * as registry from '../addons/registry';
 import type { UsableAddon } from '../addons/types';
 import { usableAddons } from '../catalog/service';
-import { allDownloads, downloadBlock, downloadsLoadError, failureText, formatBytes, fraction, loadDownloads, parseMaxQuality, pickForDownload, refreshLink, resumeAfterReconnect, secondsLeft, streamIdentity, type DownloadItem } from './downloads';
+import { allDownloads, downloadBlock, downloadsLoadError, failureText, formatBytes, fraction, loadDownloads, parseMaxQuality, pickForDownload, refreshLink, resumeAfterReconnect, savedBytes, savedPoster, secondsLeft, streamIdentity, type DownloadItem } from './downloads';
 
 const source = (url: string, resolution?: '2160p' | '1080p' | '720p' | '480p') => ({ stream: { url }, traits: { resolution } });
 
@@ -30,6 +30,14 @@ describe('downloads', () => {
     expect(downloadBlock({ url: 'https://cdn.example/dash/manifest.MPD' }, 'movie')).toBe('playlist');
     expect(downloadBlock({ url: 'https://cdn.example/film.mkv' }, 'tv')).toBe('live');
     expect(downloadBlock({ url: 'not a url' }, 'movie')).toBe('playlist');
+  });
+
+  it("picks a cached source before a debrid one that isn't cached yet, though it ranks higher", () => {
+    const uncached = { ...source('https://x/rd-download.mkv', '2160p'), traits: { resolution: '2160p' as const, uncached: true } };
+    const ranked = [uncached, source('https://x/cached.mkv', '1080p')];
+    expect(pickForDownload(ranked, 'original', 'movie')?.stream.url).toBe('https://x/cached.mkv');
+    // Still tried once nothing else is left.
+    expect(pickForDownload([uncached], 'original', 'movie')?.stream.url).toBe('https://x/rd-download.mkv');
   });
 
   it('picks the best downloadable source within the quality cap', () => {
@@ -69,6 +77,10 @@ describe('downloads', () => {
     expect(failureText({ kind: 'http', status: 403 })).toBe('The server refused the download (error 403). Try again, or pick another source.');
     expect(failureText({ kind: 'something-new' })).toBe('The download stopped unexpectedly. Try again.');
     expect(failureText('raw text')).toBe('The download stopped unexpectedly. Try again.');
+    // A cloud file whose link couldn't be made says why, not "This download is gone" or "The connection dropped".
+    expect(failureText({ kind: 'cloud-gone' })).toBe('This file is no longer in your debrid account.');
+    expect(failureText({ kind: 'cloud-signed-out' })).toBe('Your debrid service no longer accepts Orbit’s key. Add the key again to keep using it.');
+    expect(failureText({ kind: 'cloud-busy' })).toBe('The service asked Orbit to slow down. Try again in a minute.');
   });
 
   it('measures progress', () => {
@@ -78,6 +90,9 @@ describe('downloads', () => {
     expect(secondsLeft({ doneBytes: 100, totalBytes: 1100, speed: 0 })).toBeNull();
     expect(formatBytes(1.5 * 1024 ** 3)).toMatch(/1\.5\s?GB/);
     expect(formatBytes(800 * 1024 ** 2)).toMatch(/800\s?MB/);
+    // Not "0 byte used": bytes are written out, with their plural.
+    expect(formatBytes(0)).toMatch(/^0\s?bytes$/);
+    expect(formatBytes(1)).toMatch(/^1\s?byte$/);
   });
 });
 
@@ -128,6 +143,15 @@ describe('loading downloads', () => {
     resumeAfterReconnect();
     expect(vi.mocked(invoke).mock.calls).toEqual([['download_resume', { id: 'dropped' }]]);
   });
+
+  it('goes on with a torrent that timed out finding its files while offline', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce([{ ...row('torrent'), state: 'failed', error: { kind: 'torrent-timeout' } }]);
+    await loadDownloads();
+    vi.mocked(invoke).mockClear();
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    resumeAfterReconnect();
+    expect(vi.mocked(invoke).mock.calls).toEqual([['download_resume', { id: 'torrent' }]]);
+  });
 });
 
 describe('refreshing a download link', () => {
@@ -153,5 +177,27 @@ describe('refreshing a download link', () => {
 
   it("tries the episode's own id when an older download's id finds nothing", async () => {
     expect(await refresh(item('kitsu:1234:5', 'kitsu:1234:1:5'), { 'kitsu:1234:5': [file] })).toEqual({ ok: true, asked: ['kitsu:1234:1:5', 'kitsu:1234:5'] });
+  });
+});
+
+describe('a download’s saved poster', () => {
+  it('is asked for again while there is none yet (a new download saves it as it starts)', async () => {
+    const blob = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:poster');
+    vi.mocked(invoke).mockReset().mockResolvedValueOnce(new ArrayBuffer(0)).mockResolvedValueOnce(new ArrayBuffer(4));
+    expect(await savedPoster('d-new')).toBeNull();
+    await Promise.resolve();
+    expect(await savedPoster('d-new')).toBe('blob:poster');
+    // Once found, it's kept.
+    expect(await savedPoster('d-new')).toBe('blob:poster');
+    expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'download_art')).toHaveLength(2);
+    blob.mockRestore();
+  });
+});
+
+describe('a saved download’s size', () => {
+  it('is the size the source said, or what came when it never said one', () => {
+    expect(savedBytes({ totalBytes: 4e9, doneBytes: 4e9 })).toBe(4e9);
+    expect(savedBytes({ totalBytes: null, doneBytes: 1.2e9 })).toBe(1.2e9);
+    expect(savedBytes({ totalBytes: 0, doneBytes: 1.2e9 })).toBe(1.2e9);
   });
 });

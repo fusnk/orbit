@@ -66,6 +66,12 @@ export interface MediaInfo {
 }
 
 /** A file from this PC or a pasted link (named from its address): not named anywhere outside the player. */
+/**
+ * Whether what's playing needs no connection: a file from this PC (orbit-local://, local.rs) or a download. Not
+ * `local` alone: an unmatched debrid-cloud file is also kept out of history and sync that way, but streams.
+ */
+export const onThisPc = (request: { source: { url: string } }): boolean => request.source.url.startsWith('orbit-local://') || request.source.url.startsWith('orbit-download:');
+
 export const unnamed = (request: { local?: boolean | undefined; link?: boolean | undefined }): boolean => !!request.local || !!request.link;
 
 export function mediaInfo(now: NowPlaying, silenced: boolean): MediaInfo {

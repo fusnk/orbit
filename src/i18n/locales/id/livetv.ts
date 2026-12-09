@@ -13,6 +13,12 @@ export const livetv: Catalog<typeof source> = {
   'livetv.surf.until': 'hingga {time}',
   'livetv.surf.next': 'Berikutnya',
   'livetv.surf.no-guide': 'Tidak ada panduan untuk saluran ini',
+  'livetv.recover.tuning': 'Menyetel saluran…',
+  'livetv.recover.reconnecting': 'Menyambung ulang…',
+  'livetv.recover.again-in': 'Mencoba lagi dalam {seconds} dtk',
+  'livetv.recover.feed': 'Mencoba siaran lain: {name}',
+  'livetv.recover.failed-title': '{name} tidak tersambung',
+  'livetv.recover.failed-body': 'Orbit sudah mencoba sekitar satu menit. Penyedia Anda mungkin sedang bermasalah, atau saluran sedang tidak siaran.',
   // The channel list beside the player
   'livetv.channels.title': 'Saluran',
   'livetv.channels.button': 'Saluran',

@@ -82,6 +82,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'Keychain sistem terkunci, jadi tautan yang disimpan tidak dapat dibuka.',
   'downloads.error.storage': 'Orbit tidak dapat menyimpan detail unduhan.',
   'downloads.error.not-found': 'Unduhan ini sudah tidak ada.',
+  'downloads.error.cloud-gone': 'File ini sudah tidak ada di akun debrid Anda.',
   'downloads.error.missing': 'File-nya dipindahkan atau dihapus. Coba lagi untuk mengunduhnya ulang.',
   'downloads.error.invalid': 'Judul ini tidak dapat diunduh.',
   'downloads.error.unknown': 'Unduhan berhenti tiba-tiba. Coba lagi.',

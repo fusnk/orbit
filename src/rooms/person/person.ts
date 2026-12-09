@@ -20,6 +20,13 @@ const formatDate = (iso: string | null) => {
 };
 /** Biographies longer than this start collapsed. */
 const BIO_PREVIEW = 600;
+/** The collapsed biography: cut at the last word break before BIO_PREVIEW ("televisio…" stopped mid-word), unless
+ * there's none near it (a language written without spaces), and not right after a comma or full stop. */
+function bioPreview(bio: string): string {
+  const head = bio.slice(0, BIO_PREVIEW);
+  const space = head.search(/\s\S*$/);
+  return `${(space > BIO_PREVIEW * 0.8 ? head.slice(0, space) : head).trimEnd().replace(/[\s,;:.]+$/u, '')}…`;
+}
 
 export function createPersonPage(id: number, name: string, ctx: RoomContext): HTMLElement {
   const { openDetail, withMenu } = titleHandlers(ctx);
@@ -30,7 +37,7 @@ export function createPersonPage(id: number, name: string, ctx: RoomContext): HT
     const born = [formatDate(person.birthday), person.placeOfBirth].filter(Boolean).join(' · ');
     const died = formatDate(person.deathday);
     const bio = person.biography ?? '';
-    const bioText = h('p', { class: 'person-bio' }, bio.length > BIO_PREVIEW ? `${bio.slice(0, BIO_PREVIEW).trimEnd()}…` : bio);
+    const bioText = h('p', { class: 'person-bio' }, bio.length > BIO_PREVIEW ? bioPreview(bio) : bio);
     const more = h('button', { class: 'button glass small', hidden: bio.length <= BIO_PREVIEW }, t('titles.person.read-more'));
     more.addEventListener('click', () => {
       bioText.textContent = bio;

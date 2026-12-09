@@ -19,8 +19,10 @@ import { toast } from '../../components/toast';
 import { t } from '../../i18n';
 import { h } from '../../lib/dom';
 import { SHOWN_VIEW } from '../../lib/shown';
-import { undoRedo } from '../../lib/keymap';
+import { keyLabel, undoRedo } from '../../lib/keymap';
+import { isMac } from '../../lib/platform';
 import { isEditing } from '../../app/spatial';
+import { windowCaption } from '../../app/titlebar';
 import { currentLook, currentThemeId, holdSeekImages, loadTheme, previewLook, releaseSeekImages, saveLook, saveThemeFile, showSavedLook, type Look } from '../../theme/engine';
 import { createHistory, type History } from '../../theme/history';
 import { codeTab } from './code-tab';
@@ -110,11 +112,11 @@ function createStudio(): Studio {
   /** The Code tab's CSS edit still waiting for typing to stop; applied before anything reads the draft. */
   let flushCode: (() => void) | null = null;
   const flush = () => flushCode?.();
-  const undo = roundButton('undo', t('studio.undo'), () => {
+  const undo = roundButton('undo', t('studio.undo', { key: keyLabel('Ctrl+Z') }), () => {
     flush();
     step(history.undo());
   });
-  const redo = roundButton('redo', t('studio.redo'), () => {
+  const redo = roundButton('redo', t('studio.redo', { key: keyLabel(isMac ? 'Ctrl+Shift+Z' : 'Ctrl+Y') }), () => {
     flush();
     step(history.redo());
   });
@@ -138,11 +140,16 @@ function createStudio(): Studio {
   const footer = h('footer', { class: 'studio-footer' });
   // "Leave without saving?": a screen over the whole panel, so it can't be missed.
   const confirmLayer = h('div', { class: 'studio-confirm-layer', hidden: true });
+  const caption = windowCaption();
 
   const panel = h(
     'aside',
     // Arrow keys stay in the panel while there's somewhere to go in it.
     { class: 'studio', 'aria-label': t('studio.title'), 'data-nav-region': true },
+    // The window's own minimize, maximize and close, in its corner: the title bar's went with the narrowed app
+    // (studio.css hides them), and sat loose in the middle of the window's top edge. Not a drag region: the title
+    // bar drops its own while the window is maximized (a slightly missed click restored it), which this strip can't follow.
+    caption ? h('div', { class: 'studio-caption' }, caption) : '',
     h(
       'header',
       { class: 'studio-header' },
@@ -283,7 +290,7 @@ function createStudio(): Studio {
   }
 
   // The panel's own keys: Escape closes (unless a field took it), Ctrl+Z / Ctrl+Y undo and redo.
-  panel.addEventListener('keydown', (event) => {
+  const onKey = (event: KeyboardEvent): void => {
     // Fields being typed in keep their keys; a slider or the CSS editor that's only focused (data-nav-arrows) doesn't.
     if (event.defaultPrevented || (isEditing(event.target) && !(event.target as HTMLElement).hasAttribute('data-nav-arrows'))) return;
     const edit = undoRedo(event);
@@ -303,7 +310,15 @@ function createStudio(): Studio {
       flush();
       if (redoing ? history.canRedo : history.canUndo) step(redoing ? history.redo() : history.undo());
     }
-  });
+  };
+  panel.addEventListener('keydown', onKey);
+  // On a Mac a click doesn't focus the button it presses, so after clicking a chip the keys (and the Edit menu's
+  // Undo / Redo) land on the page body, outside the panel: while the panel is open those are the panel's keys too.
+  // Caught on the way down, before the page's own Escape (Back, app/back.ts) sees it.
+  const onBodyKey = (event: KeyboardEvent): void => {
+    if (event.target === document.body || event.target === document.documentElement) onKey(event);
+  };
+  if (isMac) document.addEventListener('keydown', onBodyKey, true);
 
   // Inert with the app while a menu or drawer is open over it.
   const app = document.getElementById('app');
@@ -312,13 +327,14 @@ function createStudio(): Studio {
 
   function finish(): void {
     inert.disconnect();
+    document.removeEventListener('keydown', onBodyKey, true);
     releaseSeekImages();
     panel.remove();
     delete document.documentElement.dataset.studio;
     open = null;
     answered(true);
     // Back to what opened it (a Settings link), else to the page, where focus would otherwise be lost.
-    const back = opener?.isConnected && opener.offsetParent ? opener : document.querySelector<HTMLElement>(`.outlet > .${SHOWN_VIEW} [data-autofocus], .nav-item[tabindex="0"]`);
+    const back = opener?.isConnected && opener.offsetParent ? opener : document.querySelector<HTMLElement>(`.outlet > .${SHOWN_VIEW} [data-autofocus], .titlebar [data-room][tabindex="0"]`);
     opener = null;
     back?.focus({ preventScroll: true });
   }

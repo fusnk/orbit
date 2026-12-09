@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': "Trailers automatisch afspelen",
   'quick.trailers-partly': 'Alleen aan op titelpagina’s of banners. Aanzetten speelt ze in beide.',
   'quick.skip-intros': 'Intro’s automatisch overslaan',
+  'quick.holiday': "Feestdageffecten",
+  'quick.holiday-hint': "Sneeuw, het teken bij het logo en de feestfilms op Home.",
   'quick.all-settings': "Alle instellingen",
   'quick.chip': "Geschiedenis gepauzeerd",
   'quick.chip-label': "Je kijkgeschiedenis is gepauzeerd. Snelle instellingen openen",

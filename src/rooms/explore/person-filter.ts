@@ -4,6 +4,7 @@
  * hits are buttons. The field only starts editing on Enter or a click
  * (createTextField), so a controller passing through doesn't open a keyboard.
  */
+import { limited } from '../../catalog/parental';
 import { searchPeople } from '../../catalog/tmdb';
 import { icon } from '../../components/icons';
 import { errorText } from '../../components/state-message';
@@ -50,7 +51,10 @@ export function createPersonFilter(label: string, onPick: (person: FilterPerson 
     status.textContent = found && 'err' in found ? errorText(found.err, { service: 'tmdb' }) : people.length ? '' : t('explore.filters.person-none');
     hits.replaceChildren(
       ...people.map((person) => {
-        const button = h('button', { class: 'chip' }, person.name, person.knownFor.length ? h('span', { class: 'filter-person-known' }, formatList(person.knownFor.slice(0, 2))) : '');
+        // Only names come with a person found by search, so a profile with a content limit can't have them checked
+        // (as on Search's people cards): none are shown there.
+        const known = limited() ? [] : person.knownFor.slice(0, 2);
+        const button = h('button', { class: 'chip' }, person.name, known.length ? h('span', { class: 'filter-person-known' }, formatList(known)) : '');
         button.addEventListener('click', () => {
           // A search still on its way mustn't bring the hits back.
           asked++;

@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
-const PRESETS = ['orbit', 'minimal', 'streaming', 'theater', 'cinema', 'compact', 'floating', 'tv', 'arc'];
+const PRESETS = ['orbit', 'minimal', 'streaming', 'theater', 'cinema', 'compact', 'floating', 'tv', 'arc', 'stage', 'bar', 'pills', 'reel'];
 
 /** The whole app (app-fixture.ts) playing a show's episode, which has a next episode. */
 async function openPlayer(page: Page, settings: Record<string, unknown>): Promise<void> {

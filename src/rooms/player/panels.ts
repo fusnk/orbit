@@ -5,7 +5,7 @@
  * the player owns the state and redraws a panel when its data changes.
  */
 import type { StreamSubtitles } from '../../catalog/service';
-import type { Episode, Season, Title } from '../../catalog/titles';
+import { episodeKey, type Episode, type Season, type Title } from '../../catalog/titles';
 import { favouriteHeart } from '../../components/favourite-heart';
 import { icon, type IconName } from '../../components/icons';
 import { createSlider } from '../../components/slider';
@@ -27,7 +27,7 @@ import { pictureControls } from './picture-controls';
 import { POSITION_BOTTOM, POSITION_HIGHEST, SIZE_DEFAULT, SIZE_MAX, SIZE_MIN, SIZE_STEP, SUBTITLE_COLORS, SUBTITLE_OUTLINES, type SubtitleStyle } from './subtitle-style';
 import { parseHex } from '../../theme/accent';
 import { chapterName } from './chapters';
-import { watchedMarks, watchedToggle } from './episode-marks';
+import { minutesLeftLabel, watchedMarks, watchedToggle } from './episode-marks';
 import { formatNumber, formatTime, parseSeconds } from './format';
 import { timingNote, withKey } from './keys';
 import type { UpNext } from './next-up';
@@ -46,7 +46,7 @@ import { VOLUME_BOOST_LEVELS, type VolumeBoostLevel } from './player-settings';
  * each shows one part of what the old Audio & subtitles and Playback &
  * picture panels held.
  */
-export type PanelKind = 'hub' | 'audio' | 'subtitles' | 'subtitle-style' | 'timing' | 'speed' | 'sleep' | 'picture' | 'sound' | 'source' | 'files' | 'episodes' | 'queue' | 'info' | 'transcript' | 'chapters' | 'copy-link' | 'controls-size';
+export type PanelKind = 'hub' | 'audio' | 'subtitles' | 'languages' | 'subtitle-style' | 'timing' | 'speed' | 'sleep' | 'picture' | 'sound' | 'source' | 'files' | 'episodes' | 'queue' | 'info' | 'transcript' | 'chapters' | 'copy-link' | 'controls-size';
 
 export const PANEL_TITLES: Record<PanelKind, string> = {
   'controls-size': t('trybox.controls.title'),
@@ -54,6 +54,8 @@ export const PANEL_TITLES: Record<PanelKind, string> = {
   transcript: t('player.transcript.title'),
   audio: t('player.tracks.audio'),
   subtitles: t('player.tracks.subtitles'),
+  // Bar's one panel for both (layout.ts): Audio beside Subtitles.
+  languages: t('settings.shortcuts.tracks'),
   'subtitle-style': t('pstream.style.title'),
   timing: t('player.tracks.timing'),
   speed: t('player.speed.label'),
@@ -78,6 +80,8 @@ export interface PlayableSource {
   label: string;
   /** e.g. "HDR10 · x265 · 2.1 GB". */
   meta: string;
+  /** `meta`'s pieces, for the Source panel to lay out (absent on a source saved before they were kept). */
+  parts?: SourceParts | undefined;
   filename?: string | undefined;
   videoSize?: number | undefined;
   /** The OpenSubtitles hash the addon gave, for subtitle addons. */
@@ -96,6 +100,21 @@ export interface PlayableSource {
   autoplay?: AutoplayGate | undefined;
   /** Subtitles the addon shipped with this stream, offered with the subtitle addons'. */
   subtitles?: StreamSubtitles | undefined;
+  /** What the file's name says is wrong for this episode ("Episodes 3–4 in one file", "Another episode? (Money)"), in the person's language. */
+  episodeNote?: string | undefined;
+}
+
+/** What a source's `meta` line is made of, each when known. */
+export interface SourceParts {
+  /** "Torrent", when it plays from a torrent. */
+  torrent?: string | undefined;
+  hdr?: string | undefined;
+  codec?: string | undefined;
+  audio?: string | undefined;
+  /** e.g. "2.1 GB" */
+  size?: string | undefined;
+  /** e.g. "BluRay", "WEB-DL", "Remux" */
+  release?: string | undefined;
 }
 
 export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
@@ -406,7 +425,8 @@ export function subtitlesView(p: TracksPanel): HTMLElement[] {
   const embedded = p.tracks.filter((t) => t.kind === 'sub' && !t.external).length;
   const note = [
     tn('player.tracks.in-file', embedded),
-    p.loadingOffers ? t('player.tracks.asking') : p.offerAddons.length ? t('player.tracks.more-from', { addons: p.offerAddons.join(', ') }) : t('player.tracks.no-addons'),
+    // Addons that didn't answer are installed: "none installed" beside "… didn't answer" said both.
+    p.loadingOffers ? t('player.tracks.asking') : p.offerAddons.length ? t('player.tracks.more-from', { addons: p.offerAddons.join(', ') }) : p.failedAddons.length ? '' : t('player.tracks.no-addons'),
     p.failedAddons.length ? t('player.tracks.no-answer', { addons: p.failedAddons.join(', ') }) : '',
   ]
     .filter(Boolean)
@@ -712,6 +732,7 @@ const FAILURE_TEXT: Record<FailureReason | 'unknown', MessageKey> = {
   slow: 'player.source.failure.slow',
   stalled: 'player.source.failure.stalled',
   placeholder: 'player.source.failure.placeholder',
+  'too-long': 'player.source.failure.too-long',
 };
 
 export interface SourcePanel {
@@ -755,20 +776,60 @@ export function sourcePanel(p: SourcePanel): HTMLElement[] {
       : '',
     // The source playing stays findable when the filter hides it.
     playing && !visible.includes(playing) ? h('p', { class: 'panel-hidden-note' }, t('player.source.hidden', { addon: addonName(playing.addon), quality: playing.label })) : '',
-    h(
-      'div',
-      { class: 'panel-list' },
-      ...visible.map((s) => {
+    ...sourceGroups(visible, p.currentId, (s) => p.failure(s) !== null).map((group) => {
+      const rows = group.copies.map((copies) => {
+        // The one playing, if it's among them; else the best ranked.
+        const s = copies.find((c) => c.id === p.currentId) ?? copies[0]!;
         // The row playing stays as it is, whatever happened to it before.
         const failed = s.id === p.currentId ? null : p.failure(s);
-        return row(
-          { label: `${s.label} · ${s.addon}`, detail: s.meta, ...(failed ? { note: t(FAILURE_TEXT[failed.reason ?? 'unknown']) } : {}), selected: s.id === p.currentId, focusId: `source-${s.id}` },
-          () => p.onPick(s),
-        );
-      }),
-    ),
+        return row({ ...sourceText(s, p.addon === null, group.label !== null), ...(copies.length > 1 ? { chip: `×${copies.length}` } : {}), ...(failed ? { note: t(FAILURE_TEXT[failed.reason ?? 'unknown']) } : s.episodeNote ? { note: s.episodeNote } : s.autoplay === 'uncached' ? { note: t('sources.note.uncached') } : {}), selected: s.id === p.currentId, focusId: `source-${s.id}` }, () => p.onPick(s));
+      });
+      const list = h('div', { class: 'panel-list' }, ...rows);
+      return group.label === null ? list : h('section', { class: 'panel-section source-resolution' }, h('h3', { class: 'panel-heading' }, `${group.label} · ${group.count.toLocaleString(locale())}`), list);
+    }),
     h('p', { class: 'panel-note' }, t('player.source.note')),
   ].filter((el): el is HTMLElement => el !== '');
+}
+
+interface SourceGroup {
+  /** The resolution heading ("1080p"), or null when there's one resolution and no heading. */
+  label: string | null;
+  count: number;
+  /** Copies that read the same (addon, resolution, details): one row each, the best ranked first. */
+  copies: PlayableSource[][];
+}
+
+/**
+ * The Source panel's list: by resolution, in the order the ranking first reaches each, and copies that
+ * would read the same (an addon's same release from several trackers) as one row. Under 98 identical
+ * "1080p · AIOStreams" lines the few real choices were hard to find.
+ */
+export function sourceGroups(sources: readonly PlayableSource[], currentId: string, failed: (s: PlayableSource) => boolean = () => false): SourceGroup[] {
+  const byLabel = new Map<string, Map<string, PlayableSource[]>>();
+  for (const s of sources) {
+    const copies = byLabel.get(s.label) ?? new Map<string, PlayableSource[]>();
+    byLabel.set(s.label, copies);
+    // A failed or playing source keeps a row of its own, so its note or check isn't lost in a pile.
+    // An uncached copy (still downloading to the debrid service) reads the same as a ready one, but plays a placeholder: never in its pile.
+    const key = s.id === currentId || failed(s) ? `#${s.id}` : `${s.addon}\n${s.meta}${s.autoplay === 'uncached' ? '\nuncached' : ''}`;
+    copies.set(key, [...(copies.get(key) ?? []), s]);
+  }
+  const headed = byLabel.size > 1;
+  return [...byLabel].map(([label, copies]) => ({ label: headed ? label : null, count: [...copies.values()].reduce((n, c) => n + c.length, 0), copies: [...copies.values()] }));
+}
+
+/**
+ * A source's row: the release and HDR to tell copies apart, then the codec, sound and (unless the list is
+ * one addon's) the addon, the size at the end. A source saved before its parts were kept reads as before.
+ */
+function sourceText(s: PlayableSource, showAddon: boolean, headed: boolean): { label: string; detail: string; trail?: string } {
+  const p = s.parts;
+  if (!p) return { label: `${s.label} · ${s.addon}`, detail: s.meta };
+  const lead = [p.release, p.hdr].filter(Boolean).join(' · ');
+  const spec = [p.codec, p.audio, p.torrent].filter(Boolean);
+  // Under its resolution's heading the row needn't say it again; with one resolution it leads.
+  const label = [headed ? '' : s.label, lead || spec.shift() || ''].filter(Boolean).join(' · ') || s.label;
+  return { label, detail: [...spec, showAddon ? s.addon : ''].filter(Boolean).join(' · '), ...(p.size ? { trail: p.size } : {}) };
 }
 
 /** A torrent's files: the picker, or a note while it loads (or why it can't). The panel's Back returns to the sources. */
@@ -782,6 +843,8 @@ export function episodesPanel(options: {
   seasons: readonly Season[];
   season: number;
   current: { season: number; number: number } | undefined;
+  /** The playing episode's description under its name (Bar's list). */
+  overview?: boolean;
   onSeason(n: number): void;
   onPick(season: number, episode: Episode): void;
 }): HTMLElement[] {
@@ -817,23 +880,28 @@ export function episodesPanel(options: {
         }
         // The one playing is marked as playing; its saved progress would lag behind.
         thumb.append(...watchedMarks(playing && state.kind === 'in-progress' ? { kind: 'unwatched' } : state));
-        const number = playing ? t('player.episodes.playing', { number: String(ep.number) }) : ep.airs && !hide.airDate ? t('player.episodes.airs', { number: String(ep.number), date: ep.airs }) : t('player.episodes.episode', { number: String(ep.number) });
-        const detail = state.kind === 'watched' ? `${number} · ${t('pstream.episodes.watched')}` : number;
+        const number = playing ? t('player.episodes.playing', { number: String(ep.number) }) : state.kind === 'unaired' && !hide.airDate ? t('player.episodes.airs', { number: String(ep.number), date: state.airs }) : t('player.episodes.episode', { number: String(ep.number) });
+        // What's left of one part way through ("Episode 3 · 30 min left"). Not "· Watched": the tick on the still and
+        // the filled check beside the row already say it (it was said three times).
+        const left = playing ? '' : minutesLeftLabel(options.title, state, ep.id);
+        const detail = left ? `${number} · ${left}` : number;
         const button = h(
           'button',
-          { class: `panel-row episode-row${playing ? ' selected' : ''}`, 'aria-current': playing ? 'true' : 'false', disabled: !!ep.airs, 'data-focus-id': `ep-${options.season}-${ep.number}` },
+          { class: `panel-row episode-row${playing ? ' selected' : ''}`, 'aria-current': playing ? 'true' : 'false', 'data-focus-id': `ep-${episodeKey(options.title.seasons, options.season, ep)}` },
           thumb,
-          h('span', { class: 'panel-row-text' }, h('span', { class: 'panel-row-detail' }, detail), h('span', { class: 'panel-row-label' }, episodeName(ep.number, ep.title, hide.title))),
+          h('span', { class: 'panel-row-text' }, h('span', { class: 'panel-row-detail' }, detail), h('span', { class: 'panel-row-label' }, episodeName(ep.number, ep.title, hide.title)), ...(options.overview && playing && ep.overview && !hide.description ? [h('span', { class: 'episode-overview' }, ep.overview)] : [])),
         );
+        // One still to come plays too, as on the title page: a service can put it up before its listed air date.
         button.addEventListener('click', () => options.onPick(options.season, ep));
-        // Aired episodes get the favourite heart and the watched check beside them, each its own focus stop.
-        if (ep.airs) return button;
+        // Aired episodes (and one played before its listed air date) get the favourite heart and the watched
+        // check beside them, each its own focus stop.
+        if (state.kind === 'unaired') return button;
         return h(
           'div',
           { class: 'episode-panel-item' },
           button,
-          favouriteHeart(options.title, options.season, ep, { className: 'panel-fav', focusId: `fav-${options.season}-${ep.number}` }),
-          watchedToggle(options.title, options.season, ep, state.kind === 'watched', { className: 'panel-watched', focusId: `watched-${options.season}-${ep.number}` }),
+          favouriteHeart(options.title, options.season, ep, { className: 'panel-fav', focusId: `fav-${episodeKey(options.title.seasons, options.season, ep)}` }),
+          watchedToggle(options.title, options.season, ep, state.kind === 'watched', { className: 'panel-watched', focusId: `watched-${episodeKey(options.title.seasons, options.season, ep)}` }),
         );
       }),
     ),
@@ -857,6 +925,20 @@ export function upNextName(next: UpNext, title?: Title): string {
   }
   const detail = next.item.episode ? queueDetail(next.item) : '';
   return detail ? `${next.item.title.name} · ${detail}` : next.item.title.name;
+}
+
+/**
+ * What the Next Up card shows, in two parts: the episode's code ("S4 · E16")
+ * or a queued title's detail, and the name to read first (the episode's own,
+ * spoiler-hidden as `upNextName`'s, or the queued title's).
+ */
+export function upNextParts(next: UpNext, title?: Title): { code: string; name: string } {
+  if (next.kind === 'episode') {
+    const { season, episode } = next.episode;
+    const hide = hiddenFor(title ? episodeState(title, season, episode).kind : 'up-next');
+    return { code: t('player.episode.short', { season: String(season), episode: String(episode.number) }), name: episodeName(episode.number, episode.title, hide.title) };
+  }
+  return { code: next.item.episode ? queueDetail(next.item) : '', name: next.item.title.name };
 }
 
 /** The queue, in order: each item plays when picked, with move earlier, later and remove beside it. */

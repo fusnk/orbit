@@ -90,7 +90,7 @@ let listing: Promise<InstalledAddon[]> | null = null;
 
 export function list(): Promise<InstalledAddon[]> {
   if (!listing) {
-    const current = call<StoredAddon[]>('addon_list').then((stored) => stored.map(fromStored));
+    const current = call<StoredAddon[]>('addon_list').then((stored) => oneOfEach(stored.map(fromStored)));
     const forget = () => {
       if (listing === current) listing = null;
     };
@@ -108,6 +108,30 @@ export function list(): Promise<InstalledAddon[]> {
  */
 export function forgetList(): void {
   listing = null;
+}
+
+/**
+ * A built-in addon saved a second time under another URL (Stremio import, a configured link) would list twice
+ * and be asked twice. Rust only recognises a repeat by its exact URL, so here the person's own copy (which carries
+ * their settings) stands in for the built-in, and later copies from the same host are left out of the list. Nothing
+ * is deleted: remove the person's copy and the built-in shows again.
+ *
+ * The built-in itself can be saved twice too: when its saved address can't be read (the system's key store lost
+ * its key, e.g. after restoring Orbit's data on another PC), `ensureBuiltins` installs it again. Then the readable
+ * copy is listed (an enabled one first) and the unreadable one, which can only say "Reinstall needed", isn't.
+ */
+function oneOfEach(addons: InstalledAddon[]): InstalledAddon[] {
+  const builtinIds = new Set(BUILTINS.map(([id]) => id));
+  const copies = (a: InstalledAddon, b: InstalledAddon) => a.manifest?.id === b.manifest?.id && a.displayHost === b.displayHost;
+  const duplicated = (a: InstalledAddon) => a.manifest !== null && builtinIds.has(a.manifest.id);
+  // Which of two copies of a built-in is listed: a readable one, then an enabled one, then the one saved first.
+  const rank = (a: InstalledAddon) => (a.urlReadable ? 2 : 0) + (a.enabled ? 1 : 0);
+  const listedBefore = (o: InstalledAddon, i: number) => rank(o) > rank(addons[i]!) || (rank(o) === rank(addons[i]!) && addons.indexOf(o) < i);
+  return addons.filter((addon, i) => {
+    if (!duplicated(addon)) return true;
+    const others = addons.filter((other, j) => j !== i && copies(addon, other));
+    return addon.builtIn ? !others.some((o) => !o.builtIn || listedBefore(o, i)) : !others.some((o) => (o.builtIn ? false : addons.indexOf(o) < i));
+  });
 }
 
 /** Runs an addon change, forgetting any shared list from before it and from while it ran. */
@@ -143,13 +167,22 @@ let builtinsReady: Promise<void> | null = null;
 /**
  * Installs any built-in addon that's missing (on first run, and once for a
  * built-in added in a later version). One the person installed themselves
- * counts as present. A failure (e.g. offline) is retried on the next call.
+ * counts as present. One whose saved address can't be read (see `oneOfEach`)
+ * doesn't: it's saved again, from the manifest it still has. A failure (e.g.
+ * offline, or the key store still closed) is retried on the next call.
  */
 export function ensureBuiltins(): Promise<void> {
   builtinsReady ??= (async () => {
-    const have = new Set((await list()).map((addon) => addon.manifest?.id));
+    const installed = await list();
+    const have = new Set(installed.filter((addon) => addon.urlReadable).map((addon) => addon.manifest?.id));
     for (const [id, url] of BUILTINS) {
-      if (!have.has(id)) await install(url, await fetchManifest(url));
+      if (have.has(id)) continue;
+      const unreadable = installed.find((addon) => addon.builtIn && addon.manifest?.id === id);
+      const added = await install(url, unreadable?.manifest ?? (await fetchManifest(url)));
+      if (!unreadable) continue;
+      // The new copy takes the old one's place in the list, turned on or off as it was.
+      await move(added.key, installed.indexOf(unreadable));
+      if (!unreadable.enabled) await setEnabled(added.key, false);
     }
   })().catch((err: unknown) => {
     builtinsReady = null;
@@ -163,7 +196,16 @@ export async function setEnabled(key: string, enabled: boolean): Promise<void> {
   // The daily refresh leaves out addons that are off, so one turned back on catches up now (quietly: a failure keeps its manifest).
   if (enabled) void refreshManifests(key).catch((err: unknown) => console.warn('Could not check the addon for updates', err));
 }
-export const move = (key: string, index: number) => announcing(call<void>('addon_move', { key, index }));
+/**
+ * Moves an addon to `index` in the list as shown (`list`), where a built-in that the person's own copy stands in
+ * for is left out. Rust's list still holds it, so the place is told as Rust counts it: a move past it went nowhere
+ * (Move down), or two places (Move up).
+ */
+export async function move(key: string, index: number): Promise<void> {
+  const all = (await call<StoredAddon[]>('addon_list')).map(fromStored);
+  const target = oneOfEach(all)[index];
+  return announcing(call<void>('addon_move', { key, index: target ? all.findIndex((addon) => addon.key === target.key) : index }));
+}
 export const remove = (key: string) => announcing(call<void>('addon_remove', { key }));
 export const setShared = (key: string, shared: boolean) => changing(call<void>('addon_set_shared', { key, shared }));
 export const setAllShared = (shared: boolean) => changing(call<void>('addon_set_all_shared', { shared }));

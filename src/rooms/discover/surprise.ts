@@ -6,7 +6,7 @@
  * out.
  */
 import { decodeEntities } from '../../addons/schema';
-import { allowedTitles, verdictNow } from '../../catalog/parental';
+import { allowedTitles, offeredNow } from '../../catalog/parental';
 import { loadCatalog, usableAddons } from '../../catalog/service';
 import { addPage, ERAS, fits, pickSurprise, type Candidate, type EraId, type LoadedPages, type RuntimeLimit, type SurpriseConstraints } from '../../catalog/surprise';
 import { browsableCatalogs, fallbackHue, genreLine, railTitle, showKind, type CatalogRef, type Title } from '../../catalog/titles';
@@ -62,6 +62,9 @@ const ERA_LABELS: Record<EraId, MessageKey> = {
 
 const started = (title: Title) => lastWatchedAt(title.id) > 0;
 
+/** A switch with its name at the start and the switch at the end of the row. */
+const wide = (toggle: HTMLElement) => (toggle.classList.add('wide'), toggle);
+
 /** Addon, type and catalog id: Cinemeta has a "top" catalog for both movies and shows. */
 const sourceKey = (ref: CatalogRef) => `${ref.addon.key}|${ref.catalog.type}|${ref.catalog.id}`;
 /** Genres a catalog can be asked for (not a required genre, which is a year on Cinemeta's "New"). */
@@ -111,7 +114,7 @@ export function openSurprise(initial: Kind, handlers: { play(title: Title): void
   const content = h('div', { class: 'surprise' }, h('h2', { class: 'surprise-title' }, heading), live, body);
   const close = openDrawer(content, heading, () => generation++);
   /** My Library's titles of the chosen type that the profile's content limit allows. */
-  const owned = () => (library?.() ?? []).filter((title) => showKind(title.type) === c.type && verdictNow(title) === 'allowed');
+  const owned = () => (library?.() ?? []).filter((title) => showKind(title.type) === c.type && offeredNow(title) === 'allowed');
 
   const sources = () => all.filter((s) => s.ref.catalog.type === c.type);
   const chosen = () => sources().filter((s) => !off.has(s.key));
@@ -195,7 +198,8 @@ export function openSurprise(initial: Kind, handlers: { play(title: Title): void
           (id) => (c.era = id),
         ),
       ),
-      createSwitch(t('insights.surprise.unwatched'), c.unwatchedOnly, (on) => (c.unwatchedOnly = on)),
+      // Wide, as the catalogs' switches below are: the name at the start, the switch at the end.
+      wide(createSwitch(t('insights.surprise.unwatched'), c.unwatchedOnly, (on) => (c.unwatchedOnly = on))),
       !library && sources().length > 1 ? field(t('insights.surprise.catalogs'), catalogs) : '',
       library
         ? owned().length
@@ -238,7 +242,7 @@ export function openSurprise(initial: Kind, handlers: { play(title: Title): void
       ? owned().map((title) => ({ title }))
       : chosen()
       .flatMap((s) => loaded.get(loadedFor(s, genre))?.titles ?? [])
-      .filter((c) => verdictNow(c.title) === 'allowed');
+      .filter((c) => offeredNow(c.title) === 'allowed');
 
   async function surprise(): Promise<void> {
     const current = ++generation;

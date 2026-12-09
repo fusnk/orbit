@@ -54,7 +54,7 @@ export function openPasteSubtitles(closed?: () => void, added?: () => string): v
       }
       return;
     }
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.isComposing) {
       // Stops typing; a second Escape closes the drawer.
       event.preventDefault();
       event.stopPropagation();

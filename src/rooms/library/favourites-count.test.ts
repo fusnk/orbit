@@ -13,7 +13,7 @@ vi.mock('../detail/streams', () => ({ playTitle: async () => {} }));
 // A content limit that blocks show 2 and is still looking up show 3's rating.
 vi.mock('../../catalog/parental', () => ({
   shownNow: <T>(entries: readonly T[]) => [...entries],
-  verdictNow: (title: { id: string }) => (title.id === 'tt2' ? 'blocked' : title.id === 'tt3' ? 'pending' : 'allowed'),
+  offeredNow: (title: { id: string }) => (title.id === 'tt2' ? 'blocked' : title.id === 'tt3' ? 'pending' : 'allowed'),
 }));
 vi.mock('../../library/favourite-episodes', () => ({
   groupByShow: () => [],

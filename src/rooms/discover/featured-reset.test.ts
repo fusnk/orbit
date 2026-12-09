@@ -33,7 +33,7 @@ vi.mock('../../components/age-rating', () => ({ ageRatingSlot: () => '' }));
 vi.mock('../../components/cards', () => ({ gridSkeletons: () => [], titleMeta: () => [] }));
 vi.mock('../../components/icons', () => ({ icon: () => '' }));
 vi.mock('../../components/menu', () => ({ openMenuFrom: () => {} }));
-vi.mock('../../components/state-message', () => ({ errorState: () => new FakeEl(), stateMessage: () => new FakeEl() }));
+vi.mock('../../components/state-message', () => ({ errorState: () => new FakeEl(), stateMessage: () => new FakeEl(), isOffline: () => false }));
 vi.mock('../detail/open', () => ({ titleHandlers: () => ({ openDetail() {}, play() {}, withMenu() {} }) }));
 vi.mock('../detail/title-actions', () => ({ primaryLabel: () => 'Play' }));
 vi.mock('../title-card', () => ({ titleCard: () => new FakeEl() }));

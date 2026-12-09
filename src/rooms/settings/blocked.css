@@ -1,0 +1,5 @@
+/* Settings → Home & Library → Blocked titles. A title's name can be one long word (an addon's own
+   spelling): it wraps rather than running under its Unblock button. */
+.blocked-section .setting-label {
+  overflow-wrap: anywhere;
+}

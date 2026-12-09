@@ -6,6 +6,7 @@ export const pstreamPages = {
   'pages.open.imdb': "Buka di IMDb",
   'pages.open.tmdb': "Buka di TMDB",
   'pages.open.letterboxd': "Buka di Letterboxd",
+  'pages.open.on': 'Buka di…',
   'pages.undo': "Urungkan",
   'pages.shortcut.save-card': "Simpan judul yang difokuskan ke Pustaka Saya",
   'pages.cards.actions': "Tindakan cepat di kartu",

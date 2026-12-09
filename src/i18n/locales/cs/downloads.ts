@@ -83,6 +83,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'Systémové zabezpečené úložiště je zamčené, takže uložený odkaz nejde otevřít.',
   'downloads.error.storage': 'Orbit nedokázal uložit údaje o stahování.',
   'downloads.error.not-found': 'Toto stahování už neexistuje.',
+  'downloads.error.cloud-gone': 'Tento soubor už ve vašem účtu Debrid není.',
   'downloads.error.missing': 'Soubor byl přesunut nebo smazán. Zkuste to znovu a stáhne se znovu.',
   'downloads.error.invalid': 'Tento titul nejde stáhnout.',
   'downloads.error.unknown': 'Stahování se nečekaně zastavilo. Zkuste to znovu.',

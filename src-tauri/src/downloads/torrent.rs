@@ -24,6 +24,30 @@ use super::http::{Known, MIN_FILE_BYTES, Sink};
 
 const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(250);
+/// No new piece of the file for this long: the swarm is dead (no seeders), and the download gives up
+/// its slot rather than holding it for good. Its pieces stay, so Retry goes on from them.
+const STALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// Follows a download's progress: whether it has gone `STALL_TIMEOUT` without growing.
+struct Stall {
+    best: u64,
+    since: std::time::Instant,
+}
+
+impl Stall {
+    fn new(done: u64, now: std::time::Instant) -> Self {
+        Self { best: done, since: now }
+    }
+
+    /// Notes `done` bytes at `now`; true once nothing new has come for `STALL_TIMEOUT`.
+    fn stalled(&mut self, done: u64, now: std::time::Instant) -> bool {
+        if done > self.best {
+            self.best = done;
+            self.since = now;
+        }
+        now.duration_since(self.since) >= STALL_TIMEOUT
+    }
+}
 const SAVE_EVERY: u32 = 12;
 
 /// Sessions by whether they upload, created on first use and stopped once no download uses them.
@@ -86,10 +110,10 @@ impl Swarm {
             return Ok(s.clone());
         }
         std::fs::create_dir_all(cache).map_err(|e| super::http::disk_failure(&e))?;
-        let test_peer = crate::torrent::test_peer();
+        let offline = crate::torrent::offline();
         let opts = SessionOptions {
-            dht: test_peer.is_none().then(|| librqbit::DhtSessionConfig { persistence: None, ..Default::default() }),
-            disable_trackers: test_peer.is_some(),
+            dht: (!offline).then(|| librqbit::DhtSessionConfig { persistence: None, ..Default::default() }),
+            disable_trackers: offline,
             listen: None,
             disable_upload: !upload,
             disable_local_service_discovery: true,
@@ -231,6 +255,7 @@ impl Swarm {
         }
         sink.save(have, &known);
         let mut ticks = 0u32;
+        let mut stall = Stall::new(have, std::time::Instant::now());
         loop {
             let stats = handle.stats();
             if stats.error.is_some() {
@@ -250,6 +275,10 @@ impl Swarm {
             }
             if done >= len {
                 break;
+            }
+            // Only 2 downloads run at once: a torrent nobody seeds held one of them forever.
+            if stall.stalled(done, std::time::Instant::now()) {
+                return Err(Failure::TorrentTimeout);
             }
             tokio::time::sleep(POLL).await;
         }
@@ -275,6 +304,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_torrent_with_no_new_pieces_for_ten_minutes_gives_up_its_slot() {
+        let start = std::time::Instant::now();
+        let mut stall = Stall::new(100, start);
+        assert!(!stall.stalled(100, start + Duration::from_secs(9 * 60)));
+        // A piece arrives: the wait starts over.
+        assert!(!stall.stalled(200, start + Duration::from_secs(9 * 60 + 30)));
+        assert!(!stall.stalled(200, start + Duration::from_secs(18 * 60)));
+        assert!(stall.stalled(200, start + Duration::from_secs(19 * 60 + 30)));
+    }
+
+    #[test]
     fn torrent_paths_stay_in_staging() {
         let stage = Path::new("/d/.orbit-1");
         assert_eq!(inside(stage, Path::new("Film/film.mkv")), Some(stage.join("Film/film.mkv")));
@@ -284,7 +324,7 @@ mod tests {
 }
 
 /// Downloads against a seeder on 127.0.0.1 only: `ORBIT_TORRENT_PEER` (debug
-/// builds) makes the download swarm talk to it alone, with no DHT and no
+/// and test builds) makes the download swarm talk to it alone, with no DHT and no
 /// trackers, so nothing here touches the internet.
 #[cfg(test)]
 mod swarm_tests {

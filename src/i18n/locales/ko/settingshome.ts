@@ -39,6 +39,7 @@ export const settingshome: Catalog<typeof source> = {
   'settingshome.updates.idle-manual-auto': 'Orbit은 요청할 때만 확인하고, 종료할 때 업데이트를 설치해요.',
   'settingshome.updates.checking': '업데이트 확인 중…',
   'settingshome.updates.up-to-date': 'Orbit이 최신 버전이에요.',
+  'settingshome.updates.no-build': '이 컴퓨터용 업데이트는 아직 없어요. Orbit이 나중에 다시 확인할게요.',
   'settingshome.updates.downloading': 'Orbit {version} 다운로드 중…',
   'settingshome.updates.failed': '업데이트를 확인하지 못했어요. 나중에 다시 시도해 주세요.',
   'settingshome.updates.download-failed': 'Orbit {version}을(를) 다운로드하지 못했어요. 나중에 다시 시도할게요.',

@@ -6,9 +6,61 @@
   padding: var(--space-8) var(--space-6);
 }
 
+.list-picker-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-2);
+}
+
+/* The title being added, as a small poster (an icon until, or unless, its picture loads). */
+.list-picker-poster {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  color: var(--color-text-faint);
+}
+
+.list-picker-poster > .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.list-picker-poster-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.list-picker-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .list-picker-title {
   margin: 0;
   font-size: var(--font-size-lg);
+}
+
+.list-picker-name {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .list-picker .muted {
@@ -18,14 +70,104 @@
 .list-picker-rows {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
+  gap: 6px;
+}
+
+/* A list or collection: its icon in a disc, its name over its count, and a round tick at the end.
+   Ticked, the row steps up a shade and the tick fills with the accent, like Quick settings' tiles. */
+.list-picker .list-pick {
+  display: grid;
+  grid-template-areas:
+    'icon label tick'
+    'icon count tick';
+  grid-template-columns: auto 1fr auto;
+  align-content: center;
+  align-items: center;
+  gap: 2px var(--space-3);
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  color: var(--color-text);
+  text-align: start;
+  transition: background 160ms var(--ease);
+}
+
+.list-pick .switch-label {
+  grid-area: label;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.list-pick-count {
+  grid-area: count;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.list-pick-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+  color: var(--color-text-muted);
+}
+
+.list-pick-icon .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.list-pick .switch-track {
+  grid-area: tick;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--color-border-strong);
+  color: transparent;
+}
+
+.list-pick .switch-track .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.list-picker .list-pick:hover,
+.list-picker .list-pick:focus-visible {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+
+.list-picker .list-pick[aria-checked='true'] {
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 16%, transparent);
+}
+
+.list-pick[aria-checked='true'] .list-pick-icon {
+  color: var(--color-text);
+}
+
+.list-pick[aria-checked='true'] .switch-track {
+  background: var(--color-accent);
+  box-shadow: none;
+  color: var(--color-accent-contrast);
 }
 
 .list-picker-new {
   display: flex;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
 }
 
 .list-picker-actions {
@@ -56,6 +198,8 @@
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
+  /* Rows share the cover's height: an auto row was as tall as a whole poster, so four showed as two. */
+  grid-auto-rows: minmax(0, 1fr);
   aspect-ratio: 4 / 3;
   overflow: hidden;
   margin-bottom: var(--space-2);
@@ -69,6 +213,38 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* A list of one: its poster whole in the middle, over a blurred copy of itself (lists.ts). */
+.list-collage .list-collage-blur {
+  position: absolute;
+  inset: 0;
+  filter: blur(24px) brightness(0.6) saturate(1.2);
+  transform: scale(1.2);
+}
+
+.list-collage:has(> .list-collage-blur) > .art:not(.list-collage-blur) {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 50%;
+  width: auto;
+  aspect-ratio: 2 / 3;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  translate: -50%;
+}
+
+:root[dir='rtl'] .list-collage:has(> .list-collage-blur) > .art:not(.list-collage-blur) {
+  translate: 50%;
+}
+
+/* Reduce visual effects: no blur, the copy only darkened. */
+:root[data-effects='reduced'] .list-collage .list-collage-blur {
+  filter: brightness(0.4);
+}
+
+/* A list of three: the first poster takes the left half, the other two stack on the right (it left a grey quarter). */
+.list-collage > .art:first-child:nth-last-child(3) {
+  grid-row: span 2;
 }
 
 .list-tile-name {

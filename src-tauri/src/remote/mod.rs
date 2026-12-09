@@ -2,9 +2,10 @@
 //!
 //! Off by default. Turned on (Settings → General → Phone remote, Quick
 //! settings or Ctrl+K), Rust serves a small page on this PC's private home
-//! network address at a random port, and shows a QR code and a 6-digit code
-//! to pair a phone with (see guard.rs). It stops when turned off and when
-//! Orbit quits.
+//! network address at a random port (kept for next time), and shows a QR code
+//! and a 6-digit code to pair a phone with (see guard.rs). It stops when
+//! turned off, which forgets every phone, and when Orbit quits: left on then,
+//! it starts again with Orbit, and its phones stay paired (`SAVED_FILE`).
 //!
 //! What the phone sees: what's playing (title, episode, position, tracks and
 //! the poster, fetched here so the phone never gets an addon's address),
@@ -16,12 +17,16 @@
 //!
 //! Playback state comes from the player's own mpv events (see player/mod.rs);
 //! the page adds the title, episode and poster, and search results.
+//!
+//! The phone can also watch on its own screen: the page finds a title's
+//! sources and this PC streams the one picked to the phone (see phone_stream.rs).
 
 pub(crate) mod checks;
 pub(crate) mod command;
 pub(crate) mod guard;
 mod picker;
 pub(crate) mod server;
+mod phone_stream;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -36,6 +41,8 @@ use guard::Guard;
 
 /// The page hears commands here.
 const COMMAND_EVENT: &str = "remote://command";
+/// And how far the phone got in what it watches itself, for Continue Watching (see phone_stream.rs).
+const PROGRESS_EVENT: &str = "remote://phone-progress";
 /// And here, when a phone pairs or pairing closes (Settings redraws, a toast says so).
 const CHANGED_EVENT: &str = "remote://changed";
 /// The phone page's strings, at most.
@@ -132,10 +139,48 @@ struct Inner {
     tracks: Vec<Track>,
     search: Search,
     picker: picker::Picker,
+    /// Sources to watch on the phone, and the stream it's watching (phone_stream.rs).
+    sources: phone_stream::Sources,
+    watching: Option<phone_stream::Session>,
+    /// Which start of a phone stream is the latest (phone_stream.rs).
+    turns: phone_stream::Turns,
     /// Recently fetched posters by address: bytes and content type.
     art: Vec<(String, hyper::body::Bytes, &'static str)>,
     /// Counts each time the remote is turned on, so a network watcher from an earlier time stops.
     generation: u64,
+}
+
+/// Whether the remote was on when Orbit closed, and its phones' sessions (hashed, see guard.rs).
+const SAVED_FILE: &str = "phone-remote.json";
+
+#[derive(Serialize, Deserialize, Default)]
+struct SavedState {
+    on: bool,
+    sessions: Vec<guard::Saved>,
+}
+
+fn saved_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join(SAVED_FILE))
+}
+
+fn read_saved(app: &AppHandle) -> SavedState {
+    saved_path(app).and_then(|file| std::fs::read(file).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+/// Saves whether the remote is on and its phones' sessions, for the next start.
+fn save(app: &AppHandle, inner: &mut Inner) {
+    let on = inner.server.is_some();
+    let state = SavedState { on, sessions: if on { inner.guard.saved(Instant::now(), std::time::SystemTime::now()) } else { Vec::new() } };
+    if let (Some(file), Ok(json)) = (saved_path(app), serde_json::to_vec(&state)) {
+        let _ = std::fs::write(file, json);
+    }
+}
+
+/// After a phone pairs or is forgotten: saved at once, so a crash doesn't lose it.
+pub(crate) fn remember(app: &AppHandle) {
+    if let Ok(mut inner) = app.state::<Remote>().inner.lock() {
+        save(app, &mut inner);
+    }
 }
 
 /// How often the remote checks it's still on this PC's home-network address.
@@ -160,8 +205,13 @@ async fn follow_network(app: AppHandle, generation: u64) {
             if inner.generation != generation || inner.server.is_none() {
                 return false;
             }
+            // Phones paired from now on are this address's: the next start compares with it.
+            if let Some(file) = address_file(&app) {
+                note_address(&file, &started.addr.to_string());
+            }
             inner.server = Some(started);
             inner.guard.clear();
+            save(&app, &mut inner);
             Remote::open_pairing(&mut inner).is_ok()
         });
         if moved {
@@ -190,6 +240,8 @@ pub struct Status {
     running: bool,
     /// The address to type by hand, e.g. `http://192.168.1.20:51234`.
     address: Option<String>,
+    /// Its Tailscale address, for away from home, when Tailscale is running.
+    tailnet_address: Option<String>,
     /// The QR code's link, which carries the one-time pairing token.
     pair_url: Option<String>,
     code: Option<String>,
@@ -200,6 +252,8 @@ pub struct Status {
     max_devices: usize,
     /// Pairing closed after too many wrong codes.
     locked: bool,
+    /// It was on when Orbit last closed: the page turns it on again.
+    was_on: bool,
 }
 
 /// A QR code's modules, row by row: `size` × `size` of '1' (dark) or '0'.
@@ -277,6 +331,7 @@ impl Inner {
             search: self.search.id,
             results: if self.search.done { self.search.results.len() } else { 0 },
             picker: self.picker.view(),
+            sources: self.sources.id,
         }
     }
 }
@@ -290,10 +345,12 @@ impl Remote {
         self.changed.send_modify(|v| *v = v.wrapping_add(1));
     }
 
-    fn status(&self) -> Result<Status, String> {
+    fn status(&self, app: &AppHandle) -> Result<Status, String> {
+        let was_on = read_saved(app).on;
         let mut inner = self.lock()?;
         let now = Instant::now();
         let address = inner.server.as_ref().map(|s| format!("http://{}", s.addr));
+        let tailnet_address = inner.server.as_ref().and_then(|s| s.tailnet).map(|a| format!("http://{a}"));
         let locked = inner.guard.locked();
         let devices = inner.guard.devices(now);
         let pairing = address.as_ref().and_then(|a| inner.guard.pairing(now).map(|p| (format!("{a}/#pair={}", p.token), p.code.clone(), p.remaining(now).as_secs())));
@@ -305,12 +362,14 @@ impl Remote {
             running: address.is_some(),
             qr: pair_url.as_deref().and_then(qr),
             address,
+            tailnet_address,
             pair_url,
             code,
             expires_in,
             devices,
             max_devices: guard::MAX_DEVICES,
             locked,
+            was_on,
         })
     }
 
@@ -319,7 +378,13 @@ impl Remote {
         Ok(())
     }
 
-    /// Stops the server and forgets every phone. Called on quit too.
+    /// When Orbit quits: what's needed to start again as it was is saved, then the server stops.
+    pub fn quit(&self, app: &AppHandle) {
+        remember(app);
+        self.shutdown();
+    }
+
+    /// Stops the server and forgets every phone.
     pub fn shutdown(&self) {
         if let Ok(mut inner) = self.inner.lock() {
             // Dropping it stops the server and closes every connection.
@@ -327,17 +392,26 @@ impl Remote {
             // Its network watcher stops.
             inner.generation += 1;
             inner.guard = Guard::default();
-            inner.search = Search::default();
+            // The id stays, as in `clear_search`: the page drops results older than the newest it has seen.
+            let id = inner.search.id;
+            inner.search = Search { id, ..Default::default() };
             inner.picker.clear();
             inner.art.clear();
+            inner.sources.clear();
+            inner.watching = None;
+            // A phone stream still starting gives up (its torrent goes with Orbit, or was stopped by `remote_stop`).
+            let _ = inner.turns.stop();
         }
         self.bump();
     }
 
     /// Forgets the picker's titles: on a profile switch they were the last profile's.
-    pub fn clear_picker(&self) {
+    pub fn clear_picker(&self, app: &AppHandle) {
         if let Ok(mut inner) = self.inner.lock() {
             inner.picker.clear();
+            // The sources were found for the last profile's title; what the phone watches stops, its torrent too.
+            inner.sources.clear();
+            phone_stream::end(app, &mut inner);
         }
         self.bump();
     }
@@ -390,7 +464,7 @@ impl Remote {
             serde_json::json!({ "query": s.query, "done": s.done, "failed": s.failed, "results": results })
         });
         // Only the picker's number: its titles are fetched from /api/picker when it changes, not with every tick of playback.
-        serde_json::json!({ "playing": playing, "search": search, "picker": inner.picker.serial, "words": inner.words }).to_string()
+        serde_json::json!({ "playing": playing, "search": search, "picker": inner.picker.serial, "sources": inner.sources.json(), "words": inner.words }).to_string()
     }
 
     fn strings_json(&self) -> String {
@@ -492,6 +566,7 @@ pub(crate) fn player_tracks(app: &AppHandle, tracks: Vec<Track>) {
 /// Turns the remote on (or, if it's on, updates the phone page's words) and opens pairing.
 #[tauri::command]
 pub async fn remote_start(app: AppHandle, remote: State<'_, Remote>, strings: PhoneStrings) -> Result<Status, String> {
+    let saved = read_saved(&app);
     let ok = strings.strings.len() <= MAX_STRINGS
         && (2..=3).contains(&strings.lang.len())
         && strings.lang.bytes().all(|b| b.is_ascii_lowercase())
@@ -509,42 +584,87 @@ pub async fn remote_start(app: AppHandle, remote: State<'_, Remote>, strings: Ph
             inner.server = Some(started);
             inner.generation += 1;
             tauri::async_runtime::spawn(follow_network(app.clone(), inner.generation));
+            // On again after Orbit closed with it on: the phones paired then still are (if it's the same address).
+            if started_where_saved(&app, &inner, saved.on) {
+                inner.guard.restore(saved.sessions, Instant::now(), std::time::SystemTime::now());
+            }
+            save(&app, &mut inner);
             Remote::open_pairing(&mut inner)?;
         }
     }
-    remote.status()
+    remote.status(&app)
 }
+
+/// Whether sessions saved with the remote on (`on`) are kept: it listens where it did when they were
+/// saved (a phone's cookie is for that address). The address is noted either way (see `keeps_saved`).
+fn started_where_saved(app: &AppHandle, inner: &Inner, on: bool) -> bool {
+    let Some(addr) = inner.server.as_ref().map(|s| s.addr.to_string()) else { return false };
+    match address_file(app) {
+        Some(file) => keeps_saved(on, &file, &addr),
+        None => on,
+    }
+}
+
+/// Whether sessions saved with the remote on (`on`) are kept at a start at `addr`. The address is
+/// noted at every start, also with none saved (it was off): phones paired from now on are its.
+fn keeps_saved(on: bool, file: &std::path::Path, addr: &str) -> bool {
+    let same = same_address(file, addr);
+    on && same
+}
+
+fn address_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join(ADDRESS_FILE))
+}
+
+/// Whether `addr` is where the remote last listened (or nothing was noted yet); `addr` is noted from now on.
+fn same_address(file: &std::path::Path, addr: &str) -> bool {
+    let last = std::fs::read_to_string(file).ok();
+    note_address(file, addr);
+    last.is_none_or(|last| last.trim() == addr)
+}
+
+fn note_address(file: &std::path::Path, addr: &str) {
+    let _ = std::fs::write(file, addr);
+}
+
+/// Where the remote last listened (`ip:port`).
+const ADDRESS_FILE: &str = "phone-remote-address";
 
 /// Turns the remote off: the server stops and every phone is forgotten.
 #[tauri::command]
-pub async fn remote_stop(remote: State<'_, Remote>) -> Result<Status, String> {
+pub async fn remote_stop(app: AppHandle, remote: State<'_, Remote>) -> Result<Status, String> {
+    if let Ok(mut inner) = remote.lock() {
+        phone_stream::end(&app, &mut inner);
+    }
     remote.shutdown();
-    remote.status()
+    remember(&app);
+    remote.status(&app)
 }
 
 #[tauri::command]
-pub async fn remote_status(remote: State<'_, Remote>) -> Result<Status, String> {
-    remote.status()
+pub async fn remote_status(app: AppHandle, remote: State<'_, Remote>) -> Result<Status, String> {
+    remote.status(&app)
 }
 
 /// "Pair a phone": a new QR code and code (the old ones stop working).
 #[tauri::command]
-pub async fn remote_pair(remote: State<'_, Remote>) -> Result<Status, String> {
+pub async fn remote_pair(app: AppHandle, remote: State<'_, Remote>) -> Result<Status, String> {
     {
         let mut inner = remote.lock()?;
         if inner.server.is_some() {
             Remote::open_pairing(&mut inner)?;
         }
     }
-    remote.status()
+    remote.status(&app)
 }
 
 /// "Disconnect all": every paired phone has to pair again.
 #[tauri::command]
-pub async fn remote_disconnect_all(remote: State<'_, Remote>) -> Result<Status, String> {
+pub async fn remote_disconnect_all(app: AppHandle, remote: State<'_, Remote>) -> Result<Status, String> {
     remote.lock()?.guard.clear();
+    remember(&app);
     remote.bump();
-    remote.status()
+    remote.status(&app)
 }
 
 /// What the player shows (None once it closes).
@@ -622,9 +742,23 @@ pub async fn remote_picker_details(remote: State<'_, Remote>, id: u64, details: 
     Ok(())
 }
 
+/// The sources found for request `id` (a phone's `sources`), to watch on the phone; older requests' are dropped.
+#[tauri::command]
+pub async fn remote_phone_sources(remote: State<'_, Remote>, id: u64, sources: Vec<phone_stream::PhoneSource>, resume: Option<f64>, languages: Option<phone_stream::Languages>, failed: bool) -> Result<(), String> {
+    if remote.lock()?.sources.set(id, sources, resume, languages, failed)? {
+        remote.bump();
+    }
+    Ok(())
+}
+
 /// Hands a checked command to the page (Orbit Connect's player commands come this way too).
 pub(crate) fn send_command(app: &AppHandle, command: &Command) {
     let _ = app.emit_to("main", COMMAND_EVENT, command);
+}
+
+/// How far the phone got watching sources request `sources`, handed to the page to record.
+pub(crate) fn send_progress(app: &AppHandle, sources: u64, position: f64, duration: f64) {
+    let _ = app.emit_to("main", PROGRESS_EVENT, serde_json::json!({ "sources": sources, "position": position, "duration": duration }));
 }
 
 fn announce(app: &AppHandle, reason: &str) {
@@ -704,6 +838,34 @@ mod tests {
     }
 
     #[test]
+    fn phones_paired_after_a_network_move_are_kept_at_the_next_start() {
+        let file = std::env::temp_dir().join(format!("orbit-remote-address-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        assert!(same_address(&file, "192.168.1.20:51234"), "nothing noted yet");
+        // Another Wi-Fi: the remote moves (follow_network), forgets its phones, and a phone pairs there.
+        note_address(&file, "10.0.0.7:51234");
+        // Orbit closes and starts again there: that phone's session is for this address, so it's kept.
+        assert!(same_address(&file, "10.0.0.7:51234"));
+        assert!(!same_address(&file, "192.168.1.20:51234"));
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn phones_paired_after_starting_off_at_a_new_address_are_kept_at_the_next_start() {
+        let file = std::env::temp_dir().join(format!("orbit-remote-address-off-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        // On at one address (noted there), then turned off.
+        note_address(&file, "192.168.1.20:51234");
+        // Later, at a new address, it's turned on (nothing saved: it was off) and a phone pairs there.
+        assert!(!keeps_saved(false, &file, "192.168.1.35:51234"));
+        // Orbit closes with it on and starts again at the same address: that phone is kept.
+        assert!(keeps_saved(true, &file, "192.168.1.35:51234"));
+        // At another address it isn't.
+        assert!(!keeps_saved(true, &file, "10.0.0.7:51234"));
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
     fn turning_off_stops_the_network_watcher() {
         let remote = Remote::default();
         let watching = remote.inner.lock().unwrap().generation;
@@ -739,6 +901,16 @@ mod tests {
         assert!(remote.snapshot().contains(r#""search":null"#));
         let inner = remote.inner.lock().unwrap();
         assert_eq!((inner.search.id, inner.search.results.len()), (3, 0));
+    }
+
+    #[test]
+    fn turning_the_remote_off_keeps_the_search_id() {
+        let remote = Remote::default();
+        remote.inner.lock().unwrap().search = Search { id: 3, query: "q".into(), done: true, failed: false, results: vec![FoundTitle { name: "A".into(), year: None, kind: "movie".into(), poster: None }] };
+        remote.shutdown();
+        // The page drops results older than the newest it has seen (3): once on again, the next search is 4, not 1.
+        let inner = remote.inner.lock().unwrap();
+        assert_eq!((inner.search.id, inner.search.query.as_str(), inner.search.results.len()), (3, "", 0));
     }
 
     #[test]

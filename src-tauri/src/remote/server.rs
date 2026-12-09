@@ -1,6 +1,8 @@
 //! The phone remote's web server: HTTP/1 on this PC's private home-network
 //! address only (see `checks::pick_lan`), at a random port, while the remote
-//! is on. Every request passes the checks in checks.rs first; the API needs a
+//! is on. With Tailscale running, on this PC's Tailscale address too (the
+//! same port), so a phone on the same tailnet reaches it away from home:
+//! Tailscale's own network, never the internet. Every request passes the checks in checks.rs first; the API needs a
 //! paired phone's session cookie, except the page itself, its words and pairing.
 
 use std::convert::Infallible;
@@ -25,7 +27,8 @@ use super::checks;
 use super::command::{self, Command, Refusal};
 use super::guard::{Offer, PairError, SESSION_MAX};
 use super::picker::{ShelfKind, kind_key};
-use super::{Remote, announce, random_hex, send_command};
+use super::phone_stream;
+use super::{Remote, announce, random_hex, remember, send_command, send_progress};
 
 /// Connections open at once (each phone's live updates hold one).
 const MAX_CONNECTIONS: usize = 24;
@@ -48,16 +51,20 @@ const INDEX_HTML: &str = include_str!("page/index.html");
 const REMOTE_CSS: &str = include_str!("page/remote.css");
 const REMOTE_JS: &str = include_str!("page/remote.js");
 const ICON_SVG: &str = include_str!("page/icon.svg");
+/// What a phone shows for the page on its Home Screen (iOS wants a PNG).
+const TOUCH_ICON: &[u8] = include_bytes!("../../icons/128x128@2x.png");
 
-/// The page may load only its own script, styles and images, from this server:
+/// The page may load only its own script, styles, images and video, from this server:
 /// no inline script, nothing third-party, no framing (clickjacking a remote).
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 type Body = Either<Full<Bytes>, Channel<Bytes>>;
 
 /// A server that's running. Dropping it stops it, closing every connection.
 pub struct Running {
     pub addr: SocketAddrV4,
+    /// Where it listens on Tailscale too, when Tailscale was running.
+    pub tailnet: Option<SocketAddrV4>,
     stop: watch::Sender<bool>,
 }
 
@@ -100,6 +107,16 @@ pub(crate) fn lan_address() -> Option<Ipv4Addr> {
     checks::pick_lan(primary, &all)
 }
 
+/// This PC's Tailscale address (100.64.0.0/10, on Tailscale's own adapter), when Tailscale is running.
+/// Only that adapter's: a mobile network's carrier-grade NAT uses the same range.
+pub(crate) fn tailscale_address() -> Option<Ipv4Addr> {
+    let interfaces = <network_interface::NetworkInterface as network_interface::NetworkInterfaceConfig>::show().ok()?;
+    interfaces.into_iter().filter(|i| i.name.to_ascii_lowercase().contains("tailscale")).flat_map(|i| i.addr).find_map(|a| match a.ip() {
+        IpAddr::V4(ip) if checks::is_tailnet(ip) => Some(ip),
+        _ => None,
+    })
+}
+
 /// A random port in the dynamic range, so an old link or a scan of usual ports finds nothing.
 pub(crate) async fn bind(ip: Ipv4Addr) -> Result<TcpListener, String> {
     for _ in 0..8 {
@@ -115,12 +132,40 @@ pub(crate) async fn bind(ip: Ipv4Addr) -> Result<TcpListener, String> {
 
 pub async fn start(app: AppHandle) -> Result<Running, String> {
     let ip = lan_address().ok_or_else(|| crate::user_error::coded("remote.no-network", &[]))?;
-    let listener = bind(ip).await?;
+    // The same port as last time when it's free, so a page added to a phone's Home Screen still opens
+    // (random once, then kept: a scan of usual ports still finds nothing).
+    let saved = app.path().app_data_dir().ok().map(|dir| dir.join("phone-remote-port"));
+    let last: Option<u16> = saved.as_ref().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| text.trim().parse().ok()).filter(|port| *port >= 49152);
+    let listener = match last {
+        Some(port) => match TcpListener::bind((ip, port)).await {
+            Ok(listener) => listener,
+            Err(_) => bind(ip).await?,
+        },
+        None => bind(ip).await?,
+    };
+    if let (Some(file), Ok(addr)) = (saved, listener.local_addr()) {
+        let _ = std::fs::write(file, addr.port().to_string());
+    }
     let SocketAddr::V4(addr) = listener.local_addr().map_err(|e| e.to_string())? else { return Err("unexpected address".into()) };
     let (stop, stopped) = watch::channel(false);
+    // Tailscale's address, at the same port when it's free there (a phone's link then differs only in the address).
+    let mut tailnet = None;
+    if let Some(ip) = tailscale_address() {
+        let bound = match TcpListener::bind((ip, addr.port())).await {
+            Ok(listener) => Ok(listener),
+            Err(_) => bind(ip).await,
+        };
+        if let Ok(listener) = bound
+            && let Ok(SocketAddr::V4(at)) = listener.local_addr()
+        {
+            let site = Arc::new(Site { app: app.clone(), host: at.to_string(), origin: format!("http://{at}"), stopped: stopped.clone() });
+            tauri::async_runtime::spawn(accept(listener, site, stopped.clone()));
+            tailnet = Some(at);
+        }
+    }
     let site = Arc::new(Site { app, host: addr.to_string(), origin: format!("http://{addr}"), stopped: stopped.clone() });
     tauri::async_runtime::spawn(accept(listener, site, stopped));
-    Ok(Running { addr, stop })
+    Ok(Running { addr, tailnet, stop })
 }
 
 async fn accept(listener: TcpListener, site: Arc<Site>, mut stopped: watch::Receiver<bool>) {
@@ -221,6 +266,7 @@ async fn handle(request: Request<Incoming>, site: &Site) -> Response<Body> {
         (Method::GET, "/remote.css") => full(StatusCode::OK, Some("text/css; charset=utf-8"), REMOTE_CSS),
         (Method::GET, "/remote.js") => full(StatusCode::OK, Some("text/javascript; charset=utf-8"), REMOTE_JS),
         (Method::GET, "/icon.svg") => full(StatusCode::OK, Some("image/svg+xml"), ICON_SVG),
+        (Method::GET, "/apple-touch-icon.png") => full(StatusCode::OK, Some("image/png"), TOUCH_ICON),
         // The page's words: nothing private, needed before pairing.
         (Method::GET, "/api/strings") => json(StatusCode::OK, remote.strings_json()),
         (Method::GET, "/api/session") => {
@@ -232,6 +278,7 @@ async fn handle(request: Request<Incoming>, site: &Site) -> Response<Body> {
             let forgot = session.as_deref().is_some_and(|s| remote.lock().is_ok_and(|mut inner| inner.guard.forget(s)));
             // Nothing changed without a session: an unpaired visitor can't make Orbit announce it.
             if forgot {
+                remember(&site.app);
                 remote.bump();
                 announce(&site.app, "forgot");
             }
@@ -257,6 +304,25 @@ async fn handle(request: Request<Incoming>, site: &Site) -> Response<Body> {
             Some(s) => art(site, &s, p).await,
             None => empty(StatusCode::UNAUTHORIZED),
         },
+        (Method::POST, "/api/watch") => match session {
+            Some(s) => watch_start(request, site, &s).await,
+            None => empty(StatusCode::UNAUTHORIZED),
+        },
+        (Method::POST, "/api/watch/stop") => match session {
+            Some(s) if refusal(&remote, &s).is_none() => {
+                if let Ok(mut inner) = remote.lock() {
+                    phone_stream::end(&site.app, &mut inner);
+                }
+                empty(StatusCode::NO_CONTENT)
+            }
+            _ => empty(StatusCode::UNAUTHORIZED),
+        },
+        (Method::POST, "/api/watch/progress") => match session {
+            Some(s) => watch_progress(request, site, &s).await,
+            None => empty(StatusCode::UNAUTHORIZED),
+        },
+        // A stream's own files: its random token is the key (see phone_stream.rs).
+        (Method::GET, p) if p.starts_with("/watch/") => stream_file(site, p).await,
         _ => empty(StatusCode::NOT_FOUND),
     }
 }
@@ -290,6 +356,7 @@ async fn pair(request: Request<Incoming>, site: &Site) -> Response<Body> {
     };
     match outcome {
         Ok(()) => {
+            remember(&site.app);
             remote.bump();
             announce(&site.app, "paired");
             let mut response = empty(StatusCode::NO_CONTENT);
@@ -348,13 +415,15 @@ async fn command(request: Request<Incoming>, site: &Site, session: &str) -> Resp
             Ok(Command::Mood { id, mood }) => inner.picker.begin_shelf(ShelfKind::Mood, *id, mood.clone()),
             Ok(Command::Surprise { id, media }) => inner.picker.begin_shelf(ShelfKind::Surprise, *id, kind_key(*media)),
             Ok(Command::Details { id, from, shelf, row, index }) => inner.picker.begin_details(*id, *from, *shelf, *row, *index),
+            Ok(Command::Find { id, query }) => inner.picker.begin_shelf(ShelfKind::Search, *id, query.clone()),
+            Ok(Command::Sources { id, .. }) => inner.sources.begin(*id),
             _ => {}
         }
         parsed
     };
     match parsed {
         Ok(cmd) => {
-            if matches!(cmd, Command::Search { .. } | Command::Browse { .. } | Command::Mood { .. } | Command::Surprise { .. } | Command::Details { .. }) {
+            if matches!(cmd, Command::Search { .. } | Command::Browse { .. } | Command::Mood { .. } | Command::Surprise { .. } | Command::Details { .. } | Command::Find { .. } | Command::Sources { .. }) {
                 remote.bump();
             }
             send_command(&site.app, &cmd);
@@ -363,6 +432,81 @@ async fn command(request: Request<Incoming>, site: &Site, session: &str) -> Resp
         Err(Refusal::NotNow) => empty(StatusCode::CONFLICT),
         Err(Refusal::Invalid) => empty(StatusCode::BAD_REQUEST),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WatchRequest {
+    /// The sources request whose list the phone picked from, and the source's place in it.
+    sources: u64,
+    index: usize,
+    /// Seconds into the video.
+    #[serde(default)]
+    start: f64,
+    /// The audio and subtitle tracks to play.
+    #[serde(default)]
+    tracks: phone_stream::TrackWish,
+}
+
+/// Starts streaming a source to the phone (phone_stream.rs); answers once the first seconds are ready.
+async fn watch_start(request: Request<Incoming>, site: &Site, session: &str) -> Response<Body> {
+    let remote = site.app.state::<Remote>();
+    if let Some(status) = refusal(&remote, session) {
+        return empty(status);
+    }
+    let Some(bytes) = body(request, 512).await else { return empty(StatusCode::BAD_REQUEST) };
+    let Ok(asked) = serde_json::from_slice::<WatchRequest>(&bytes) else { return empty(StatusCode::BAD_REQUEST) };
+    if !asked.start.is_finite() || !(0.0..=7.0 * 24.0 * 3600.0).contains(&asked.start) {
+        return empty(StatusCode::BAD_REQUEST);
+    }
+    match phone_stream::start(&site.app, asked.sources, asked.index, asked.start, &asked.tracks).await {
+        Ok(started) => json(StatusCode::OK, serde_json::to_string(&started).unwrap_or_default()),
+        // "gone": the list changed meanwhile; "no-ffmpeg": this PC can't stream; the rest, the source itself.
+        Err(reason) => {
+            let reason = if ["gone", "no-ffmpeg", "unreachable", "unplayable", "failed", "slow"].contains(&reason.as_str()) { reason } else { "failed".to_owned() };
+            error(if reason == "gone" { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY }, &reason)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProgressReport {
+    sources: u64,
+    position: f64,
+    duration: f64,
+}
+
+/// How far the phone got in what it watches (a while into it, on pause and on closing): Orbit
+/// records it as its own player does, for Continue Watching. Only for the sources held now.
+async fn watch_progress(request: Request<Incoming>, site: &Site, session: &str) -> Response<Body> {
+    let remote = site.app.state::<Remote>();
+    if let Some(status) = refusal(&remote, session) {
+        return empty(status);
+    }
+    let Some(bytes) = body(request, 256).await else { return empty(StatusCode::BAD_REQUEST) };
+    let Ok(report) = serde_json::from_slice::<ProgressReport>(&bytes) else { return empty(StatusCode::BAD_REQUEST) };
+    let week = 7.0 * 24.0 * 3600.0;
+    if !(report.duration.is_finite() && report.duration > 0.0 && report.duration <= week && report.position.is_finite() && (0.0..=report.duration).contains(&report.position)) {
+        return empty(StatusCode::BAD_REQUEST);
+    }
+    if !remote.lock().is_ok_and(|inner| inner.sources.holds(report.sources)) {
+        return empty(StatusCode::CONFLICT);
+    }
+    send_progress(&site.app, report.sources, report.position, report.duration);
+    empty(StatusCode::NO_CONTENT)
+}
+
+/// One of the stream's files, `/watch/<token>/<name>`.
+async fn stream_file(site: &Site, path: &str) -> Response<Body> {
+    let mut parts = path.trim_start_matches("/watch/").splitn(2, '/');
+    let (Some(token), Some(name)) = (parts.next(), parts.next()) else { return empty(StatusCode::NOT_FOUND) };
+    let Some(kind) = phone_stream::file_type(name).filter(|_| phone_stream::token_ok(token)) else { return empty(StatusCode::NOT_FOUND) };
+    let remote = site.app.state::<Remote>();
+    let folder = remote.lock().ok().and_then(|mut inner| inner.watching.as_mut().and_then(|w| w.folder_for(token, Instant::now())));
+    let Some(folder) = folder else { return empty(StatusCode::NOT_FOUND) };
+    let Ok(bytes) = tokio::fs::read(folder.join(name)).await else { return empty(StatusCode::NOT_FOUND) };
+    full(StatusCode::OK, Some(kind), bytes)
 }
 
 /// Live updates (server-sent events): the state now, then again each time it

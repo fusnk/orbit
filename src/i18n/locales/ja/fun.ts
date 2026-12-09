@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': '空の検索欄に、検索の例を順番に表示します。',
   'fun.settings.seasonal': '季節の演出',
   'fun.settings.seasonal-hint': "ハロウィン、感謝祭、クリスマスの時期に、ロゴの横に小さなマーク、ホームと作品ページにあたたかな光、ホームにその季節の映画、読み込み中の季節のひとことが加わります。「視覚効果を減らす」がオンのときはマークと光を表示しません。",
+  'fun.settings.snow': "クリスマスの雪",
+  'fun.settings.snow-hint': "クリスマスの時期に、ページの上をゆっくり雪が舞い、ポスターの上に少し雪が積もります。プレーヤーでは表示しません。「季節の演出」がオンのときだけ。「動きを減らす」がオンのときは雪が止まり、「視覚効果を減らす」がオンのときはどちらも表示しません。",
   'fun.seasonal.halloween': 'ハッピーハロウィン',
   'fun.seasonal.winter': '素敵なホリデーを',
   'fun.seasonal.thanksgiving': "ハッピー・サンクスギビング",

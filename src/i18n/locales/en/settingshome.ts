@@ -43,6 +43,7 @@ export const settingshome = {
   'settingshome.updates.idle-manual-auto': 'Orbit checks only when you ask, and installs an update when you quit.',
   'settingshome.updates.checking': 'Checking for updates…',
   'settingshome.updates.up-to-date': 'Orbit is up to date.',
+  'settingshome.updates.no-build': 'There’s no update for this computer yet. Orbit will look again later.',
   'settingshome.updates.downloading': 'Downloading Orbit {version}…',
   'settingshome.updates.failed': 'Couldn’t check for updates. Try again later.',
   'settingshome.updates.download-failed': 'Couldn’t download Orbit {version}. Orbit will try again later.',

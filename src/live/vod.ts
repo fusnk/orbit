@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Stream } from '../addons/types';
-import type { Title } from '../catalog/titles';
+import { yearSpan, type Title } from '../catalog/titles';
 import { t } from '../i18n';
 import { settings } from '../lib/ipc';
 
@@ -11,8 +11,8 @@ const vodSourcesOn = () => settings.get(VOD_SOURCES_KEY).then(parseVodSources, (
 
 type MatchTitle = Pick<Title, 'id' | 'type' | 'name' | 'year'>;
 export function vodRequest(title: MatchTitle, episode?: { season: number; number: number }) {
-  const year = title.year?.match(/^(\d{4})(?:\D|$)/)?.[1];
-  return { id: title.id, name: title.name, year: year ? Number(year) : null, season: episode?.season ?? null, episode: episode?.number ?? null };
+  const year = yearSpan(title.year)?.from;
+  return { id: title.id, name: title.name, year: year ?? null, season: episode?.season ?? null, episode: episode?.number ?? null };
 }
 
 export interface VodSource {

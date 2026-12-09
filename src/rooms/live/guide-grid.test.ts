@@ -1,11 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { besideColumn, dayFrom, firstShowing, keptScrollLeft, sameTimeOn, slotStart } from './guide-grid';
+import { besideColumn, dayFrom, firstShowing, keptScrollLeft, nowScrollLeft, sameTimeOn, slotStart } from './guide-grid';
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 describe('guide grid time', () => {
+  it('opens at the half hour before now, so what ended earlier is cut cleanly rather than leaving word ends', () => {
+    vi.stubEnv('TZ', 'UTC');
+    const from = Date.UTC(2026, 10, 1, 5, 0) / 1000;
+    const at = (h: number, m: number) => Date.UTC(2026, 10, 1, h, m) / 1000;
+    // 5:50 on a wide guide: 5:30 at the edge (100px of what's on before now), not 5:26 with 5:00's ends showing.
+    expect(nowScrollLeft(at(5, 50), from, 1600)).toBe(150);
+    // 5:35: 5:30 would put now against the edge, so 5:00, if the guide is wide enough to show both.
+    expect(nowScrollLeft(at(5, 35), from, 1600)).toBe(0);
+    // Too narrow for that: the usual lead before now.
+    expect(nowScrollLeft(at(5, 35), from, 500)).toBeCloseTo(175 - 280 / 3);
+  });
+
   it('starts slots on the local half hour', () => {
     // Nepal is UTC+5:45: 10:00 UTC is 15:45 there, so the slot starts at 15:30 local (09:45 UTC).
     vi.stubEnv('TZ', 'Asia/Kathmandu');

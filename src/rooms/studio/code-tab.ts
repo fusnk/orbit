@@ -18,8 +18,17 @@ import type { Change } from './look-tab';
 const APPLY_MS = 300;
 const INDENT = '  ';
 
+/**
+ * The menu's names, for the bar on screen: Orbit Arc, Premiere and Afterglow (and Glass with its tint) draw the Arc
+ * bar (app/arc-bar.ts), the others the title bar's nav (app/nav.ts). Listing only the second sent a theme maker
+ * styling `.nav-item` in the stock Look to names that aren't there.
+ */
+const NAV_CLASSES = ['.titlebar', '.nav', '.nav-item', '.nav-item.active', '.nav-indicator', '.nav-label', '.wordmark'];
+export const ARC_BAR_CLASSES = ['.titlebar.arc-bar', '.ab-capsule', '.ab-brand', '.ab-links', '.ab-tab', '.ab-tab.active', '.ab-tab-label', '.ab-actions'];
+const arcBarShown = () => !!document.querySelector('.titlebar.arc-bar');
+
 const CHEAT_SHEET: [MessageKey, string[]][] = [
-  ['studio.cheat.nav', ['.titlebar', '.nav', '.nav-item', '.nav-item.active', '.nav-indicator', '.nav-label', '.wordmark']],
+  ['studio.cheat.nav', NAV_CLASSES],
   ['studio.cheat.cards', ['.card', '.poster-card', '.poster-frame', '.continue-card', '.card-title', '.card-sub']],
   ['studio.cheat.rows', ['.rail', '.rail-header', '.rail-heading', '.rail-track']],
   ['studio.cheat.hero', ['.hero', '.hero-title', '.hero-meta', '.hero-actions']],
@@ -47,7 +56,7 @@ export function codeTab(look: Look, change: Change): { element: HTMLElement; flu
   });
   editor.value = look.css;
   const count = h('span', { class: 'studio-css-count', 'aria-live': 'polite' });
-  const kb = (bytes: number) => new Intl.NumberFormat(locale(), bytes < 1024 ? { style: 'unit', unit: 'byte' } : { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 }).format(bytes < 1024 ? bytes : bytes / 1024);
+  const kb = (bytes: number) => new Intl.NumberFormat(locale(), bytes < 1024 ? { style: 'unit', unit: 'byte', unitDisplay: 'long' } : { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 }).format(bytes < 1024 ? bytes : bytes / 1024);
 
   const editing = (on: boolean) => {
     editor.readOnly = !on;
@@ -60,7 +69,8 @@ export function codeTab(look: Look, change: Change): { element: HTMLElement; flu
   let pending: (() => void) | undefined;
   function showCount(text: string): boolean {
     const fits = cssFits(text);
-    count.textContent = fits ? t('studio.code.count', { chars: text.length, size: kb(cssBytes(text)), max: kb(CSS_MAX_BYTES) }) : t('studio.code.too-large', { max: kb(CSS_MAX_BYTES) });
+    // The size as stored, less the two quotes around it: an empty box read "0 characters · 2 bytes".
+    count.textContent = fits ? t('studio.code.count', { chars: text.length, size: kb(cssBytes(text) - 2), max: kb(CSS_MAX_BYTES) }) : t('studio.code.too-large', { max: kb(CSS_MAX_BYTES) });
     count.classList.toggle('over', !fits);
     return fits;
   }
@@ -127,7 +137,7 @@ export function codeTab(look: Look, change: Change): { element: HTMLElement; flu
     section(
       t('studio.cheat.heading'),
       h('p', { class: 'studio-field-hint' }, t('studio.cheat.hint')),
-      h('dl', { class: 'studio-cheats' }, ...CHEAT_SHEET.flatMap(([title, names]) => [h('dt', {}, t(title)), h('dd', {}, ...names.map((name) => h('code', { class: 'selectable' }, name)))])),
+      h('dl', { class: 'studio-cheats' }, ...CHEAT_SHEET.map(([title, names]): [MessageKey, string[]] => [title, names === NAV_CLASSES && arcBarShown() ? ARC_BAR_CLASSES : names]).flatMap(([title, names]) => [h('dt', {}, t(title)), h('dd', {}, ...names.map((name) => h('code', { class: 'selectable' }, name)))])),
     ),
   );
   return { element, flush: () => pending?.() };

@@ -19,6 +19,18 @@ export function dayPart(hour: number): DayPart {
   return 'night';
 }
 
+/** The day a time of day belongs to: the small hours are still the night before ("Saturday night" at 1 am Sunday). */
+export function greetingDay(now: Date): Date {
+  return now.getHours() < 5 ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12) : now;
+}
+
+/** Whole minutes left until midnight, in the evening only (from 5 pm): null earlier and after midnight. */
+export function minutesToMidnight(now: Date): number | null {
+  if (now.getHours() < 17) return null;
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return Math.max(1, Math.round((midnight.getTime() - now.getTime()) / 60_000));
+}
+
 // ── Card tags ────────────────────────────────────────────────────────────
 
 export type CardTag = 'new-season' | 'new-episode';
@@ -32,9 +44,11 @@ type Aired = Pick<AlertItem, 'titleId' | 'season' | 'episode' | 'airedAt' | 'exa
  * A series' tag from the new-episode alerts already loaded (no lookups of
  * its own): "New season" when a later season's first episode aired in the
  * last week, else "New episode" when any episode did; null otherwise.
+ * Episodes already watched (`seen`, "season:episode") don't count: a show
+ * caught up on its newest episode still read "New episode".
  */
-export function cardTag(titleId: string, items: readonly Aired[], now: number): CardTag | null {
-  const recent = items.filter((item) => item.titleId === titleId && item.airedAt <= now && now - item.airedAt <= NEW_EPISODE_MS);
+export function cardTag(titleId: string, items: readonly Aired[], now: number, seen: ReadonlySet<string> = new Set()): CardTag | null {
+  const recent = items.filter((item) => item.titleId === titleId && item.airedAt <= now && now - item.airedAt <= NEW_EPISODE_MS && !seen.has(`${item.season}:${item.episode}`));
   if (!recent.length) return null;
   return recent.some((item) => item.season > 1 && item.episode === 1) ? 'new-season' : 'new-episode';
 }
@@ -51,6 +65,26 @@ export function latestEpisode(titleId: string, items: readonly Aired[], now: num
 
 /** "S14.E19" (the date is added by the caller, in the person's language). */
 export const episodeCode = (item: Pick<Aired, 'season' | 'episode'>): string => `S${item.season}.E${item.episode}`;
+
+// ── The banner's honours ──────────────────────────────────────────────────
+
+export interface Honour {
+  award: 'oscars' | 'emmys';
+  count: number;
+}
+
+/**
+ * The Oscars or Primetime Emmys a title won, from the awards line Cinemeta
+ * gives a title's details ("Won 4 Primetime Emmys. 59 wins & 160 nominations
+ * total"); only wins, never nominations. Null for anything else.
+ */
+export function honourOf(awards: string | undefined): Honour | null {
+  const won = /\bWon (\d{1,3}) (Oscars?|Primetime Emmys?)\b/i.exec(awards ?? '');
+  if (!won) return null;
+  const count = Number(won[1]);
+  if (!count) return null;
+  return { award: /oscar/i.test(won[2]!) ? 'oscars' : 'emmys', count };
+}
 
 // ── Mood chips ───────────────────────────────────────────────────────────
 

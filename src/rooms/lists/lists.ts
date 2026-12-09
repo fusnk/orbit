@@ -5,8 +5,10 @@
  */
 import { markActivity } from '../../app/activity';
 import { VIEW_DISCARDED, type RoomContext } from '../../app/router';
+import { shownNow } from '../../catalog/parental';
 import type { Title } from '../../catalog/titles';
 import { artImage } from '../../components/cards';
+import { icon, type IconName } from '../../components/icons';
 import { openDrawer } from '../../components/drawer';
 import { createSwitch } from '../../components/switch';
 import { beginEditing, createTextField } from '../../components/text-field';
@@ -20,12 +22,40 @@ import { titleHandlers } from '../detail/open';
 import { titleCard } from '../title-card';
 import './lists.css';
 import { codedText, errorText } from '../../components/state-message';
+import { arm, confirmed } from '../../lib/confirm-press';
 
 const failed = (err: unknown) => toast(errorText(err));
 
 /** A title that couldn't be added to or taken out of a list: Rust's own words (a full list), else which change didn't happen. */
 const changeFailed = (err: unknown, list: CustomList, title: Title, added: boolean) =>
   toast(codedText(err) ?? t(added ? 'titles.lists.update-failed-add' : 'titles.lists.update-failed-remove', { list: list.name, title: title.name }));
+
+/**
+ * The head of the Add to list / collection drawers: the title's poster beside the drawer's name and the title's,
+ * so it's plain what is being added.
+ */
+export function pickerHead(heading: string, title: Title): HTMLElement {
+  const poster = h('span', { class: 'list-picker-poster', 'aria-hidden': 'true' }, icon('film'));
+  if (title.poster) poster.append(artImage(title.poster, 'list-picker-poster-img'));
+  return h('div', { class: 'list-picker-head' }, poster, h('div', { class: 'list-picker-heading' }, h('h2', { class: 'list-picker-title' }, heading), h('p', { class: 'list-picker-name', dir: 'auto' }, title.name)));
+}
+
+/**
+ * A list's (or collection's) row in those drawers: its icon, its name over how many titles it holds, and a round
+ * tick in place of the switch's track. The count follows the tick, including a change that's put back after failing.
+ */
+export function pickerRow(toggle: HTMLButtonElement, glyph: IconName, count: (on: boolean) => string): HTMLButtonElement {
+  const label = toggle.querySelector('.switch-label')!;
+  const sub = h('span', { class: 'list-pick-count' });
+  label.after(sub);
+  label.before(h('span', { class: 'list-pick-icon', 'aria-hidden': 'true' }, icon(glyph)));
+  toggle.querySelector('.switch-track')!.replaceChildren(icon('check'));
+  toggle.classList.add('list-pick');
+  const sync = () => (sub.textContent = count(toggle.getAttribute('aria-checked') === 'true'));
+  new MutationObserver(sync).observe(toggle, { attributes: true, attributeFilter: ['aria-checked'] });
+  sync();
+  return toggle;
+}
 
 /** A side drawer: one switch per list for `title`, and a field to make a new list with it. */
 export function openListPicker(title: Title): void {
@@ -67,8 +97,9 @@ export function openListPicker(title: Title): void {
                 changeFailed(err, list, title, on);
               }),
             );
-            toggle.classList.add('wide');
-            return toggle;
+            // Counted as the list's tile and page count it: titles the profile may see (not blocked, nor over its limit).
+            const others = shownNow(list.titles.filter((t) => t.id !== title.id), (t) => t, draw).length;
+            return pickerRow(toggle, 'list', (on) => tn('titles.lists.count', others + (on ? 1 : 0)));
           })
         : [h('p', { class: 'muted' }, t('titles.lists.none'))]),
     );
@@ -78,8 +109,7 @@ export function openListPicker(title: Title): void {
   const content = h(
     'div',
     { class: 'list-picker' },
-    h('h2', { class: 'list-picker-title' }, t('titles.lists.add-title')),
-    h('p', { class: 'muted' }, title.name),
+    pickerHead(t('titles.lists.add-title'), title),
     rows,
     h('div', { class: 'list-picker-new' }, name, createButton),
     h('div', { class: 'list-picker-actions' }, done),
@@ -89,16 +119,21 @@ export function openListPicker(title: Title): void {
   requestAnimationFrame(() => (rows.querySelector<HTMLElement>('button') ?? done).focus());
 }
 
-/** A tile for a list: up to four posters and its name and size. */
-export function listTile(list: CustomList, onOpen: () => void): HTMLElement {
-  const posters = list.titles.filter((t) => t.poster).slice(0, 4);
+/**
+ * A tile for a list: up to four posters and its name and size, of the titles the profile's content limit shows
+ * (catalog/parental.ts `shownNow`; `redraw` draws the tile again once ratings it waited for are in).
+ */
+export function listTile(list: CustomList, onOpen: () => void, redraw: () => void): HTMLElement {
+  const titles = shownNow(list.titles, (title) => title, redraw);
+  const posters = titles.filter((t) => t.poster).slice(0, 4);
   const tile = h(
     'button',
     // Library redraws its tiles while a list is open: Back finds this one again by it.
     { class: 'list-tile', 'data-focus-id': `list:${list.id}` },
-    h('span', { class: 'list-collage' }, ...posters.map((t) => artImage(t.poster!, 'art'))),
+    // One poster fills the cover over a blurred copy of itself; on its own it filled half and left a grey half.
+    h('span', { class: 'list-collage' }, ...(posters.length === 1 ? [artImage(posters[0]!.poster!, 'art list-collage-blur')] : []), ...posters.map((t) => artImage(t.poster!, 'art'))),
     h('span', { class: 'list-tile-name' }, list.name),
-    h('span', { class: 'muted' }, tn('titles.lists.count', list.titles.length)),
+    h('span', { class: 'muted' }, tn('titles.lists.count', titles.length)),
   );
   tile.addEventListener('click', onOpen);
   return tile;
@@ -132,6 +167,8 @@ export function createListPage(listId: string, ctx: RoomContext): HTMLElement {
   markActivity(page, t('titles.lists.activity'));
   /** Rename or the description is being edited: the actions are a field until it's done. */
   let renaming = false;
+  /** One function, so a wait for ratings isn't queued again on every draw. */
+  const redrawShown = () => page.isConnected && draw();
 
   function draw(): void {
     const list = findList(listId);
@@ -140,23 +177,25 @@ export function createListPage(listId: string, ctx: RoomContext): HTMLElement {
       if (page.isConnected) ctx.back();
       return;
     }
+    // What the profile's content limit shows: a title it hides isn't counted or sorted (its card would hide itself).
+    const titles = shownNow(list.titles, (title) => title, redrawShown);
     heading.textContent = list.name;
-    count.textContent = tn('titles.lists.count', list.titles.length);
+    count.textContent = tn('titles.lists.count', titles.length);
     about.textContent = list.description;
     about.hidden = !list.description;
-    toolbar.hidden = list.titles.length < 2;
+    toolbar.hidden = titles.length < 2;
     if (!renaming) drawActions(list);
     // A card taken out (its menu's Remove) had focus: the one now in its place takes it.
     const cards = [...grid.children];
     const focused = cards.findIndex((card) => card.contains(document.activeElement));
     grid.replaceChildren(
-      ...(list.titles.length
-        ? sortListTitles(list.titles, sorts.get(listId) ?? 'added', locale()).map((title) => titleCard(title, () => openDetail(title), {}, (card) => withMenu(card, title, [{ label: t('titles.lists.remove'), action: () => void removeFromList(listId, title.id).catch((err: unknown) => changeFailed(err, list, title, false)) }])))
+      ...(titles.length
+        ? sortListTitles(titles, sorts.get(listId) ?? 'added', locale()).map((title) => titleCard(title, () => openDetail(title), {}, (card) => withMenu(card, title, [{ label: t('titles.lists.remove'), action: () => void removeFromList(listId, title.id).catch((err: unknown) => changeFailed(err, list, title, false)) }])))
         : [h('p', { class: 'muted' }, t('titles.lists.empty'))]),
     );
     if (focused >= 0) {
       const id = (cards[focused] as HTMLElement).dataset.focusId;
-      const again = (id && grid.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(id)}"]`)) || grid.querySelector<HTMLElement>(`.card:nth-child(${Math.min(focused, list.titles.length - 1) + 1})`);
+      const again = (id && grid.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(id)}"]`)) || grid.querySelector<HTMLElement>(`.card:nth-child(${Math.min(focused, titles.length - 1) + 1})`);
       (again ?? actions.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
     }
   }
@@ -202,10 +241,12 @@ export function createListPage(listId: string, ctx: RoomContext): HTMLElement {
     const remove = h('button', { class: 'button danger' }, t('titles.lists.delete'));
     remove.addEventListener('click', () => {
       if (!remove.dataset.armed) {
-        remove.dataset.armed = 'true';
+        arm(remove);
         remove.textContent = t('titles.lists.delete-named', { name: list.name });
         return;
       }
+      // The second press of a double-click isn't a second look.
+      if (!confirmed(remove)) return;
       void deleteList(listId).catch(failed);
     });
     remove.addEventListener('blur', () => {

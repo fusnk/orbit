@@ -9,18 +9,17 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { allowedTitles, verdictFor } from '../catalog/parental';
-import { mergeResults, rankResults, searchableCatalogs } from '../catalog/search';
-import { loadCatalog, usableAddons } from '../catalog/service';
+import { verdictFor } from '../catalog/parental';
 import type { Title } from '../catalog/titles';
 import { toast } from '../components/toast';
 import { t } from '../i18n';
-import { foundTitles, MAX_REMOTE_RESULTS, NAV_KEYS, parseRemoteCommand, type RemoteCommand } from '../lib/remote';
+import { foundTitles, NAV_KEYS, parseRemoteCommand, type RemoteCommand } from '../lib/remote';
 import { titleHandlers } from '../rooms/detail/open';
 import { reportError } from './errors';
 import { pressKey } from './gamepad';
 import { playAfterSetup } from './onboarding/gate';
-import { runPicker } from './remote-picker';
+import { findTitles } from './remote-find';
+import { phoneProgress, runPicker } from './remote-picker';
 import { remotePlayer, tellNowPlaying } from './remote-player';
 import { remoteChanged, remoteStatus, startRemote } from './remote-status';
 import type { RoomContext } from './router';
@@ -32,12 +31,8 @@ async function search(id: number, query: string): Promise<void> {
   let titles: Title[] = [];
   let failed: boolean;
   try {
-    const catalogs = await usableAddons().then(searchableCatalogs);
-    const settled = await Promise.allSettled(catalogs.map((ref) => loadCatalog(ref, [['search', query]])));
-    failed = settled.length > 0 && settled.every((outcome) => outcome.status === 'rejected');
-    const lists = settled.map((outcome) => (outcome.status === 'fulfilled' ? outcome.value : []));
     // Only what the profile's content limit allows, as Search shows.
-    titles = (await allowedTitles(rankResults(mergeResults(lists), query))).slice(0, MAX_REMOTE_RESULTS);
+    ({ titles, failed } = await findTitles(query));
   } catch (err) {
     console.warn('Phone remote: could not search', err);
     failed = true;
@@ -69,6 +64,8 @@ function run(command: RemoteCommand, handlers: ReturnType<typeof titleHandlers>)
     case 'surprise':
     case 'details':
     case 'pick':
+    case 'find':
+    case 'sources':
       return void runPicker(command, (title) => playAfterSetup(() => handlers.play(title))).catch((err: unknown) => reportError('Phone remote: could not answer the picker', err, 'warn'));
   }
   // The rest are the player's; Rust sends them only while something plays.
@@ -101,14 +98,19 @@ export function startRemoteBridge(ctx: RoomContext): void {
   // A title the phone opens or plays during first-run setup waits for it to end, as an install link does.
   const handlers = titleHandlers(ctx);
   // The window reloaded (a new language, say) while the remote kept running in Rust: nothing plays
-  // now, and the phone page gets the new language's words.
+  // now, and the phone page gets the new language's words. Left on when Orbit last closed, it's turned on again.
   tellNowPlaying(null);
   void remoteStatus()
-    .then((status) => (status.running ? startRemote() : undefined))
+    .then((status) => (status.running || status.wasOn ? startRemote() : undefined))
     .catch((err: unknown) => console.warn('Could not refresh the phone remote', err));
   void listen<unknown>('remote://command', (event) => {
     const command = parseRemoteCommand(event.payload);
     if (command) run(command, handlers);
+  });
+  // How far the phone got in what it watched itself: Continue Watching, as with Orbit's own player.
+  void listen<{ sources?: unknown; position?: unknown; duration?: unknown }>('remote://phone-progress', (event) => {
+    const { sources, position, duration } = event.payload;
+    if (typeof sources === 'number' && typeof position === 'number' && typeof duration === 'number') phoneProgress(sources, position, duration);
   });
   void listen<{ reason?: string }>('remote://changed', (event) => {
     const reason = event.payload.reason;

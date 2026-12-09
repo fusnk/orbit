@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': "Telefon kumandası",
   'remote.settings.enabled': "Telefon kumandası",
-  'remote.settings.enabled-hint': "Aynı Wi-Fi’daki telefonunun tarayıcısından Orbit’i kontrol et: oynat, duraklat, sar, ses, altyazılar, arama ve gezinmek için oklar. Sen kapatana veya Orbit’i kapatana kadar açık kalır.",
+  'remote.settings.enabled-hint': 'Orbit’i aynı Wi-Fi’deki telefonunun tarayıcısından kontrol et ya da doğrudan telefonda izle: oynat, duraklat, sar, ses, altyazı, arama ve gezinmek için oklar. Orbit yeniden başlasa bile sen kapatana kadar açık kalır.',
   'remote.settings.scan': "Eşleştirmek için telefonunun kamerasıyla tara.",
   'remote.settings.or-type': "Ya da telefonunda {address} adresini aç ve bu kodu gir:",
   'remote.settings.code': "Eşleştirme kodu",

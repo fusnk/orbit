@@ -70,21 +70,22 @@ export function parseTitleRef(query: string): TitleRef | null {
 }
 
 /**
- * An IMDb id's title from the addons (Cinemeta), as a movie or else a show.
+ * An IMDb id's title from the addons (Cinemeta), as a movie or a show.
+ * Both are asked: Cinemeta answers a show's id asked for as a movie with
+ * another film's details (Dexter's art over Greed's year, length and plot),
+ * so a show with episodes wins, and an answer about another IMDb id is never taken.
  * Throws when no addon could be asked either way (offline, say): that isn't
  * "no such title".
  */
 async function fromAddons(id: string): Promise<Title | null> {
-  let answered = false;
-  let failure: unknown;
-  for (const type of ['movie', 'series']) {
-    const found = await loadMeta(type, id).then(
-      (title) => ((answered = true), title),
-      (err: unknown) => ((failure = err), null),
-    );
-    if (found) return found;
-  }
-  if (!answered) throw failure;
+  const [movie, series] = await Promise.allSettled(['movie', 'series'].map((type) => loadMeta(type, id)));
+  // Another IMDb id is another title; an addon's own id (tmdb:…) for this one is fine.
+  const about = (result: PromiseSettledResult<Title | null>) => (result.status === 'fulfilled' && result.value && !(IMDB_ID.test(result.value.id) && result.value.id !== id) ? result.value : null);
+  const show = about(series!);
+  if (show?.seasons?.some((season) => season.episodes.length > 0)) return show;
+  const found = about(movie!) ?? show;
+  if (found) return found;
+  if (movie!.status === 'rejected' && series!.status === 'rejected') throw movie!.reason;
   return null;
 }
 

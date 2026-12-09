@@ -26,3 +26,16 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A dark logo (title-logo.ts `isDarkLogo`: black, navy, slate, deep purple) vanished on the dark art and scrims
+   every logo is shown over, and a light glow round it only turned the art grey: it's drawn light instead,
+   in its own hue (a deep purple turns lavender), brightened until it reads clearly (`--logo-lift`, set from
+   its pixels), with the page's usual shadow. Kept with effects reduced (no shadow then), as it's what makes
+   the logo readable. */
+img.logo-dark {
+  filter: invert(1) hue-rotate(180deg) brightness(var(--logo-lift, 1)) drop-shadow(0 4px 24px rgba(0, 0, 0, 0.5)) !important;
+}
+
+:root[data-effects='reduced'] img.logo-dark {
+  filter: invert(1) hue-rotate(180deg) brightness(var(--logo-lift, 1)) !important;
+}

@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} из {duration}',
   'player.controls.time-toggle': 'Показывать оставшееся или прошедшее время',
   'player.controls.episodes': 'Серии',
-  'player.controls.speed': 'Воспроизведение и изображение',
-  'player.controls.speed-value': 'Воспроизведение и изображение ({speed}×)',
+  'player.controls.speed': 'Скорость',
+  'player.controls.speed-value': 'Скорость ({speed}×)',
   'player.controls.switch-source': 'Сменить источник',
-  'player.controls.source': 'Источник:',
   'player.controls.info': 'О потоке',
 
   // Loading screen, title line
   'player.loading.episode': 'Сезон {season}, серия {episode}',
   'player.loading.from': 'Загрузка с {addon}…',
+  'player.loading.last-time': 'В прошлый раз · {episode}',
   'player.badge.live': 'Эфир',
   'player.badge.catch-up': 'Архив',
   'player.badge.trailer': 'Трейлер',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'Не удалось воспроизвести этот источник',
   'player.error.back': 'Назад',
   'player.error.another': 'Попробовать другой источник',
+  'player.misnumbered': 'Этот файл длится {minutes} мин, дольше этого эпизода: возможно, у него другая нумерация.',
   'player.error.seek': 'Не удалось перемотать',
   'player.error.skip': 'Не удалось пропустить',
   'player.error.pause': 'Не удалось поставить на паузу',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'Фильм',
   'player.presence.something': 'что-то',
   'player.presence.paused-plain': 'На паузе',
+  'player.presence.imdb': 'Открыть на IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'Этот источник не воспроизводится. Пробуем {addon} ({place} из {total})…',
   'player.failover.slow': 'Этот источник слишком долго запускался. Пробуем {addon} ({place} из {total})…',
   'player.failover.stalled': 'Этот источник перестал загружаться. Пробуем {addon} ({place} из {total})…',
   'player.failover.placeholder': 'Этот источник прислал заглушку вместо видео. Пробуем {addon} ({place} из {total})…',
+  'player.failover.too-long': 'Этот файл длиной примерно в две серии. Пробуем {addon} ({place} из {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'Тайминг субтитров {delay}',
@@ -206,6 +209,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'Не воспроизводится · слишком долгий запуск',
   'player.source.failure.stalled': 'Не воспроизводится · загрузка остановилась',
   'player.source.failure.placeholder': 'Не воспроизводится · заглушка',
+  'player.source.failure.too-long': 'Пропущено · примерно две серии',
   'player.episodes.season-group': 'Сезон',
   'player.episodes.specials': 'Спецвыпуски',
   'player.episodes.season': 'Сезон {number}',
@@ -215,7 +219,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': 'Вы смотрите',
-  'player.pause.episode': 'Сезон {season}, серия {episode} · {title}',
   'player.pause.left': 'Осталось {minutes} мин',
 
   // Resume prompt
@@ -236,6 +239,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'Далее · поиск источника…',
   'player.next-up.countdown': 'Далее · {seconds} с',
   'player.next-up.label': 'Далее',
+  'player.next-up.new-season': 'Начало {season}-го сезона',
+  'player.next-up.new-season-countdown': 'Начало {season}-го сезона · {seconds} с',
+  'player.next-up.finale-countdown': '{finale} · {seconds} с',
 
   // Torrents
   'player.torrent.looking': 'Поиск раздающих этот торрент…',
@@ -300,6 +306,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'частота кадров исправлена',
   'player.sync.split': 'скорректировано по частям',
   'player.sync.in-sync': 'Уже совпадает с видео',
+  'player.sync.check.in-sync': 'Синхронизированы с этим видео',
+  'player.sync.check.fits': 'Подходят к этому видео · сдвиг {delay}',
+  'player.sync.check.mismatch': 'Синхронизированы под другую версию',
+  'player.sync.check.switched': 'Переключено на субтитры, подходящие к этому видео',
   'player.sync.auto-done': 'Синхронизировано автоматически · {result}',
   'player.sync.label': 'Синхронизировано',
   'player.sync.error.no-subtitle': 'Сначала выберите добавленные субтитры.',
@@ -364,4 +374,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': 'Отмена',
   'player.copy-link.copied': 'Ссылка на поток скопирована',
   'player.copy-link.failed': 'Не удалось скопировать ссылку',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Предупреждение о содержании",
+  'player.advisory.nudity': "Нагота",
+  'player.advisory.violence': "Насилие",
+  'player.advisory.profanity': "Ненормативная лексика",
+  'player.advisory.alcohol': "Алкоголь/наркотики",
+  'player.advisory.frightening': "Пугающие сцены",
+  'player.advisory.severe': "Сильно",
+  'player.advisory.moderate': "Умеренно",
+  'player.advisory.mild': "Слабо",
+
 };

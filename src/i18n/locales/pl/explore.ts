@@ -154,6 +154,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'Premiera',
   'explore.filters.any-time': 'Dowolny okres',
   'explore.filters.decade': 'Lata {decade}.',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'Od {year}',
+  'explore.filters.years-until': 'Do {year}',
   'explore.filters.year': 'Rok',
   'explore.filters.any-year': 'Dowolny rok',
   'explore.filters.certification': 'Kategoria wiekowa',
@@ -169,4 +172,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'Wyczyść filtry',
   'explore.filters.empty': 'Nic nie pasuje do tych filtrów',
   'explore.filters.empty-detail': 'Spróbuj złagodzić lub usunąć niektóre z nich.',
+  'explore.for-you.title': 'Myślimy, że to pokochasz',
+  'explore.platforms.title': 'Przeglądaj według platformy',
+  'explore.themes.label': 'Rzędy tematyczne, część {n}',
+  'explore.talked-about.title': 'Wszyscy o tym mówią',
 };

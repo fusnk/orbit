@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'スマホリモコン',
   'remote.settings.enabled': 'スマホリモコン',
-  'remote.settings.enabled-hint': '同じWi-Fi上のスマホのブラウザからOrbitを操作できます：再生、一時停止、シーク、音量、字幕、検索、矢印キーでの移動。オフにするかOrbitを閉じるまでオンのままです。',
+  'remote.settings.enabled-hint': '同じWi-Fiのスマホのブラウザから Orbit を操作したり、スマホ自体で視聴したりできます：再生、一時停止、シーク、音量、字幕、検索、移動用の矢印。Orbitを再起動してもオンのままで、オフにするまで続きます。',
   'remote.settings.scan': 'スマホのカメラでスキャンしてペアリングします。',
   'remote.settings.or-type': 'または、スマホで{address}を開いて次のコードを入力してください：',
   'remote.settings.code': 'ペアリングコード',

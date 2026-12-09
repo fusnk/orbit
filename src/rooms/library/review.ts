@@ -18,9 +18,13 @@ import { clockFormat } from '../../lib/clock';
 import { h } from '../../lib/dom';
 import type { WatchStats } from '../../library/stats';
 
-/** Hours with one decimal under 10 ("2.5"), whole above. */
+/**
+ * Hours with one decimal under 10 ("2.5"), whole above. Any time watched is at least 0.1: a few minutes rounded to
+ * "0 hours" beside a month's full-height bar (it was the only month with any), as if nothing had been watched.
+ */
 export const hoursOf = (minutes: number) => {
   const hours = minutes / 60;
+  if (minutes > 0 && hours < 0.05) return 0.1;
   return hours < 10 ? Math.round(hours * 10) / 10 : Math.round(hours);
 };
 const weekdayName = new Intl.DateTimeFormat(locale(), { weekday: 'long' });

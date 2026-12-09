@@ -161,6 +161,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'Дата виходу',
   'explore.filters.any-time': 'Будь-яка',
   'explore.filters.decade': '{decade}-ті',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'З {year}',
+  'explore.filters.years-until': 'По {year} рік',
   'explore.filters.year': 'Рік',
   'explore.filters.any-year': 'Будь-який рік',
   'explore.filters.certification': 'Віковий рейтинг',
@@ -176,4 +179,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'Скинути фільтри',
   'explore.filters.empty': 'За цими фільтрами нічого не знайдено',
   'explore.filters.empty-detail': 'Спробуйте послабити або скинути деякі з них.',
+  'explore.for-you.title': 'Думаємо, вам сподобається',
+  'explore.platforms.title': 'За платформами',
+  'explore.themes.label': 'Тематичні ряди, частина {n}',
+  'explore.talked-about.title': 'Усі про це говорять',
 };

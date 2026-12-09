@@ -1,4 +1,4 @@
-import type { Title } from '../catalog/titles';
+import { isShowType, type Title } from '../catalog/titles';
 import type { Progress } from './watch';
 
 export interface AniListEpisode { id: string; season: number; episode: number }
@@ -12,7 +12,7 @@ export function animeIdentity(id: string): string | null {
 
 export function completedAnimeEpisodes(title: Pick<Title, 'id' | 'type'>, rows: readonly Progress[], paused: boolean): AniListEpisode[] {
   const id = animeIdentity(title.id);
-  if (paused || !id || title.type !== 'series') return [];
+  if (paused || !id || !isShowType(title.type)) return [];
   const seasons = new Map<number, number>();
   for (const row of rows) {
     if (row.titleId !== title.id || !row.watched || !Number.isSafeInteger(row.season) || !Number.isSafeInteger(row.episode) || row.season === null || row.episode === null || row.season < 1 || row.episode < 1) continue;

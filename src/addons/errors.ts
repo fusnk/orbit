@@ -1,5 +1,9 @@
 import { t, type MessageKey } from '../i18n';
+import { isMac } from '../lib/platform';
 import type { AddonError } from './types';
+
+/** What Rust says when the keychain wouldn't give up the data key (src-tauri/src/addons/mod.rs). */
+const KEYCHAIN_REFUSED = 'OS keychain is unavailable';
 
 export class AddonFailure extends Error {
   readonly error: AddonError;
@@ -66,7 +70,9 @@ export function describeAddonError(error: AddonError): string {
     case 'linked':
       return t('integrations.errors.linked', { owner: error.owner });
     case 'storage':
-      return t('states.cause.storage');
+      // On a Mac the key to saved data sits in the keychain, and macOS asks before handing it over.
+      // Refused, restarting alone doesn't help (as the general line says): allowing it does.
+      return t(isMac && error.message === KEYCHAIN_REFUSED ? 'states.cause.keychain-mac' : 'states.cause.storage');
   }
 }
 

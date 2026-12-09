@@ -36,7 +36,8 @@
   width: 132px;
   padding: var(--space-4) var(--space-3);
   border: 0;
-  border-radius: var(--radius-lg);
+  /* The Look's corners, like the posters beside it (sharp ones too). */
+  border-radius: var(--radius-card);
   background: var(--color-surface-raised);
   color: var(--color-text);
   font-weight: 600;
@@ -45,7 +46,12 @@
 .service-card :is(img, .service-initial) {
   width: 64px;
   height: 64px;
-  border-radius: 14px;
+  border-radius: min(14px, var(--radius-card));
+}
+
+/* A hairline round the logo: the dark ones (Peacock's, Netflix's) sank into the tile with no edge. */
+.service-card img {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-text) 14%, transparent);
 }
 
 /* No logo (or it didn't load): the service's first letter in its place. */

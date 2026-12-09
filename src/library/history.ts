@@ -39,7 +39,10 @@ const isEpisode = (row: Progress) => row.season !== null && row.episode !== null
 
 /** Rows (with their titles) as history entries, newest first; episodes of one show watched one after another on a day are one entry. */
 export function historyEntries(rows: readonly { row: Progress; title: Title }[]): HistoryEntry[] {
-  const sorted = [...rows].sort((a, b) => b.row.updatedAt - a.row.updatedAt || a.row.videoId.localeCompare(b.row.videoId));
+  // Saved at the same moment (a season marked watched): the later episode counts as the newer one,
+  // so a show's run reads E1, E2 … E12 oldest first ("…:10" sorted as text came before "…:2").
+  const later = (a: Progress, b: Progress) => (b.season ?? 0) - (a.season ?? 0) || (b.episode ?? 0) - (a.episode ?? 0);
+  const sorted = [...rows].sort((a, b) => b.row.updatedAt - a.row.updatedAt || later(a.row, b.row) || a.row.videoId.localeCompare(b.row.videoId));
   const entries: HistoryEntry[] = [];
   for (const { row, title } of sorted) {
     const last = entries[entries.length - 1];

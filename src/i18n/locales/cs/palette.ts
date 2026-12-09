@@ -5,6 +5,7 @@ export const palette: Catalog<typeof source> = {
   'palette.label': 'Paleta příkazů',
   'palette.placeholder': 'Hledat tituly, nastavení, doplňky a akce',
   // Nadpisy skupin
+  'palette.group.context': 'Tento titul',
   'palette.group.recent': 'Nedávné',
   'palette.group.suggested': 'Navrhované',
   'palette.group.yours': 'Vaše věci',
@@ -42,9 +43,14 @@ export const palette: Catalog<typeof source> = {
   'palette.action.install-addon': 'Nainstalovat doplněk…',
   'palette.action.addon-updates': 'Zkontrolovat aktualizace doplňků',
   // Nápověda kláves dole
+  'palette.context.library-add': 'Uložit na později',
+  'palette.context.library-remove': 'Odebrat ze seznamu',
+  'palette.context.download': 'Ponechat si kopii pro sledování offline',
+  'palette.context.more': 'Vybrat zdroj, přidat do seznamu a další',
   'palette.hint.move': 'Pohyb',
   'palette.hint.open': 'Otevřít',
   'palette.hint.groups': 'Další skupina',
+  'palette.hint.filter': 'Filtrovat',
   'palette.hint.close': 'Zavřít',
   // Další slova, která lidé mohou psát pro každou kategorii Nastavení
   'palette.keywords.general': 'jazyk spuštění otevřít zavřít okno lišta měřítko přiblížení pohyb efekty přístupnost upozornění oznámení záloha obnovení diagnostika protokoly import trakt letterboxd',

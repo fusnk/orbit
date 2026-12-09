@@ -59,3 +59,17 @@ describe('own servers', () => {
     expect(found).toHaveLength(3);
   });
 });
+
+describe('history paused part way through a video from a server', () => {
+  it('still tells the server the video stopped', async () => {
+    const { createOwnServerReporter } = await import('./own-servers');
+    const { setHistoryPaused } = await import('./history-pause');
+    const reporter = { status: vi.fn(), stop: vi.fn(), newFile: vi.fn() };
+    const own = createOwnServerReporter([reporter]);
+    own.status('orbit-plex://101/11', 60, false, 6000);
+    await setHistoryPaused(true);
+    own.stop();
+    expect(reporter.stop).toHaveBeenCalledTimes(1);
+    await setHistoryPaused(false);
+  });
+});

@@ -14,7 +14,7 @@ import type { Title } from '../catalog/titles';
 import { artImage } from '../components/cards';
 import { icon } from '../components/icons';
 import { pushLayer } from '../components/layers';
-import { placeMenu } from '../components/menu';
+import { followWindow, placeMenu } from '../components/menu';
 import { isRtl, locale, t, tn } from '../i18n';
 import { airedDateText, alertItems, alertPrefs, markAllRead, markRead, onAlertsChange, type AlertItem } from '../library/alerts';
 import { libraryEntries } from '../library/library';
@@ -25,10 +25,13 @@ import { pageLeft } from '../rooms/detail/page-left';
 import { playTitle } from '../rooms/detail/streams';
 import { createDetail } from '../rooms/detail';
 
-/** `ctx` is read when needed: the router is built after the title bar. */
-export function createAlertsBell(ctx: () => RoomContext): HTMLElement {
-  const badge = h('span', { class: 'alerts-badge', hidden: true });
-  const button = h('button', { class: 'round-button alerts-button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('bell'), badge);
+/**
+ * `ctx` is read when needed: the router is built after the title bar. `look` draws it for another bar
+ * (the Arc bar's dark circle and dot, arc-bar.css): its classes, its glyph and its badge's class.
+ */
+export function createAlertsBell(ctx: () => RoomContext, look: { className: string; glyph: SVGSVGElement; badgeClass: string } = { className: 'round-button alerts-button', glyph: icon('bell'), badgeClass: 'alerts-badge' }): HTMLElement {
+  const badge = h('span', { class: look.badgeClass, hidden: true });
+  const button = h('button', { class: look.className, 'data-bar': 'alerts', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, look.glyph, badge);
   button.addEventListener('click', () => openPanel(button, ctx()));
 
   const sync = () => {
@@ -36,6 +39,7 @@ export function createAlertsBell(ctx: () => RoomContext): HTMLElement {
     const shown = alertPrefs().enabled;
     button.hidden = !shown;
     badge.hidden = unread === 0;
+    button.classList.toggle('has-unread', unread > 0);
     badge.textContent = unread > 99 ? '99+' : String(unread);
     const label = unread > 0 ? tn('alerts.bell.unread', unread) : t('alerts.bell.label');
     button.setAttribute('aria-label', label);
@@ -82,6 +86,7 @@ function openPanel(anchor: HTMLElement, ctx: RoomContext): void {
     removeBack();
     removeLayer();
     stopListening();
+    stopFollowing();
     document.removeEventListener('pointerdown', onOutside, true);
     panel.remove();
     anchor.setAttribute('aria-expanded', 'false');
@@ -108,10 +113,21 @@ function openPanel(anchor: HTMLElement, ctx: RoomContext): void {
       .then((full) => left() || then(full ?? snapshot));
   };
   const render = () => {
+    // Closed: a content-limit lookup settling later asks again, but there's nothing to draw.
+    if (closed) return;
+    // Drawn again while open (an alert arrived, a rating was found): focus stays on the same button, as far as it can.
+    const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
+    const focusedItem = active?.closest<HTMLElement>('.alerts-item')?.dataset.video;
+    const focusedKind = active?.classList.contains('alerts-show') ? 'alerts-show' : 'alerts-play';
+    const focusedAt = active ? [...list.querySelectorAll('.alerts-item')].findIndex((el) => el.contains(active)) : -1;
     const items = shownAlerts(render);
+    const onMarkAll = document.activeElement === markAll;
     markAll.hidden = !items.some((item) => !item.read);
+    // Mark all read had focus and went (nothing unread now): the panel keeps it.
+    if (onMarkAll && markAll.hidden) panel.focus({ preventScroll: true });
     if (items.length === 0) {
-      list.replaceChildren(h('p', { class: 'alerts-empty' }, t('alerts.panel.empty')));
+      list.replaceChildren(h('div', { class: 'alerts-empty' }, h('span', { class: 'alerts-empty-icon', 'aria-hidden': 'true' }, icon('bell')), h('p', {}, t('alerts.panel.empty'))));
+      if (active) panel.focus({ preventScroll: true });
       return;
     }
     list.replaceChildren(
@@ -134,7 +150,7 @@ function openPanel(anchor: HTMLElement, ctx: RoomContext): void {
         });
         return h(
           'div',
-          { class: `alerts-item${item.read ? ' read' : ''}`, role: 'listitem' },
+          { class: `alerts-item${item.read ? ' read' : ''}`, role: 'listitem', 'data-video': item.videoId },
           h('div', { class: 'alerts-poster' }, item.poster ? artImage(item.poster, 'art') : ''),
           h(
             'div',
@@ -147,15 +163,24 @@ function openPanel(anchor: HTMLElement, ctx: RoomContext): void {
         );
       }),
     );
+    if (!active) return;
+    // Its alert gone (read elsewhere, or a rating found over the limit): the one now in its place, or the last.
+    const rows = [...list.querySelectorAll<HTMLElement>('.alerts-item')];
+    const same = rows.find((el) => el.dataset.video === focusedItem) ?? rows[Math.min(Math.max(focusedAt, 0), rows.length - 1)];
+    same?.querySelector<HTMLElement>(`.${focusedKind}`)?.focus({ preventScroll: true });
   };
   const stopListening = onAlertsChange(render);
   render();
 
   document.body.append(panel);
-  const { width, height } = panel.getBoundingClientRect();
-  const at = placeMenu(anchor.getBoundingClientRect(), 8, { width, height }, { width: innerWidth, height: innerHeight }, isRtl());
-  panel.style.left = `${at.left}px`;
-  panel.style.top = `${at.top}px`;
+  const place = () => {
+    const { width, height } = panel.getBoundingClientRect();
+    const at = placeMenu(anchor.getBoundingClientRect(), 8, { width, height }, { width: innerWidth, height: innerHeight }, isRtl());
+    panel.style.left = `${at.left}px`;
+    panel.style.top = `${at.top}px`;
+  };
+  place();
+  const stopFollowing = followWindow(place);
   anchor.setAttribute('aria-expanded', 'true');
   const removeLayer = pushLayer(panel, close);
   (panel.querySelector<HTMLElement>('.alerts-play, .alerts-mark-read:not([hidden])') ?? panel).focus({ preventScroll: true });

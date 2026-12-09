@@ -38,6 +38,7 @@ export const settingshome: Record<keyof typeof source, string> = {
   'settingshome.updates.idle-manual-auto': 'Orbit sprawdza tylko na twoją prośbę i instaluje aktualizację, gdy go zamykasz.',
   'settingshome.updates.checking': 'Sprawdzanie aktualizacji…',
   'settingshome.updates.up-to-date': 'Orbit jest aktualny.',
+  'settingshome.updates.no-build': 'Nie ma jeszcze aktualizacji dla tego komputera. Orbit sprawdzi ponownie później.',
   'settingshome.updates.downloading': 'Pobieranie Orbit {version}…',
   'settingshome.updates.failed': 'Nie udało się sprawdzić aktualizacji. Spróbuj później.',
   'settingshome.updates.download-failed': 'Nie udało się pobrać Orbit {version}. Orbit spróbuje ponownie później.',

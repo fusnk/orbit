@@ -131,7 +131,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': 'Klistra in en samlingsfil',
   'collections.import.read': 'Läs',
   'collections.import.choose': 'Välj en fil…',
-  'collections.import.too-large': 'Filen är för stor (samlingsfiler är under 2 MB).',
+  'collections.import.too-large': 'Filen är för stor (samlingsfiler är under 8 MB).',
   'collections.import.not-json': 'Det är ingen samlingsfil som Orbit kan läsa.',
   'collections.import.not-collections': 'Det finns inga samlingar i den filen.',
   'collections.import.found.one': '{count} samling i filen. Välj vilka som ska läggas till.',

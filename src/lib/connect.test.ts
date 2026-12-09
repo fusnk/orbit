@@ -22,6 +22,21 @@ describe('Orbit Connect status', () => {
     expect(parseConnectStatus({ ...status(true, []), prompt: { id: id('c'), name: 'TV', kind: 'tv', sas: '42', outgoing: true, waiting: false } })).toEqual(OFF);
   });
 
+  it('lists names in alphabetical order, whatever their case or accents, paired and online ones first', () => {
+    // As Rust lists them: it compares bytes, so capitals come before small letters, and accented letters after z.
+    const named = (c: string, name: string, paired: boolean, online: boolean) => ({ ...device(c, paired, online), name });
+    const read = parseConnectStatus(status(true, [
+      named('1', 'Orbit TV', true, true),
+      named('2', 'Zed’s PC', true, true),
+      named('3', 'living room', true, true),
+      named('4', 'Éric’s PC', true, true),
+      named('5', 'attic', true, false),
+      named('6', 'Bedroom', false, true),
+      named('7', 'Ávila', false, true),
+    ]));
+    expect(read.devices.map((d) => d.name)).toEqual(['Éric’s PC', 'living room', 'Orbit TV', 'Zed’s PC', 'attic', 'Ávila', 'Bedroom']);
+  });
+
   it('offers nothing while off, or for an answer that is not a status', () => {
     expect(playTargets(parseConnectStatus(status(false, [device('a', true, true)])))).toEqual([]);
     expect(parseConnectStatus(null)).toEqual(OFF);
@@ -96,6 +111,14 @@ describe('a handoff', () => {
   it('has started once the other device plays from the moment it was handed', () => {
     expect(handoffStarted(null, at('Film', 1205), 1200)).toBe(true);
     expect(handoffStarted(at('Other', 50), at('Film', 1201), 1200)).toBe(true);
+  });
+
+  it('has started when the other device was already playing it at that moment (nothing for it to change)', () => {
+    expect(handoffStarted(at('Film', 1190), at('Film', 1195), 1200)).toBe(true);
+    // The same film elsewhere in it, moved to the moment handed over.
+    expect(handoffStarted(at('Film', 10), at('Film', 1201), 1200)).toBe(true);
+    // Still elsewhere in it.
+    expect(handoffStarted(at('Film', 10), at('Film', 12), 1200)).toBe(false);
   });
 
   it('has not while the other device plays nothing, or only what it already played', () => {

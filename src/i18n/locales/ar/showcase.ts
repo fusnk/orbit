@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 /** Arabic strings for the Showcase title page layout. */
 export const showcase: Catalog<typeof source> = {
   'showcase.setting.label': 'صفحة العنوان',
-  'showcase.setting.hint': 'الكلاسيكي يبقي الصورة داخل بطاقة. العرض المميز يمدها على النافذة كلها، والتفاصيل في أقسام أسفلها.',
+  'showcase.setting.hint': 'الكلاسيكي يبقي الصورة داخل بطاقة. العرض المميز يمدها على النافذة كلها، والتفاصيل في أقسام أسفلها. اللوحة تضعها في صفحة فوق الصورة المموهة، والحلقات في قائمة.',
   'showcase.setting.classic': 'كلاسيكي',
   'showcase.setting.showcase': 'عرض مميز',
+  'showcase.setting.panel': 'لوحة',
+  'panel.more': 'المزيد',
   'showcase.start-episode': 'ابدأ م{season} · ح{episode}',
   'showcase.ends-at': 'ينتهي في {time}',
   'showcase.ends-at-hint': 'متى سينتهي إذا بدأت الآن',

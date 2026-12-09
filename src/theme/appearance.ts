@@ -6,15 +6,17 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { settings } from '../lib/ipc';
 import { isAndroid } from '../lib/platform';
 import { POSTER_RATINGS, type PosterRatings } from '../lib/poster-ratings';
 import { AUTO_EFFECTS_CHANGED, autoReason, probeFrameRate } from './auto-effects';
+import { fittedScale, SCALES } from './scale-fit';
 
 export const GLOW = { off: 0, subtle: 0.4, normal: 0.7, strong: 1 } as const;
 export const DETAIL_BACKGROUNDS = ['normal', 'blur', 'color'] as const;
-/** The title page: the hero card (Classic), or full-bleed art over sections (Showcase). */
-export const DETAIL_LAYOUTS = ['classic', 'showcase'] as const;
+/** The title page: the hero card (Classic), full-bleed art over sections (Showcase), or a sheet over the blurred art (Panel). */
+export const DETAIL_LAYOUTS = ['classic', 'showcase', 'panel'] as const;
 /**
  * Home's (and Discover's) banner: a rounded card, full width behind the nav, a tall card led by the title's logo,
  * a carousel with the titles either side peeking in, or the art as a framed picture beside the text.
@@ -24,7 +26,7 @@ export const HERO_STYLES = ['card', 'cinematic', 'spotlight', 'carousel', 'split
 export const HERO_COUNTS = [4, 5, 6, 7] as const;
 export const POSTER_SIZES = { small: 128, standard: 156, large: 188 } as const;
 export const CORNERS = { sharp: 4, classic: 12, round: 22 } as const;
-export const SCALES = [80, 90, 100, 110, 125, 150] as const;
+export { SCALES };
 export const WALLPAPER_DIMS = { light: 0.35, medium: 0.6, heavy: 0.8 } as const;
 /**
  * Card shape (Settings → Appearance): how titles are drawn wherever they're
@@ -64,12 +66,16 @@ export interface Appearance {
   /** Percent. */
   scale: (typeof SCALES)[number];
   wallpaperDim: keyof typeof WALLPAPER_DIMS;
+  /** The theme's soft blurred backdrop behind Settings (styles.css .settings-backdrop). */
+  settingsBackdrop: boolean;
   /** The old "Hide spoilers" switch: only read once, as the starting point of a profile's spoiler settings (library/spoilers.ts). */
   spoilers: boolean;
   /** The old "Hide episode descriptions" switch: as above. */
   hideEpisodeDescriptions: boolean;
   /** List a long show's episodes by story arc where TMDB has arcs (Settings → Library & Metadata). */
   storyArcs: boolean;
+  /** Show TMDB's tagline under a title's name on its page (Settings → Accounts & Services → TMDB). */
+  taglines: boolean;
   /** Show a title's logo artwork instead of its name on title pages (Settings → Library & Metadata). */
   logos: boolean;
   /** Show the best quality its sources offer (4K, HDR, Atmos…) on a title page (Settings → Appearance). */
@@ -93,7 +99,7 @@ export interface Appearance {
 }
 
 /** Out of the box (Settings → Reset this section puts these back). */
-export const APPEARANCE_DEFAULTS: Appearance = { tint: false, glow: 'normal', detailBackground: 'normal', detailLayout: 'classic', heroStyle: 'card', heroCount: 5, heroOverlap: false, posterSize: 'standard', rowStyle: 'poster', corners: 'classic', scale: 100, wallpaperDim: 'medium', spoilers: true, hideEpisodeDescriptions: false, storyArcs: false, logos: true, qualityBadges: true, ageRatings: true, whereToWatch: true, watchedMarks: true, cardActions: true, cardTitles: true, posterRatings: 'minimal', posterProvider: 'orbit', rpdbStyle: 'poster-default', motion: 'system', effects: 'auto' };
+export const APPEARANCE_DEFAULTS: Appearance = { tint: false, glow: 'normal', detailBackground: 'normal', detailLayout: 'classic', heroStyle: 'card', heroCount: 5, heroOverlap: false, posterSize: 'standard', rowStyle: 'poster', corners: 'classic', scale: 100, wallpaperDim: 'medium', settingsBackdrop: true, spoilers: true, hideEpisodeDescriptions: false, storyArcs: false, taglines: true, logos: true, qualityBadges: true, ageRatings: true, whereToWatch: true, watchedMarks: true, cardActions: true, cardTitles: true, posterRatings: 'minimal', posterProvider: 'orbit', rpdbStyle: 'poster-default', motion: 'system', effects: 'auto' };
 const KEY = 'appearance';
 
 let current: Appearance = APPEARANCE_DEFAULTS;
@@ -126,9 +132,11 @@ export function parseAppearance(value: unknown): Appearance {
     corners: pick('corners', Object.keys(CORNERS) as Appearance['corners'][]),
     scale: pick('scale', SCALES),
     wallpaperDim: pick('wallpaperDim', Object.keys(WALLPAPER_DIMS) as Appearance['wallpaperDim'][]),
+    settingsBackdrop: saved.settingsBackdrop !== false,
     spoilers: saved.spoilers !== false,
     hideEpisodeDescriptions: saved.hideEpisodeDescriptions === true,
     storyArcs: saved.storyArcs === true,
+    taglines: saved.taglines !== false,
     logos: saved.logos !== false,
     qualityBadges: saved.qualityBadges !== false,
     ageRatings: saved.ageRatings !== false,
@@ -156,6 +164,7 @@ function apply(a: Appearance, zoom = true): void {
   root.dataset.posterRatings = a.posterRatings;
   root.dataset.cardActions = a.cardActions ? 'on' : 'off';
   root.dataset.cardText = a.cardTitles ? 'show' : 'hide';
+  root.dataset.settingsBackdrop = a.settingsBackdrop ? 'on' : 'off';
   root.style.setProperty('--ambient-strength', String(GLOW[a.glow]));
   root.style.setProperty('--poster-width', `${POSTER_SIZES[a.posterSize]}px`);
   root.style.setProperty('--radius-card', `${CORNERS[a.corners]}px`);
@@ -166,10 +175,45 @@ function apply(a: Appearance, zoom = true): void {
     root.style.zoom = String(a.scale / 100);
     return;
   }
-  // The webview's own zoom, so layout and hit-testing stay consistent.
-  getCurrentWebview()
-    .setZoom(a.scale / 100)
-    .catch((err: unknown) => console.error('Could not set the interface scale', err));
+  scaleChosen = a.scale;
+  // Added once: the same listener again is ignored.
+  window.addEventListener('resize', fitZoom);
+  fitZoom();
+}
+
+/** The interface scale picked, and the one the webview has: a small window gets less (scale-fit.ts). */
+let scaleChosen = 100;
+let zoomed = 0;
+let fitting = false;
+let fitAgain = false;
+
+/**
+ * Zooms the webview (its own zoom, so layout and hit-testing stay consistent) to the scale picked, as far as the
+ * window has room for it. The window's size is asked of Tauri, which doesn't change with the zoom as the page's does.
+ */
+function fitZoom(): void {
+  if (fitting) {
+    fitAgain = true;
+    return;
+  }
+  fitting = true;
+  const win = getCurrentWindow();
+  void Promise.all([win.innerSize(), win.scaleFactor()])
+    .then(([size, factor]) => fittedScale(scaleChosen, size.width / factor, size.height / factor))
+    .catch(() => scaleChosen)
+    .then(async (scale) => {
+      if (scale === zoomed) return;
+      await getCurrentWebview().setZoom(scale / 100);
+      zoomed = scale;
+    })
+    .catch((err: unknown) => console.error('Could not set the interface scale', err))
+    .finally(() => {
+      fitting = false;
+      if (fitAgain) {
+        fitAgain = false;
+        fitZoom();
+      }
+    });
 }
 
 export async function loadAppearance(): Promise<void> {

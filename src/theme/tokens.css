@@ -73,6 +73,9 @@
   --landscape-grid-min: calc(var(--poster-width) * 1.5);
   --hero-inset: var(--space-14);
   --section-gap: var(--space-11);
+  /* Where a wide frame crops landscape art: keep the upper part, where faces usually are. One value for every
+     banner (Home's hero, a title page, Search's top result...), so they can't drift apart. */
+  --art-focus: 50% 25%;
 
   /* Motion: nothing bounces. Focus lifts cards and gently zooms artwork; reduced motion and reduced effects switch that off. */
   --ease: ease;
@@ -101,6 +104,9 @@
 
   /* Keyboard focus only (:focus-visible): 2px accent ring with a 2px background gap. */
   --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 4px var(--color-accent);
+  /* The same ring as an outline (2px of the page, then the colour), for things whose own shadows the Looks set. */
+  --focus-ring-color: var(--color-accent);
+  --focus-ring-width: 2px;
   /* The same ring in the text colour, thicker (3px gap, 3px ring): TV mode's ring, and the
      one drawn on anything filled with the accent, where an accent ring would vanish. */
   --focus-ring-contrast: 0 0 0 3px var(--color-bg), 0 0 0 6px var(--color-text);

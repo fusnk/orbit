@@ -35,6 +35,13 @@ export const RUN_GAP_MS = 3000;
 export const TOLERANCE = 10;
 /** How sure a learned intro gets: each matching skip adds one, a different one takes one off. */
 export const MAX_HITS = 5;
+/**
+ * A learned intro is offered (and marked on the seek bar) only once this
+ * many skips agreed on it. One jump forward can be skipping a scene, not the
+ * intro: Dexter: Resurrection showed "Intro" at 7:39 to 8:45 from one such
+ * jump, while its real opening credits played at 2:09.
+ */
+export const CONFIRMED = 2;
 
 /** [series id, start, end (seconds), how many skips matched it]. */
 export type Learned = [titleId: string, start: number, end: number, hits: number];
@@ -111,10 +118,10 @@ export function learnIntro(entries: readonly Learned[], titleId: string, intro: 
   return [...entries.filter(([id]) => id !== titleId), entry].slice(-MAX_SHOWS);
 }
 
-/** The intro learned for a series, if any. */
+/** The intro learned for a series, if skips agreed on it often enough to offer it (see `CONFIRMED`). */
 export function learnedFor(entries: readonly Learned[], titleId: string): Intro | undefined {
   const entry = entries.find(([id]) => id === titleId);
-  return entry && { start: entry[1], end: entry[2] };
+  return entry && entry[3] >= CONFIRMED ? { start: entry[1], end: entry[2] } : undefined;
 }
 
 /** What a later episode offers for a learned intro: Skip from a little before it starts (in case it starts earlier this time) to its end. */
@@ -124,7 +131,7 @@ const store = profileStore(LEARNED_SKIPS_PREFIX, parseLearned);
 
 export const learnedSkips = {
   load: () => store.load(),
-  /** The intro learned for a series (nothing until loaded). */
+  /** The intro learned and confirmed for a series (nothing until loaded). */
   get: (titleId: string) => learnedFor(store.get(), titleId),
   /** Not while watch history is paused (see profile-store.ts). */
   learn: (titleId: string, intro: Intro) => void store.record((entries) => learnIntro(entries, titleId, intro)),

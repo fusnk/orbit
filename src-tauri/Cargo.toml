@@ -1,10 +1,10 @@
 [package]
 name = "orbit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Movies, shows, anime and live TV in one app"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.88"
+rust-version = "1.89"
 
 [lib]
 # `_lib` suffix avoids a Windows name clash between the lib and bin artifacts.
@@ -16,17 +16,20 @@ tauri-build = { version = "2", features = [] }
 pkg-config = "0.3"
 
 [dependencies]
-tauri = { version = "2", features = [] }
+# macos-private-api: the WebView can be transparent on macOS, so video shows beneath it
+# (tauri.conf.json `macOSPrivateApi`; it only changes macOS builds).
+tauri = { version = "2", features = ["macos-private-api"] }
 # System notifications for new episodes (Settings → Library & Metadata → New episode alerts); shown from Rust only.
 tauri-plugin-notification = "2"
 # Native folder and save dialogs (download folder, exports), opened from Rust only: the WebView gets no dialog or file-system permission, just the chosen path back.
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `float_roundtrip`: a number read back is the number written, to the last bit (a backup's positions and its checksum, see backup.rs).
+serde_json = { version = "1", features = ["float_roundtrip"] }
 # Native-fetched AniList avatars become data URLs without expanding the WebView CSP.
 base64 = "0.23"
 # `bundled` compiles SQLite from source so every platform gets the same version.
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 keyring = "4"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy"] }
 aes-gcm = { version = "0.11", features = ["zeroize"] }
@@ -92,6 +95,9 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graph
 # WebView2 layer already builds (webview2-com); only these API features are added. WinRT APIs
 # (SystemMediaTransportControls) aren't in windows-sys.
 windows = { version = "0.61", features = ["Media", "Storage_Streams", "Win32_Foundation", "Win32_System_WinRT"] }
+# The page's process ending (main_window.rs `page_process`): the WebView2 bindings Tauri already
+# builds on (same version as in Cargo.lock), for its ProcessFailed event.
+webview2-com = "0.38"
 
 [target."cfg(unix)".dependencies]
 # Free disk space (statvfs) before a download starts; already built as part of tokio and others.
@@ -109,6 +115,12 @@ zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 # Bounded generated inputs exercise production parsers on stable Rust/Windows.
 proptest = "1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The Mac's media keys and Now Playing (media_controls.rs): Apple's MediaPlayer framework takes
+# its handlers as blocks. Both are already built as part of Tauri on macOS; same versions.
+objc2 = "0.6"
+block2 = "0.6"
+
 [target.'cfg(target_os = "android")'.dependencies]
 # HTTPS on Android checks certificates through Android's own trust store (reqwest's rustls
 # platform verifier), which must be handed the app's context once at start (android/tls.rs).
@@ -124,5 +136,5 @@ discord-rich-presence = "1.1"
 # Orbit's own updates (Settings → General → About Orbit): checks GitHub Releases and verifies each download's
 # minisign signature against the public key in tauri.conf.json before installing. Driven from Rust only (updater.rs);
 # the page gets none of its commands. 2.12 is the last release for Rust 1.88. No `zip`: Windows updates are the
-# installers themselves, and macOS isn't built yet.
+# installers themselves, and macOS updates (.app.tar.gz) are unpacked with tar and flate2, which it always builds there.
 tauri-plugin-updater = { version = "2.12.0", default-features = false, features = ["rustls-tls", "system-proxy"] }

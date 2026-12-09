@@ -1,0 +1,70 @@
+/* Settings → General: "Sign in again on this computer" (sign-ins.ts). One quiet card above the page's groups. */
+.sign-ins-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.sign-ins-card[hidden] {
+  display: none;
+}
+
+.sign-ins-card .settings-subheading {
+  margin: 0;
+}
+
+.sign-ins-hint {
+  margin: 0;
+}
+
+.sign-ins-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sign-ins-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--space-11);
+}
+
+.sign-ins-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.sign-ins-label {
+  color: var(--color-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.sign-ins-detail {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.sign-ins-item .button {
+  flex: none;
+}
+
+.sign-ins-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sign-ins-card .provider-message:empty {
+  display: none;
+}

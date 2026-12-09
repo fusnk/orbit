@@ -21,6 +21,17 @@
   animation: page-in var(--duration-enter) var(--ease);
 }
 
+/* Fixed, not scrolled with the screen: with many profiles (or the editor) on a short window, the window's buttons
+   stayed reachable only at the top. */
+.who-top {
+  position: fixed;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: flex;
+  height: var(--caption-height);
+}
+
 .who-glow {
   position: absolute;
   inset: 0 0 auto;
@@ -81,8 +92,9 @@
     transform var(--duration-hover) var(--ease);
 }
 
+/* A pad or the phone remote focuses without :focus-visible (styles.css, data-input='keys'): the same marks. */
 .who-tile:hover,
-.who-tile:focus-visible {
+.who-tile:is(:focus-visible, :root[data-input='keys'] :focus) {
   color: var(--color-text);
   transform: translateY(-6px);
 }
@@ -93,8 +105,13 @@
   box-shadow: none;
 }
 
+/* The current profile's tile too: the app-wide ring for focused current items (styles.css) outranks the rule above. */
+.who .who-tile[aria-current='true']:is(:focus-visible, :root[data-input='keys'] :focus) {
+  box-shadow: none;
+}
+
 .who-tile:hover .avatar,
-.who-tile:focus-visible .avatar {
+.who-tile:is(:focus-visible, :root[data-input='keys'] :focus) .avatar {
   box-shadow: 0 0 0 4px var(--color-bg), 0 0 0 7px var(--color-text);
 }
 
@@ -124,6 +141,19 @@
     height: 96px;
     font-size: 38px;
   }
+
+  /* Clear of the smaller initial. */
+  .who-badge-kids {
+    inset-block-end: 6%;
+    height: 20px;
+  }
+
+  .who-badge-lock {
+    min-width: 22px;
+    height: 22px;
+    inset-block-start: 23%;
+    inset-inline-end: 23%;
+  }
 }
 
 .who-name {
@@ -135,27 +165,34 @@
   white-space: nowrap;
 }
 
-/* A badge on the picture's corner: a lock for a PIN, the level for a content limit. */
+/* A badge on the picture: a lock for a PIN, the level for a content limit. Inside the round picture, not on the
+   corners of its square: there they hung half off the circle and cut through the ring round the profile in use. */
 .who-badge {
   position: absolute;
-  inset-block-end: 2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
+  min-width: 26px;
+  height: 26px;
   padding-inline: 8px;
   border-radius: var(--radius-full);
   background: var(--color-surface-overlay, var(--color-surface-raised));
   color: var(--color-text);
   font-size: var(--font-size-xs);
   font-weight: 700;
-  box-shadow: 0 0 0 3px var(--color-bg);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
 }
 
+/* Up in the picture's top corner, clear of its edge. */
 .who-badge-lock {
-  inset-inline-end: 2px;
+  inset-block-start: 26%;
+  inset-inline-end: 26%;
   padding-inline: 0;
+  translate: 50% -50%;
+}
+
+:root[dir='rtl'] .who-badge-lock {
+  translate: -50% -50%;
 }
 
 .who-badge-lock .icon {
@@ -163,16 +200,24 @@
   height: 14px;
 }
 
-.who-badge-kids {
-  inset-inline-start: 2px;
-  background: var(--color-accent);
-  color: #fff;
+/* With a level under it, the initial rises a little to keep clear of it. */
+.who-avatar:has(> .who-badge-kids) > .avatar:not(.picture) {
+  padding-block-end: 14%;
 }
 
-/* Both badges on one picture: the lock moves to the top corner. */
-.who-badge-lock:has(+ .who-badge-kids) {
-  inset-block-end: auto;
-  inset-block-start: 2px;
+/* Low in the middle of the picture, under the initial. Its text in the colour the accent is read in (accent.ts):
+   white was lost on light accents (Glass's sky blue, Afterglow's copper). */
+.who-badge-kids {
+  inset-block-end: 10%;
+  inset-inline-start: 50%;
+  height: 22px;
+  translate: -50% 0;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+:root[dir='rtl'] .who-badge-kids {
+  translate: 50% 0;
 }
 
 .who-tile-add .avatar.add {
@@ -369,24 +414,7 @@
   text-align: center;
 }
 
-.swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.swatch {
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--swatch);
-}
-
-.swatch[aria-pressed='true'] {
-  box-shadow: 0 0 0 3px var(--color-bg), 0 0 0 5px var(--color-text);
-}
+/* The colour swatches (.swatches, .swatch) are Settings' (settings.css). */
 
 .who-section {
   display: flex;
@@ -394,8 +422,8 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  /* One width for every section, so their top borders (the dividers) line up rather than each hugging its content. */
-  width: min(420px, 100%);
+  /* One width for every section, and the picture and name above, so their top borders (the dividers) line up rather than each hugging its content. */
+  width: min(560px, 100%);
   padding-top: var(--space-4);
   border-top: 1px solid var(--color-border);
 }
@@ -412,6 +440,11 @@
   border-radius: var(--radius-lg);
 }
 
+/* A section's error line only takes room once it says something. */
+.who-section .pin-message:empty {
+  display: none;
+}
+
 /* A choice that needs another profile's PIN. */
 .who-section .segment:disabled {
   opacity: 0.4;
@@ -421,6 +454,12 @@
   font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-text-muted);
+}
+
+/* A heading over choices sits on its own line, as Addons' does, rather than beside them when the section is wide enough. */
+.who-section-label:has(+ .segments) {
+  flex-basis: 100%;
+  text-align: center;
 }
 
 /* Picture avatars fill the circle. */
@@ -707,6 +746,11 @@
     align-items: stretch;
     width: 100%;
   }
+
+  /* Centred under the name, like the picture above and the sections below. */
+  .who-identity .swatches {
+    justify-content: center;
+  }
 }
 
 /* ── Choosing a picture: big square tiles by group ──────────────────── */
@@ -840,15 +884,13 @@
   color: var(--color-text);
 }
 
+/* Settings → Appearance → Motion: Reduce, or System with the OS asking for less (Full keeps the lift). */
+:root[data-motion='reduce'] :is(.picture-tile, .picture-tile:hover, .picture-tile:focus-visible, .picture-tile:active, .picture-preview:hover:not(:disabled), .picture-preview:focus-visible, .character-option:hover, .character-option:focus-visible) {
+  transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .picture-tile,
-  .picture-tile:hover,
-  .picture-tile:focus-visible,
-  .picture-tile:active,
-  .picture-preview:hover:not(:disabled),
-  .picture-preview:focus-visible,
-  .character-option:hover,
-  .character-option:focus-visible {
+  :root:not([data-motion='full']) :is(.picture-tile, .picture-tile:hover, .picture-tile:focus-visible, .picture-tile:active, .picture-preview:hover:not(:disabled), .picture-preview:focus-visible, .character-option:hover, .character-option:focus-visible) {
     transform: none;
   }
 }

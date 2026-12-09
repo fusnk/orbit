@@ -51,7 +51,7 @@
   height: 100%;
   object-fit: cover;
   /* Wide windows crop the art's top and bottom; keep the upper part, where faces usually are. */
-  object-position: 50% 25%;
+  object-position: var(--art-focus);
   opacity: 0;
   transition: opacity var(--duration-hero) var(--ease);
 }
@@ -101,7 +101,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 25%;
+  object-position: var(--art-focus);
   /* Cropped past the frame's edges: trailers burn a network's logo into a
      corner, which otherwise sits under the title bar's buttons. A crop of the
      picture, not a transform, so the element (and its fade or rounded frame)
@@ -114,6 +114,23 @@
 
 .hero-trailer.playing {
   opacity: 1;
+}
+
+/* Trailers burn in big words of their own ("THIS THANKSGIVING", a whole search page, a title card) that
+   landed behind the title and its buttons, and a shade dark enough to hide them would hide the trailer.
+   Instead it fades out toward the text's side: the text sits on the banner's dark, the trailer beside it.
+   In a narrow window the text runs further across, so the fade reaches at least past it (560px). */
+.hero-trailer {
+  mask-image: linear-gradient(90deg, transparent 0%, transparent max(34%, 560px), #000 max(68%, 820px));
+}
+
+:root[dir='rtl'] .hero-trailer {
+  mask-image: linear-gradient(270deg, transparent 0%, transparent max(34%, 560px), #000 max(68%, 820px));
+}
+
+/* The dots and the speaker (hero.ts): each banner places them on their own, but the Cinematic one (below). */
+.hero-controls {
+  display: contents;
 }
 
 /* Its speaker button sits in the end corner, level with the dots, which move over for it. */
@@ -215,6 +232,27 @@
   margin-top: var(--space-1);
 }
 
+/* The thin rule between a title's facts and its genres, which read a step quieter. */
+.hero-meta-rule {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.hero-genres {
+  font-weight: 500;
+  color: #cdc7c0;
+}
+
+/* The Card banner's rank or reason: an outlined label over the art rather than a block of the accent. */
+:root[data-hero='card'] .hero-badge {
+  padding: 5px var(--space-3);
+  border-radius: var(--radius-sm);
+  background: rgba(10, 10, 10, 0.32);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+  color: #f4f1ed;
+}
+
 .hero-dots {
   position: absolute;
   inset-inline-end: 28px;
@@ -231,9 +269,10 @@
   border: 0;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.45);
+  /* Tokens, so Reduce motion stills it. */
   transition:
-    width 300ms var(--ease),
-    background 300ms var(--ease);
+    width var(--duration-drawer) var(--ease-drawer),
+    background var(--duration-hover) var(--ease);
 }
 
 .hero-dot[aria-current='true'] {
@@ -254,36 +293,52 @@
    Full width and behind the menu: the title bar floats over Home, the art
    fades into the page on the left and bottom, and the rows rise over it. */
 
-:root[data-hero='cinematic'] #app:has(.home.view-shown) > .titlebar {
+:root[data-hero='cinematic'][data-view~='home'] #app > .titlebar {
   position: absolute;
   inset: 0 0 auto;
+}
+
+/* Only over a banner (or its placeholder while it loads): with none (Home couldn't load its rows) the page
+   started under the bar, the greeting and the first heading drawn over the wordmark. (The bare attributes
+   keep the weight it had asking with :has(), level with Glass's floating bar, glass.css, which it follows:
+   app/page-state.ts.) */
+:root[data-hero='cinematic'][data-hero][data-view~='home'][data-view][data-view-hero='empty'][data-view-hero] #app > .titlebar {
+  position: relative;
+  inset: auto;
 }
 
 /* On light themes the bar's own items are dark, which is lost on the art
    behind them: light, with a soft shadow, until Home scrolls (rows then fade
    out under the bar onto the page). The cinematic menu has its own light wash. */
-:root[data-hero='cinematic'][data-theme='light']:not([data-nav='cinematic']) #app:has(> .outlet > .home.view-shown):not(:has(> .outlet.scrolled)) > .titlebar :is(.wordmark, .back-button, .settings-button, .caption-button) {
+:root:not([data-scrolled])[data-hero='cinematic'][data-theme='light']:not([data-nav='cinematic'])[data-view~='home'] #app > .titlebar :is(.wordmark, .back-button, .settings-button, .alerts-button, .caption-button) {
   --color-text: #f4f2ef;
   --color-text-muted: color-mix(in srgb, #f4f2ef 85%, transparent);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6));
 }
 
-:root[data-hero='cinematic'][data-theme='light']:not([data-nav='cinematic']) #app:has(> .outlet > .home.view-shown):not(:has(> .outlet.scrolled)) > .titlebar .wordmark {
+:root:not([data-scrolled])[data-hero='cinematic'][data-theme='light']:not([data-nav='cinematic'])[data-view~='home'] #app > .titlebar .wordmark {
   color: var(--color-text);
 }
 
 /* Rows scrolled up fade out before they reach the floating menu. */
-:root[data-hero='cinematic'] .outlet.scrolled:has(> .home.view-shown) {
+:root[data-hero='cinematic'][data-view~='home'] .outlet.scrolled {
   mask-image: linear-gradient(180deg, transparent 0, transparent calc(var(--header-height) - 8px), #000 calc(var(--header-height) + 32px));
 }
 
+/* The banner's bottom, in two numbers everything there follows: how far the first row rises over the art
+   (--hero-overlap) and the room the text keeps above that row (--hero-text-room). The banner's bottom
+   padding is their sum; the dots and the speaker sit in that room, and so does Up next. "Rows overlap the
+   banner" (below) sets both. */
 :root[data-hero='cinematic'] .home {
+  --hero-overlap: 52px;
+  --hero-text-room: 116px;
+  --hero-clear: calc(var(--hero-overlap) + var(--hero-text-room));
   padding-top: 0;
 }
 
 :root[data-hero='cinematic'] .hero-slot {
-  /* The next section starts over the banner's faded bottom. */
-  margin-bottom: -96px;
+  /* The next section starts over the banner's faded bottom (past its own gap above). */
+  margin-bottom: calc(-1 * (var(--hero-overlap) + var(--section-gap)));
 }
 
 /* (.cw-slot is display: contents, so its rail is lifted directly.) */
@@ -301,7 +356,9 @@
   justify-content: flex-end;
   height: auto;
   min-height: clamp(500px, 70vh, 820px);
-  padding: calc(var(--header-height) + var(--space-6)) 0 168px;
+  /* Under the title bar (and a floating pill at the top: nav-layouts.css sets --hero-top). */
+  --hero-top: calc(var(--header-height) + var(--space-6));
+  padding: var(--hero-top) 0 var(--hero-clear);
   margin: 0;
   border-radius: 0;
   background: transparent;
@@ -348,18 +405,28 @@
   max-width: min(600px, 46vw);
 }
 
-:root[data-hero='cinematic'] .hero-dots {
+/* The dots, then the speaker at the end, in one row near the bottom of the text's room: the dots move over
+   for the speaker, whatever either's size, and stay level with it. */
+:root[data-hero='cinematic'] .hero-controls {
+  position: absolute;
   inset-inline-end: max(var(--page-gutter), 5vw);
-  bottom: 140px;
+  bottom: calc(var(--hero-clear) - var(--space-10));
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  /* As tall as the speaker, so the dots keep their height without it. */
+  min-height: var(--control-chip);
 }
 
-:root[data-hero='cinematic'] .hero .trailer-sound {
-  inset-inline-end: max(var(--page-gutter), 5vw);
-  bottom: 128px;
+/* In the row, not placed on their own (the speaker stays positioned: Arc's ring around it is drawn from it). */
+:root[data-hero='cinematic'] .hero .hero-controls > .hero-dots {
+  position: static;
+  translate: none;
 }
 
-:root[data-hero='cinematic'] .hero:has(.trailer-sound):not(:has(.trailer-sound[hidden])) .hero-dots {
-  inset-inline-end: calc(max(var(--page-gutter), 5vw) + var(--control-chip) + 12px);
+:root[data-hero='cinematic'] .hero .hero-controls > .trailer-sound {
+  position: relative;
+  inset: auto;
 }
 
 /* "Rows overlap the banner" (Settings → Appearance): the first row rises
@@ -371,22 +438,7 @@
    their order on the page, so focus and Up/Down move as before. */
 :root[data-hero='cinematic'][data-hero-overlap='on'] .home {
   --hero-overlap: clamp(170px, 22vh, 230px);
-}
-
-:root[data-hero='cinematic'][data-hero-overlap='on'] .hero-slot {
-  margin-bottom: calc(-1 * (var(--hero-overlap) + var(--section-gap)));
-}
-
-:root[data-hero='cinematic'][data-hero-overlap='on'] .hero {
-  padding-bottom: calc(var(--hero-overlap) + 64px);
-}
-
-:root[data-hero='cinematic'][data-hero-overlap='on'] .hero-dots {
-  bottom: calc(var(--hero-overlap) + 36px);
-}
-
-:root[data-hero='cinematic'][data-hero-overlap='on'] .hero .trailer-sound {
-  bottom: calc(var(--hero-overlap) + 24px);
+  --hero-text-room: 64px;
 }
 
 :root[data-hero='cinematic'][data-hero-overlap='on'] .hero-media {
@@ -395,6 +447,26 @@
 
 :root[data-hero='cinematic'][data-hero-overlap='on'][data-theme='light'] .hero-media {
   mask-image: linear-gradient(0deg, transparent 0, transparent calc(var(--hero-overlap) * 0.5), rgba(0, 0, 0, 0.35) var(--hero-overlap), #000 calc(var(--hero-overlap) + 170px));
+}
+
+/* ── The Card banner on wide windows ──────────────────────────────────
+   Taller as the window widens, so a 16:9 backdrop keeps its faces instead of
+   being cut to a strip (about 2.4:1 at 2560 wide, where the old cap made it 3:1);
+   a laptop-sized window keeps about the height it had. With the menu across
+   the top (or floating), it also reaches past the page's margin toward the
+   window's edges; beside a sidebar or rail it keeps the page's margin, so it
+   lines up with the menu's column. The logo grows with it. */
+:root[data-hero='card'] .home .hero {
+  height: clamp(440px, min(76vh, 46vw - 118px), 1200px);
+}
+
+:root[data-hero='card']:not([data-nav='sidebar'], [data-nav='rail']) .home .hero {
+  margin-inline: clamp(var(--space-4), calc(var(--page-gutter) - (100vw - 1280px) * 0.02), var(--page-gutter));
+}
+
+:root[data-hero='card'] .home .hero-title.has-logo .hero-logo {
+  max-width: min(clamp(440px, 26vw, 640px), 100%);
+  max-height: clamp(132px, 13vh, 190px);
 }
 
 /* ── "Show what's next" (Home builder; the Dashboard layout) ────────────
@@ -474,15 +546,18 @@
   max-height: 132px;
   object-fit: contain;
   object-position: 0 100%;
-  filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.5));
+  /* The cards' tight dark edge first (styles.css `.landscape-logo-img`): The Rings of Power's silver on the
+     sunlit castle, a smaller window putting the logo higher up the art, stood out from it only by a little. */
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)) drop-shadow(0 4px 24px rgba(0, 0, 0, 0.5));
 }
 
 :root[dir='rtl'] .home .hero-title.has-logo .hero-logo {
   object-position: 100% 100%;
 }
 
+/* Without the soft shadow, but the edge stays: it's what keeps a light logo readable. */
 :root[data-effects='reduced'] .home .hero-logo {
-  filter: none;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85));
 }
 
 /* The name stays in the heading for screen readers while the logo shows it. */
@@ -509,13 +584,16 @@
     max-height: calc(100% - 44px - 64px);
   }
 
+  /* In the text's room, level with the text's last line or just under it. It reaches no higher than a little
+     above the text's top (--hero-top: under a floating pill at the top too), and never into the title bar. */
   :root[data-hero='cinematic'] .home.hero-next .hero-queue {
+    --hero-queue-bottom: calc(var(--hero-clear) - var(--space-2));
     inset-inline-end: max(var(--page-gutter), 5vw);
-    bottom: 160px;
-    max-height: calc(100% - 160px - 64px);
+    bottom: var(--hero-queue-bottom);
+    max-height: calc(100% - var(--hero-queue-bottom) - max(var(--hero-top) - var(--space-5), var(--header-height) + var(--space-1)));
   }
 
-  /* The card's text stops short of the list: a menu at the side (Couch) leaves the banner narrower than
+  /* The card's text stops short of the list: a menu at the side leaves the banner narrower than
      the window, and the list sat over the end of the description. */
   :root[data-hero='card'] .home.hero-next .hero-content {
     max-width: min(560px, calc(100% - var(--hero-inset) - 340px - 28px - var(--space-6)));
@@ -530,18 +608,13 @@
     bottom: 8px;
   }
 
-  :root[data-hero='cinematic'] .home.hero-next .hero .trailer-sound {
-    bottom: 120px;
+  :root[data-hero='cinematic'] .home.hero-next .hero-controls {
+    bottom: calc(var(--hero-clear) - var(--space-12));
   }
 
-  /* Clear of a row that overlaps the banner. */
+  /* Level with the text's last line, clear of a row that overlaps the banner. */
   :root[data-hero='cinematic'][data-hero-overlap='on'] .home.hero-next .hero-queue {
-    bottom: calc(var(--hero-overlap) + 64px);
-    max-height: calc(100% - var(--hero-overlap) - 64px - 64px);
-  }
-
-  :root[data-hero='cinematic'][data-hero-overlap='on'] .home.hero-next .hero .trailer-sound {
-    bottom: calc(var(--hero-overlap) + 16px);
+    --hero-queue-bottom: var(--hero-clear);
   }
 }
 
@@ -656,12 +729,12 @@
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  /* 0.64, not lower: the queue's panel takes the theme's colour, and 0.5 fell under 4.5:1 on Premiere's, Aurora's and Couch's. */
+  /* 0.64, not lower: the queue's panel takes the theme's colour, and 0.5 fell under 4.5:1 on Premiere's and the Stremio and Ember themes'. */
   color: rgba(236, 232, 227, 0.64);
 }
 
 .hero-queue-item[aria-current='true'] .hero-queue-num {
-  /* Lifted toward the light text the queue always uses (it sits on dark glass in every theme): a deep accent (Aurora's violet) fell under 4.5:1. */
+  /* Lifted toward the light text the queue always uses (it sits on dark glass in every theme): a deep accent (the Stremio theme's violet) fell under 4.5:1. */
   color: color-mix(in srgb, var(--color-accent-hi, var(--color-accent)) 50%, rgb(236, 232, 227));
 }
 
@@ -863,7 +936,13 @@
   container-type: inline-size;
 }
 
-@container (min-width: 1100px) {
+/* The strip's frames grow with the banner (84px on a small one, 144px on a wide one); --strip-thumb sizes them, and what
+   has to clear them (the text on a narrow banner, the trailer's speaker) is measured from it. */
+:root[data-hero='card'] .home .hero {
+  --strip-thumb: clamp(84px, 7.4cqi, 144px);
+}
+
+@container (min-width: 900px) {
   :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue {
     position: absolute;
     z-index: 1;
@@ -885,6 +964,8 @@
     flex-direction: row;
     gap: var(--space-2);
     overflow: visible;
+    /* Nothing scrolls here, and a mask would clip the current frame's outline. */
+    mask-image: none;
   }
 
   :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-item {
@@ -898,9 +979,9 @@
   }
 
   :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-thumb {
-    width: 84px;
+    width: var(--strip-thumb);
     border-radius: 8px;
-    opacity: 0.55;
+    opacity: 0.5;
     outline: 1px solid rgba(255, 255, 255, 0.18);
     outline-offset: -1px;
     transition:
@@ -909,7 +990,8 @@
   }
 
   /* A pick with no artwork (none, or it didn't load) says its name in its frame, rather than leaving a blank box. */
-  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-thumb:not(:has(.art)) .hero-queue-thumb-name {
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-thumb:not(:has(.art)) .hero-queue-thumb-name,
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-thumb:has(.art[hidden]) .hero-queue-thumb-name {
     display: -webkit-box;
   }
 
@@ -917,15 +999,64 @@
     opacity: 0.9;
   }
 
+  /* Outlined in white, not the accent: the strip is a quiet index, and the colour stays on the page's own controls. */
   :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-item[aria-current='true'] .hero-queue-thumb {
     opacity: 1;
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid rgba(255, 255, 255, 0.92);
     outline-offset: 2px;
   }
 
   /* The speaker above the frames rather than over them. */
   :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero .trailer-sound {
-    bottom: calc(var(--space-6) + 47px + var(--space-4));
+    bottom: calc(var(--space-6) + var(--strip-thumb) * 9 / 16 + var(--space-4));
+  }
+}
+
+/* On a narrow banner the strip sits under the text, not beside it: the text rises to clear it, and its summary
+   keeps to two lines so the rank above the name stays inside the banner. */
+@container (min-width: 900px) and (max-width: 1099px) {
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-content {
+    bottom: calc(var(--space-6) + var(--strip-thumb) * 9 / 16 + var(--space-5));
+  }
+
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-desc {
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* Once the frames are big enough to read, each names its title along its foot, over a shade of the art. */
+@container (min-width: 1400px) {
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-thumb .hero-queue-thumb-name {
+    inset: auto 0 0;
+    z-index: 1;
+    display: -webkit-box;
+    /* The foot's room is a border, not padding: a clamped name's third line would show in padding. */
+    padding: var(--space-5) 8px 0;
+    border-bottom: 6px solid transparent;
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: start;
+    color: #fff;
+    background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.78));
+    /* The shade runs under the foot's border too: drawn in the padding box only, it repeated its clear top there,
+       so the last 6px showed the art unshaded, a band of picture along the frame's foot. */
+    background-origin: border-box;
+  }
+
+  /* A frame with no artwork keeps its name in the middle, with no shade to sit on. */
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-thumb:not(:has(.art)) .hero-queue-thumb-name,
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-thumb:has(.art[hidden]) .hero-queue-thumb-name {
+    inset: 0;
+    align-content: center;
+    padding: 0 8px;
+    text-align: center;
+    background: none;
+  }
+
+  /* Dimmed less, so the names stay readable on the picks not shown. */
+  :root[data-hero='card']:not([data-nav='arc']) .home:not(.hero-next) .hero-queue-item:not([aria-current='true']):not(:hover, :focus-visible) .hero-queue-thumb {
+    opacity: 0.72;
   }
 }
 
@@ -1015,7 +1146,9 @@
 :root[data-hero='carousel'] .hero-content {
   inset-inline-start: calc(var(--peek) + var(--space-12));
   bottom: calc(var(--dots-room) + var(--space-10));
-  max-width: min(520px, 44%);
+  /* At least room for Play, Details and + on one line: a narrow banner (a small window, Theme Studio open
+     beside the page) left 44% at 220px and put + on a line of its own. */
+  max-width: min(520px, max(44%, 280px));
 }
 
 :root[data-hero='carousel'] .hero-desc {
@@ -1303,7 +1436,8 @@
 
 /* Without a banner (Home couldn't load its rows) the greeting leads the page: it keeps its place
    instead of pulling up under the title bar or the offline banner. */
-.hero-slot:empty + .home-greeting {
+/* (`~`: Edit Home's row, index.ts, sits between them.) */
+.hero-slot:empty ~ .home-greeting {
   margin-top: 0;
 }
 
@@ -1348,6 +1482,109 @@
 }
 
 /* "Edit Home" at the very end: a quiet way into the Home builder, out of the hero's way. */
+/* "Can't decide?": a panel in the accent's tint, the Orbit mark beside a pick from My Library. */
+.home-spin {
+  display: flex;
+  max-width: 760px;
+  align-items: center;
+  gap: var(--space-6);
+  margin-inline: var(--page-gutter);
+  padding: var(--space-6) var(--space-8);
+  border-radius: 24px;
+  background: color-mix(in oklab, var(--color-accent) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-accent) 18%, transparent);
+}
+
+.home-spin[hidden] {
+  display: none;
+}
+
+.home-spin-ring {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+}
+
+.home-spin-mark {
+  width: 84px;
+  height: 80px;
+  overflow: visible;
+  transition: transform 1.1s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.home-spin-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.home-spin-kicker {
+  color: var(--color-accent);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.home-spin-result {
+  display: block;
+  max-width: 100%;
+  min-height: 1.15em;
+  font-size: calc(var(--font-size-heading) + 4px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.home-spin-prompt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.home-spin-name {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.home-spin-name:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.home-spin-name[hidden],
+.home-spin-prompt[hidden] {
+  display: none;
+}
+
+/* While the mark turns, the last pick fades out; the new one comes in as it slows. */
+.home-spin.spinning .home-spin-result {
+  opacity: 0.25;
+}
+
+.home-spin-result {
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.home-spin-button {
+  margin-top: var(--space-2);
+}
+
 .home-footer {
   display: flex;
   justify-content: center;
@@ -1367,11 +1604,56 @@
   color: var(--color-text);
 }
 
-/* "Good evening, Sam": quiet, between the banner and the rows, closer to the rows than a section's gap. */
+/* The greeting: the day as a headline ("Saturday night", with the accent as its full stop), and under it
+   "Good evening, Sam" with the time left until midnight. Between the banner and the rows, closer to the rows
+   than a section's gap. */
 .home-greeting {
-  overflow: hidden;
-  margin-block: calc(var(--section-gap) * -0.5) calc(var(--section-gap) * -0.4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-block: calc(var(--section-gap) * -0.25) calc(var(--section-gap) * -1 + var(--space-6));
   margin-inline: var(--page-gutter);
+}
+
+.home-greeting[hidden] {
+  display: none;
+}
+
+/* Orbit Arc's Home opens on its banner and rows, as Harbor's does: no greeting unless it's turned on in the Home
+   builder (rows.ts `greetingShown`). */
+:root[data-nav='arc'] .home-greeting:not(.chosen) {
+  display: none;
+}
+
+.home-greeting-day {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: clamp(34px, 3.2vw, 56px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Room for the letters above and below the line (an accent, the g of "morning"), which the clip cut off; the margin takes it back. */
+  padding-block: 0.2em;
+  margin-block: -0.2em;
+  /* A capital this size starts a few pixels in from its box (its side bearing), so the M of "Monday" sat
+     right of the G of "Good evening" under it; pulled back by about that much, the two edges line up. */
+  margin-inline-start: -0.06em;
+}
+
+.home-greeting-dot {
+  display: inline-block;
+  width: 0.2em;
+  height: 0.2em;
+  margin-inline-start: 0.06em;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+
+.home-greeting-line {
+  overflow: hidden;
   color: var(--color-text-muted);
   font-size: var(--font-size-md);
   font-weight: 600;
@@ -1405,9 +1687,15 @@
   height: 46px;
   padding-inline: 18px;
   font-size: var(--font-size-md);
-  border: 1px solid var(--color-border-strong);
-  background: transparent;
+  /* A quiet surface under a firmer rim: an outline alone on a dark page read as a switched-off control. */
+  border: 1px solid color-mix(in srgb, var(--base-text) 18%, transparent);
+  background: color-mix(in srgb, var(--base-text) 6%, transparent);
   white-space: nowrap;
+}
+
+.mood-chip:not([aria-pressed='true']):hover {
+  border-color: color-mix(in srgb, var(--base-text) 28%, transparent);
+  background: color-mix(in srgb, var(--base-text) 10%, transparent);
 }
 
 .mood-chip[aria-pressed='true'] {
@@ -1444,6 +1732,13 @@
     inset 0 0 0 1px color-mix(in srgb, var(--base-text) 24%, transparent),
     0 3px 6px -3px rgb(0 0 0 / 0.8);
   color: var(--color-text);
+}
+
+/* Their own rim and shadow took the place of the focus ring: the ring goes over them when the keyboard is on one. */
+:root[data-nav='dock'][data-nav-place^='top'][data-tint='on']:not([data-effects='reduced'], [data-theme='light']) .mood-chip:is(:focus-visible, :root[data-input='keys'] :focus) {
+  box-shadow:
+    var(--focus-ring),
+    inset 0 0 0 1px color-mix(in srgb, var(--base-text) 22%, transparent);
 }
 
 .mood-chip .icon {
@@ -1506,6 +1801,34 @@
   display: none;
 }
 
+/* An award row's pill ("Emmy ×4", "Oscar 1995"; picks.ts): what the row is about, so it takes the corner from
+   "New" and the other corner badges there. Dark and quiet like a part-way badge, not another accent tag. */
+.card-award {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  inset-inline-start: 8px;
+  /* Clear of the watched check in the other corner. */
+  max-inline-size: calc(100% - 44px);
+  overflow: hidden;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(11, 10, 9, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: var(--font-size-2xs);
+  font-weight: 700;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.frame:has(.card-award) :is(.poster-badge, .card-tag) {
+  display: none;
+}
+
 /* The latest episode under a landscape card: "S14.E19 · Oct 2". */
 .card-episode {
   color: var(--color-accent-text);
@@ -1528,134 +1851,370 @@
   content-visibility: visible;
 }
 
-/* ── Arc bar's banner controls (the Orbit Arc Look) ──────────────────────
-   In the dots' place: the slide's time as a ring that fills (hero.ts sets
-   --hero-elapsed, 0 to 1, while the banner counts toward the next slide),
-   "2 / 5", and previous and next, which show while the banner is pointed at
-   or holds focus (they stay focusable, so a keyboard or remote reveals them).
-   While the trailer plays its speaker carries the ring. The ring holds still
-   when the banner does: on hover, focus, a trailer, or with Reduce motion,
-   where nothing rotates and the ring is only its track. */
+/* ── The Orbit Arc Look's banner ─────────────────────────────────────────
+   the "Orbit Arc · floating bar home" design: an inset card 40px from
+   the window's sides, 20px corners and a faint 1px line, 420px tall at 1920
+   wide. Its text starts 64px down and 56px in: the rank with a trend arrow,
+   the logo, the description, the facts, then Play and Add to My Library (no
+   Details: the title or logo opens the title page, hero.ts). The slide dots
+   sit centred under the card, Edit Home under its end. The shade is the
+   design's: dark from the text side, and 120px up from the bottom. The px
+   values are the design file's; the banner stays dark in light themes, as
+   every banner does. */
 
-@property --hero-elapsed {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
-:root[data-nav='arc'] .hero {
-  transition: --hero-elapsed 250ms linear;
-}
-
-:root[data-nav='arc'] .hero.hero-timer-reset {
-  transition: none;
-}
-
-:root[data-nav='arc'] .hero-dot {
-  display: none;
-}
-
-:root[data-nav='arc'] .hero-dots {
-  gap: 0;
-  /* As tall as the buttons now, centred where the dots were (level with the speaker). */
-  translate: 0 calc(50% - 4px);
-}
-
-:root[data-nav='arc'] .hero-timer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-/* Previous and next, then the count and the ring at the banner's edge; mirrored in Arabic and Hebrew, arrows too. */
-:root[data-nav='arc'] .hero-timer > .hero-step:nth-child(2) {
-  margin-inline-end: var(--space-1);
-}
-
-:root[dir='rtl'][data-nav='arc'] .hero-step {
-  rotate: 180deg;
-}
-
-.hero-step {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(14, 13, 12, 0.5);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-  color: #f4f2ef;
-  opacity: 0;
-  transition:
-    opacity var(--duration-hover) var(--ease),
-    background var(--duration-fast) var(--ease);
-}
-
-.hero-step .icon {
-  width: 18px;
-  height: 18px;
-  stroke-width: 2.2;
-}
-
-.hero:is(:hover, :focus-within) .hero-step {
-  opacity: 1;
-}
-
-.hero-step:hover {
-  background: rgba(40, 38, 36, 0.8);
-}
-
-.hero-count {
-  padding-inline: var(--space-2);
-  color: #f4f2ef;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
-}
-
-.hero-count-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* The ring: an accent arc over a faint track, cut from a disc (the track's
-   width is the mask's step). The speaker's ring is the same, around it. */
-.hero-ring,
-:root[data-nav='arc'] .hero .trailer-sound::before {
-  background: conic-gradient(var(--color-accent) calc(var(--hero-elapsed) * 1turn), rgba(255, 255, 255, 0.32) 0);
-  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
-  border-radius: 50%;
-}
-
-.hero-ring {
-  width: 26px;
-  height: 26px;
-  margin-inline-start: 2px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
-}
-
-:root[data-nav='arc'] .hero:has(.trailer-sound):not(:has(.trailer-sound[hidden])) .hero-ring {
-  display: none;
-}
-
-:root[data-nav='arc'] .hero .trailer-sound {
-  background: rgba(14, 13, 12, 0.5);
-  box-shadow: none;
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero {
+  /* 420px tall and its text 64px down at 1920 wide; 560px and 85px at 2560. Never shorter: the text needs it. */
+  height: clamp(420px, 21.875vw, 560px);
+  margin: 0 var(--space-10);
+  padding: clamp(64px, 3.34vw, 88px) 56px 0;
   overflow: visible;
+  border-radius: 20px;
+  box-shadow: none;
 }
 
-:root[data-nav='arc'] .hero .trailer-sound::before {
+/* The card's line, over the art. */
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero::after {
   content: '';
   position: absolute;
-  inset: -5px;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(244, 242, 239, 0.08);
   pointer-events: none;
+}
+
+/* The picture is clipped to the card on its own layer, so the dots can sit under the card. */
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-media {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: block;
+  overflow: clip;
+  border-radius: inherit;
+  isolation: isolate;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero .hero-shade {
+  background:
+    linear-gradient(0deg, #0b0a09, transparent 120px),
+    /* The design's stops on a 1840px card; on a narrower one they keep at least the text's width dark. */
+    linear-gradient(90deg, #0b0a09 0%, rgba(11, 10, 9, 0.85) max(30%, 520px), rgba(0, 0, 0, 0.2) max(60%, 760px), transparent max(80%, 900px));
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-content {
+  position: relative;
+  inset: auto;
+  width: 520px;
+  max-width: 100%;
+  gap: 14px;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-eyebrow {
+  color: #f4f2ef;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 15px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-badge.ranked::before {
+  content: '';
+  flex: none;
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.2'%3E%3Cpath d='M3 17l6-6 4 4 8-8M15 7h6v6'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+:root[dir='rtl'][data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-badge.ranked::before {
+  scale: -1 1;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-title {
+  margin-block: 6px;
+  font-size: 56px;
+  cursor: pointer;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-title.has-logo .hero-logo {
+  max-width: min(320px, 100%);
+  max-height: 112px;
+}
+
+/* The description before the facts (the design's order), three lines at most so every slide fits the card. */
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-desc {
+  order: 1;
+  -webkit-line-clamp: 3;
+  color: #b5aea7;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-meta {
+  order: 2;
+}
+
+/* "Winner of 4 Emmys" on the rank's line, at its end: the card keeps its height whichever slide shows. */
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-honour {
+  position: absolute;
+  top: -6px;
+  inset-inline-end: 0;
+  margin: 0;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-meta {
+  color: #f4f2ef;
+  font-size: 13px;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-genres {
+  color: #b5aea7;
+  font-weight: 400;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions {
+  order: 3;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .button.large {
+  gap: 10px;
+  width: auto;
+  height: 44px;
+  padding: 0 22px;
+  border-radius: var(--radius-full);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .button.large .icon {
+  width: 16px;
+  height: 16px;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .button.primary {
+  background: #f4f2ef;
+  color: #0b0a09;
+}
+
+/* Its fixed colours above outweighed .button's hover: hovered, Play and My Library did nothing. */
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .button.primary:hover:not(:disabled) {
+  background: #e6e1db;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .hero-library {
+  padding: 0 20px;
+  background: rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: #f4f2ef;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .hero-library:hover:not(:disabled) {
+  background: rgba(44, 41, 38, 0.72);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .hero-library:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .hero-library .hero-library-label {
+  display: inline;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-actions .hero-details {
+  display: none;
+}
+
+/* The dots, centred 14px under the card: the current one a 36px accent bar, the others 18px. Each is 20px tall to hit. */
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-dots {
+  inset-inline: 0;
+  top: calc(100% + 6px);
+  bottom: auto;
+  justify-content: center;
+  gap: 6px;
+  translate: none;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-dot {
+  width: 18px;
+  height: 20px;
+  padding-block: 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-text) 35%, transparent);
+  background-clip: content-box;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-dot[aria-current='true'] {
+  width: 36px;
+  background-color: var(--color-accent);
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) .hero-dot:hover:not([aria-current='true']) {
+  background-color: color-mix(in srgb, var(--color-text) 70%, transparent);
+}
+
+/* Edit Home, under the card's end (the footer's button is left out while it shows). */
+.home-under-hero {
+  display: none;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next) > .hero-slot:has(> .hero) + .home-under-hero {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: calc(var(--section-gap) * -1 + 6px) 11px;
+  margin-inline: 56px;
+}
+
+:root[data-nav='arc'][data-hero='card'] .home:not(.hero-next):has(> .hero-slot > .hero) > .home-footer {
+  display: none;
+}
+
+.home-customize {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.home-customize:hover {
+  color: var(--color-text);
+}
+
+.home-customize .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* The rest of the Arc bar's Home, at the design's sizes: the banner right under the bar, section names 17px bold,
+   the mood, holiday and "Because you watched" names in Fraunces at 24px, Continue Watching's cards 216px wide. */
+:root[data-nav='arc'] .home {
+  padding-top: 0;
+}
+
+:root[data-nav='arc'] .home-greeting {
+  margin-block-end: calc(var(--section-gap) * -1 + 29px);
+}
+
+/* (The row itself has no box: its last part takes the room.) */
+:root[data-nav='arc'] .home [data-row='mood-chips'] > :last-child {
+  margin-block-end: 7px;
+}
+
+:root[data-nav='arc'] .home .rail-heading {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+:root[data-nav='arc'] .home :is([data-row='mood-chips'], [data-row='holiday']) .rail-heading,
+:root[data-nav='arc'] .home .rail-titles-lead .rail-heading-name {
+  font-family: 'Fraunces Variable', Georgia, 'IBM Plex Sans Arabic', var(--font-cjk), serif;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+:root[data-nav='arc'] .home .rail-titles-lead .rail-heading-kicker {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+:root[data-nav='arc'] .home .continue-card {
+  width: 216px;
+}
+
+/* The library button's words: only the Arc bar's banner shows them (above). */
+.hero-library-label {
+  display: none;
+}
+
+/* The banner's honour for its featured title ("Winner of 4 Emmys", hero.ts): a quiet glass pill under the
+   facts. (Not in the banner's corner: the picks strip and dots live there in most Looks.) */
+.hero-honour {
+  display: inline-flex;
+  inline-size: fit-content;
+  margin-block: var(--space-2) 0;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 5px 9px;
+  border-radius: var(--radius-full);
+  background: rgba(11, 10, 9, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.hero-honour[hidden] {
+  display: none;
+}
+
+.hero-honour svg {
+  inline-size: 15px;
+  block-size: 15px;
+  color: #e8c46a;
+}
+
+/* At its smallest (a window under 1100 by 688) the banner is 440px tall, and a pick with a tall logo, an award and
+   two lines of description ran out of its top edge, taking the eyebrow ("On your watchlist") with it. A shorter
+   logo and tighter lines fit them all. */
+@media (max-width: 1099px), (max-height: 687px) {
+  :root .home .hero .hero-title.has-logo .hero-logo {
+    max-height: 96px;
+  }
+
+  :root .home .hero .hero-content {
+    gap: var(--space-3);
+  }
+}
+
+/* While a trailer plays, a little more shade on the text's side: trailers put
+   big words of their own ("Only on…", a date) behind the title and its buttons. */
+.hero:has(.hero-trailer.playing) .hero-shade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(11, 10, 9, 0.6) 0%, rgba(11, 10, 9, 0.45) 40%, transparent 64%);
+}
+
+:root[dir='rtl'] .hero:has(.hero-trailer.playing) .hero-shade::after {
+  background: linear-gradient(270deg, rgba(11, 10, 9, 0.6) 0%, rgba(11, 10, 9, 0.45) 40%, transparent 64%);
+}
+
+/* The art's frame. On the card banner the art and trailer stop a pixel inside the banner's edge: a moving
+   picture and the shade over it are each cut at the rounded edge, and where that edge falls part way
+   through a screen pixel (a display scaled to 125 or 150%) the picture showed through the shade there,
+   a bright line of bare artwork along the banner's foot. A pixel in, the edge row is the shade alone.
+   Elsewhere it has no box of its own. */
+.hero-art-frame {
+  display: contents;
+}
+
+:root[data-hero='card'] .hero-art-frame {
+  position: absolute;
+  inset: 1px;
+  z-index: -2;
+  display: block;
+  overflow: clip;
+  border-radius: calc(var(--radius-xl) - 1px);
 }

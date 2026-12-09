@@ -7,10 +7,13 @@
 import { t, type MessageKey } from '../../i18n';
 import type { RoomContext } from '../../app/router';
 import { loadCatalog } from '../../catalog/service';
+import { allowedTitles } from '../../catalog/parental';
 import { streamingRegion } from '../../catalog/streaming';
-import { streamingCatalog, streamingServices, tmdbSourcePage, type StreamingService } from '../../catalog/tmdb';
+import { awardPage, awardWins, streamingCatalog, streamingServices, tmdbSourcePage, type Award, type StreamingService } from '../../catalog/tmdb';
+import { GENRE_LABELS } from '../../catalog/explore';
 import { railTitle, type CatalogRef, type Title } from '../../catalog/titles';
-import { asyncRail, landscapeCard, posterCard, rankedCard } from '../../components/cards';
+import { asyncRail, landscapeCard, posterCard, rankedCard, spotlightCard } from '../../components/cards';
+import { cornerStack } from '../../components/corner-stack';
 import { h } from '../../lib/dom';
 import type { TvChannel } from '../../live/iptv';
 import { jellyfinLibraries, jellyfinRow, jellyfinStatus } from '../../library/jellyfin';
@@ -23,19 +26,21 @@ import { collectionsRail } from '../collections/overview';
 import { recentlyWatched, watchedTitles } from '../../library/watch';
 import { createServicePage } from '../streaming/service';
 import { genreTags, MOOD_GENRES, selectMood, stillOnList, type MoodId } from './moods';
+import { customQuery, PICK_LABELS, pickPlan, PILL_LABELS, pillText, type CustomRow, type PickId, type PickPlan } from './picks';
 import { seasonalList, seasonalQuery } from '../../catalog/whats-new';
 import { tagCard } from './card-tags';
 import { liveFavourites, liveNowRow, statusTiles, todayRow } from './dashboard';
 import type { AddedRow, RowStyle } from './rows';
 import type { TitleActions } from './sections';
 import type { RowFeed } from './feeds';
+import { interleave } from '../../catalog/taste';
 
 const TOP_COUNT = 10;
 /** Catalogs whose first page feeds the mood rows. */
 const MOOD_CATALOGS = 4;
 
 /** Rail variants by style; 'posters' only keeps a Posters row's placeholders posters whatever the card shape. */
-const VARIANTS: Record<RowStyle, string> = { poster: 'posters', landscape: 'continue', top10: 'ranked' };
+const VARIANTS: Record<RowStyle, string> = { poster: 'posters', landscape: 'continue', top10: 'ranked', wide: 'spotlight' };
 
 /**
  * Titles a Top 10 row on Home ranks, so their landscape cards in other rows
@@ -46,7 +51,8 @@ const topTen = new Set<string>();
 
 function topTenBadge(card: HTMLElement): void {
   if (card.querySelector('.top-ten-badge')) return;
-  card.querySelector('.frame')?.append(h('span', { class: 'top-ten-badge', 'aria-hidden': 'true' }, t('browse.cards.top-badge', { rank: TOP_COUNT })));
+  const frame = card.querySelector('.frame');
+  if (frame) cornerStack(frame).append(h('span', { class: 'top-ten-badge', 'aria-hidden': 'true' }, t('browse.cards.top-badge', { rank: TOP_COUNT })));
 }
 
 function noteTopTen(titles: readonly Title[]): void {
@@ -55,7 +61,9 @@ function noteTopTen(titles: readonly Title[]): void {
 }
 
 /** Cards for `titles` in a row's style. */
-export function titleCards(titles: readonly Title[], style: RowStyle, { openDetail, withMenu }: TitleActions): HTMLElement[] {
+export function titleCards(titles: readonly Title[], style: RowStyle, { openDetail, withMenu, play }: TitleActions & { play?: (title: Title) => void }): HTMLElement[] {
+  // Spotlight: wide stills with the logo and Play (where the row can play) / Details.
+  if (style === 'wide') return titles.map((title) => withMenu(tagCard(spotlightCard(title, () => openDetail(title), play && (() => play(title))), title), title));
   if (style === 'top10') {
     const ranked = titles.slice(0, TOP_COUNT);
     noteTopTen(ranked);
@@ -80,9 +88,17 @@ export function onceEach(titles: readonly Title[]): Title[] {
   return titles.filter((title) => !seen.has(title.id) && !!seen.add(title.id));
 }
 
-/** An async rail of titles, drawn in `style`. */
+/** An async rail of titles, drawn in `style`. `pills` labels some of its cards (an award row's "Oscar 1995"), by title id. */
 export function styledRail(
-  options: { title: string; source?: string | undefined; onSeeAll?: (() => void) | undefined; style: RowStyle; load: () => Promise<readonly Title[]>; empty?: { title: string; detail?: string } | undefined },
+  options: {
+    title: string;
+    source?: string | undefined;
+    onSeeAll?: (() => void) | undefined;
+    style: RowStyle;
+    load: () => Promise<readonly Title[]>;
+    empty?: { title: string; detail?: string } | undefined;
+    pills?: (() => Promise<ReadonlyMap<string, string>>) | undefined;
+  },
   actions: TitleActions,
 ): HTMLElement {
   return asyncRail({
@@ -92,8 +108,60 @@ export function styledRail(
     empty: options.empty,
     variant: VARIANTS[options.style],
     go: actions.go,
-    load: async () => titleCards(onceEach(await options.load()), options.style, actions),
+    load: async () => {
+      // A pill that can't be looked up just isn't drawn: the row still shows.
+      const [titles, pills] = await Promise.all([options.load(), options.pills?.().catch(() => null) ?? null]);
+      // A Top 10 ranks only what the profile may see: a card hidden later would leave a gap in the numbers.
+      const shown = options.style === 'top10' ? await allowedTitles(onceEach(titles)) : onceEach(titles);
+      const cards = titleCards(shown, options.style, actions);
+      if (pills) cards.forEach((card, i) => awardPill(card, pills.get(shown[i]!.id)));
+      return cards;
+    },
   });
+}
+
+/** An award row's pill, in the artwork's lower corner (the upper one is for "New episode"). */
+function awardPill(card: HTMLElement, text: string | undefined): void {
+  if (text) card.querySelector('.frame')?.append(h('span', { class: 'card-award' }, text));
+}
+
+/** A pick's or a built row's titles: TMDB's first page, or an award's newest winners; none without a TMDB token. */
+async function planTitles(plan: PickPlan): Promise<Title[]> {
+  if ('award' in plan) return (await awardPage(plan.award, 1))?.titles ?? [];
+  if ('query' in plan) return (await tmdbSourcePage(plan.query, 1))?.titles ?? [];
+  // A theme in films and shows: the two lists woven together, so the row mixes them. One failing leaves the other's.
+  const pages = await Promise.allSettled(plan.queries.map((query) => tmdbSourcePage(query, 1)));
+  if (pages.every((page) => page.status === 'rejected')) throw (pages[0] as PromiseRejectedResult).reason;
+  return interleave(pages.map((page) => (page.status === 'fulfilled' ? (page.value?.titles ?? []) : [])), undefined, 20);
+}
+
+/** Award winners' pills by title id, looked up once per award while the app runs. */
+const pillCache = new Map<Award, Promise<Map<string, string>>>();
+function awardPills(award: Award): Promise<ReadonlyMap<string, string>> {
+  const key = PILL_LABELS[award];
+  if (!key) return Promise.resolve(new Map());
+  let pills = pillCache.get(award);
+  if (!pills) {
+    pills = awardWins(award).then((wins) => new Map([...(wins ?? [])].map(([id, win]) => [id, pillText(t(key), win)])));
+    // A failed lookup is tried again next time.
+    pills.catch(() => pillCache.delete(award));
+    pillCache.set(award, pills);
+  }
+  return pills;
+}
+
+export const pickLabel = (pick: PickId) => t(PICK_LABELS[pick]);
+
+/** A built row's name from what it filters by: "Comedy · 1990s · 7+ · Shows". */
+export function customLabel(row: CustomRow): string {
+  return [
+    row.genre ? t(GENRE_LABELS[row.genre]) : '',
+    row.decade ? t('homerows.custom.decade', { decade: String(row.decade) }) : '',
+    row.minRating ? t('homerows.custom.rated', { rating: row.minRating }) : '',
+    t(row.media === 'movie' ? 'homerows.custom.movies' : 'homerows.custom.shows'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** A catalog's genre choices, if it filters by genre. */
@@ -298,6 +366,18 @@ function resolveRow(row: AddedRow, deps: AddedDeps, services: readonly Streaming
       const feed: RowFeed = { title: row.name ?? own, load: () => moodTitles(source.mood, deps.refs) };
       return { label: row.name ?? own, version, feed, render: (style) => styledRail({ ...feed, style }, deps) };
     }
+    case 'pick': {
+      const own = pickLabel(source.pick);
+      const plan = pickPlan(source.pick);
+      const feed: RowFeed = { title: row.name ?? own, load: () => planTitles(plan) };
+      // Hidden without a TMDB token (it'd only be empty), as the seasonal row is.
+      return { label: row.name ?? own, version: '', feed, render: (style) => styledRail({ ...feed, style, ...('award' in plan ? { pills: () => awardPills(plan.award) } : {}) }, deps) };
+    }
+    case 'custom': {
+      const own = customLabel(source);
+      const feed: RowFeed = { title: row.name ?? own, load: () => planTitles({ query: customQuery(source) }) };
+      return { label: row.name ?? own, version: '', feed, render: (style) => styledRail({ ...feed, style, empty: { title: t('homerows.custom.empty'), detail: t('homerows.custom.empty-detail') } }, deps) };
+    }
     case 'collections': {
       const shown = customCollections().filter((c) => !source.group || c.group === source.group);
       // A group that's gone (all its collections deleted) has nothing to show.
@@ -306,7 +386,8 @@ function resolveRow(row: AddedRow, deps: AddedDeps, services: readonly Streaming
       return {
         label: row.name ?? (source.group ? t('collections.row.group-label', { group: source.group }) : own),
         version: shown.map((c) => `${c.id}|${c.name}|${coverOf(c) ?? ''}|${c.shape}`).join(),
-        render: (style) => collectionsRail({ title: row.name ?? own, collections: shown, style, ctx: deps.ctx }),
+        // Collections have no spotlight card: a row set to Spotlight shows them as landscape cards.
+        render: (style) => collectionsRail({ title: row.name ?? own, collections: shown, style: style === 'wide' ? 'landscape' : style, ctx: deps.ctx }),
       };
     }
     case 'status':

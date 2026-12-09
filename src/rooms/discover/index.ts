@@ -3,15 +3,15 @@ import { onAddonsChange } from '../../addons/registry';
 import { decodeEntities } from '../../addons/schema';
 import type { ManifestCatalog } from '../../addons/types';
 import type { Room, RoomContext } from '../../app/router';
-import { allowedTitles, shownNow } from '../../catalog/parental';
+import { allowedTitles, limited, shownNow } from '../../catalog/parental';
 import { loadCatalog, usableAddons } from '../../catalog/service';
-import type { Title } from '../../catalog/titles';
+import { catalogName, type Title } from '../../catalog/titles';
 import { TMDB_CHANGED, tmdbConnected, tmdbSourcePage } from '../../catalog/tmdb';
 import { ageRatingSlot } from '../../components/age-rating';
 import { gridSkeletons, titleMeta } from '../../components/cards';
 import { icon } from '../../components/icons';
 import { openMenuFrom } from '../../components/menu';
-import { errorState, stateMessage } from '../../components/state-message';
+import { errorState, isOffline, stateMessage } from '../../components/state-message';
 import { h } from '../../lib/dom';
 import { titleHandlers } from '../detail/open';
 import { primaryLabel } from '../detail/title-actions';
@@ -21,6 +21,7 @@ import { openSurprise } from './surprise';
 import { fillFeatured } from './featured';
 import { createGenrePicker } from './genre-picker';
 import { animeRequest, pageSources, positionIn, sameGridView, type PageSetup as SourceSetup, type PageSource, type Position } from './sources';
+import { nearObserver } from '../../lib/near-view';
 import './discover.css';
 
 type Kind = 'movie' | 'series' | 'anime';
@@ -58,6 +59,13 @@ const PAGES: Record<Kind, PageSetup> = {
 const pending: Record<Kind, Position | null> = { movie: null, series: null, anime: null };
 /** Applies a position to a page that has loaded its sources; false while it's still loading. */
 const appliers: Partial<Record<Kind, (at: Position) => boolean>> = {};
+
+/** Cards added to the grid each frame while a page comes in (`addCards`). */
+const CARDS_PER_FRAME = 20;
+/** Cards a new list shows at once: more than a large window's first screen of them. */
+const FIRST_CARDS = 48;
+/** Pages in a row holding only titles already shown before the catalog counts as ended (an addon ignoring `skip`). */
+const MAX_REPEATED_PAGES = 3;
 
 /** Makes the next visit to Movies/TV Shows open on a catalog and/or genre (e.g. "See all", a genre tile). */
 export function openDiscoverAt(type: Kind, at: Position): void {
@@ -112,6 +120,8 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
   let pages = 0;
   /** Titles the addon has sent, repeats included: where its next page starts (`skip`). */
   let received = 0;
+  /** Pages in a row that held only titles already shown. */
+  let repeated = 0;
   let error: unknown = null;
   let generation = 0;
 
@@ -197,7 +207,7 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
     const shown = catalogs.filter((c) => c.type === catalog?.type);
     segments.replaceChildren(
       ...shown.map((c) => {
-        const button = h('button', { class: 'segment', 'aria-pressed': String(c === catalog) }, c.name ?? c.id);
+        const button = h('button', { class: 'segment', 'aria-pressed': String(c === catalog) }, catalogName(c));
         button.addEventListener('click', () => {
           catalog = c;
           genre = undefined;
@@ -260,6 +270,9 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
     count.textContent = shown ? tn('browse.discover.titles', shown) : '';
     if (loading) grid.setAttribute('aria-busy', 'true');
     else grid.removeAttribute('aria-busy');
+    // Offline with nothing loaded, the bar's tabs, genres and sources can do nothing: it steps aside until the
+    // connection is back (the retry draws this again).
+    bar.hidden = !!error && !items.length && isOffline();
     if (error) {
       status.replaceChildren(errorState({ title: t('browse.service.failed', { name: catalog?.name ?? label }), err: error, retry: () => (source ? loadPage() : retryStart()), go: ctx.go }));
     } else if (loading) {
@@ -278,10 +291,14 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
         stateMessage({
           icon: 'film',
           title: t('browse.service.empty'),
-          detail: genre ? t(setup.emptyGenre, { genre: decodeEntities(genre) }) : t('browse.discover.empty'),
+          // Titles came but the content limit hid them all: that's why, not an empty catalog.
+          detail: items.length && limited() ? t('browse.discover.empty-limit') : genre ? t(setup.emptyGenre, { genre: decodeEntities(genre) }) : t('browse.discover.empty'),
           action: genre && !source?.genre && !genreExtra()?.isRequired ? clear : null,
         }),
       );
+    } else if (done && shown) {
+      // The end of a finished catalog: without it, "that's everything" looked like a grid that stopped loading.
+      status.replaceChildren(h('p', { class: 'grid-note grid-end' }, tn('browse.discover.titles', shown)));
     } else status.replaceChildren();
   }
 
@@ -291,6 +308,7 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
     done = false;
     pages = 0;
     received = 0;
+    repeated = 0;
     error = null;
     loading = false;
     grid.replaceChildren();
@@ -340,12 +358,18 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
         const known = new Set(items.map((t) => t.id));
         // Also once each within the page: an addon can list a title twice.
         const fresh = page.titles.filter((t) => !known.has(t.id) && !!known.add(t.id));
-        done = page.done ?? fresh.length === 0;
-        // A TMDB page the content limit emptied: the sentinel stays in view, so ask for the next one.
+        // A page of only titles already shown isn't the end (a popular list shifts while it's paged through), but
+        // an addon that ignores `skip` sends its first page every time: a few such pages in a row are the end.
+        repeated = page.titles.length && !fresh.length ? repeated + 1 : 0;
+        done = page.done ?? (!page.titles.length || repeated >= MAX_REPEATED_PAGES);
+        // A page that added nothing (only repeats, or a TMDB page the content limit emptied): the sentinel stays
+        // in view, so ask for the next one.
         more = !done && fresh.length === 0;
         items = [...items, ...fresh];
-        grid.append(...fresh.map((title) => titleCard(title, () => openDetail(title), {}, (card) => withMenu(card, title))));
+        const added = addCards(fresh, current);
         if (first) renderFeatured();
+        // Loading until the last card is in, so the next page isn't asked for meanwhile.
+        return added;
       })
       .catch((err: unknown) => {
         if (current !== generation) return;
@@ -367,10 +391,38 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
       });
   }
 
-  // Load the next page when the end of the grid scrolls into view.
-  const pager = new IntersectionObserver((entries) => {
-    if (entries.some((e) => e.isIntersecting)) loadPage();
-  }, { rootMargin: '600px' });
+  /**
+   * Adds the page's cards: a window's worth at once on an empty grid, the rest a few each frame. A page of 100
+   * built and drawn in one go held a frame for 40–85 ms in the cloud (Crimson's logo cards the most) every time the
+   * grid grew; spread out, no frame takes more than a share of it. They come in under the bottom of the window
+   * (the pager asks two screens early), so nothing on screen waits for them. Stops if the grid is reset meanwhile.
+   */
+  function addCards(titles: Title[], current: number): Promise<void> {
+    const card = (title: Title) => titleCard(title, () => openDetail(title), {}, (made) => withMenu(made, title));
+    let at = grid.childElementCount ? CARDS_PER_FRAME : FIRST_CARDS;
+    grid.append(...titles.slice(0, at).map(card));
+    if (at >= titles.length) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const next = () => {
+        if (current !== generation) return resolve();
+        try {
+          grid.append(...titles.slice(at, (at += CARDS_PER_FRAME)).map(card));
+        } catch (err) {
+          // A card that failed to build fails the page as it did when they were all built at once.
+          return reject(err);
+        }
+        if (at >= titles.length) resolve();
+        else requestAnimationFrame(next);
+      };
+      requestAnimationFrame(next);
+    });
+  }
+
+  // Load the next page when the end of the grid scrolls into view. Not after a failure: its message moves the end
+  // into view, and asking again by itself brought the skeletons back over the message each time; Try again asks.
+  const pager = nearObserver((entries) => {
+    if (!error && entries.some((e) => e.isIntersecting)) loadPage();
+  }, '200% 0px');
   pager.observe(sentinel);
 
   appliers[type] = (at) => {
@@ -387,6 +439,8 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
 
   /** `start` is still looking for the page's sources. */
   let starting = false;
+  /** An addon change came while `start` was looking (it may have read the addons before it): followed once it's done. */
+  let changedMeanwhile = false;
   // Skeletons while the addons load; a failure offers Retry, which starts over
   // here (there's no catalog yet for `loadPage` to retry).
   const start = (): void => {
@@ -411,7 +465,12 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
         clearSource();
         renderStatus();
       })
-      .finally(() => (starting = false));
+      .finally(() => {
+        starting = false;
+        if (!changedMeanwhile) return;
+        changedMeanwhile = false;
+        follow();
+      });
   };
 
   /** No addon has a catalog here (none installed, or the last one removed or disabled). */
@@ -447,7 +506,8 @@ function discoverPage(type: Kind, setup: PageSetup, ctx: RoomContext): HTMLEleme
   // scrolled grid stays as it is.
   const follow = (): void => {
     // A page that found no catalogs (or failed to look) starts over: the change may have brought some.
-    if (!source) return void (starting || start());
+    if (starting) return void (changedMeanwhile = true);
+    if (!source) return start();
     void loadSources(setup)
       .then((fresh) => {
         if (!source) return;

@@ -13,7 +13,7 @@ vi.mock('./parental', () => ({ withoutAdultAddons: (addons: unknown) => addons }
 
 import { ManifestSchema, parseWith } from '../addons/schema';
 import type { InstalledAddon } from '../addons/types';
-import { loadMeta } from './service';
+import { loadMeta, popularityOf } from './service';
 
 function addon(key: string): InstalledAddon {
   return {
@@ -69,5 +69,33 @@ describe('loadMeta with a slow addon', () => {
       a.key === 'a' ? new Promise((resolve) => setTimeout(() => resolve(later), 20)) : Promise.resolve({ meta: { id: 'tt4', type: 'movie', name: 'From B' } }),
     );
     expect((await loadMeta('movie', 'tt4'))?.name).toBe('From A');
+  });
+});
+
+describe('popularityOf', () => {
+  const found = (id: string, ...keys: string[]) => ({ id, type: 'movie', origins: keys.map((key) => ({ key, name: key })) });
+
+  it('asks only the addons that found the title, once', async () => {
+    registry.request.mockResolvedValue({ meta: { id: 'tt10', type: 'movie', name: 'Dune', popularity: 2.07 } });
+    expect(await popularityOf(found('tt10', 'b'))).toBe(2.07);
+    expect(await popularityOf(found('tt10', 'b'))).toBe(2.07);
+    expect(registry.request.mock.calls.map(([a]) => (a as InstalledAddon).key)).toEqual(['b']);
+  });
+
+  it('is undefined for a meta without it, and asks again after a failure', async () => {
+    registry.request.mockResolvedValueOnce({ meta: { id: 'tt11', type: 'movie', name: 'Obscure' } });
+    expect(await popularityOf(found('tt11', 'a'))).toBeUndefined();
+    registry.request.mockRejectedValueOnce({ kind: 'network', message: 'down' });
+    await expect(popularityOf(found('tt12', 'a'))).rejects.toBeTruthy();
+    registry.request.mockResolvedValueOnce({ meta: { id: 'tt12', type: 'movie', name: 'Back', popularity: 1 } });
+    expect(await popularityOf(found('tt12', 'a'))).toBe(1);
+  });
+
+  it('reads a meta already loaded instead of asking', async () => {
+    registry.request.mockResolvedValue({ meta: { id: 'tt13', type: 'movie', name: 'Seen', popularity: 4 } });
+    await loadMeta('movie', 'tt13');
+    registry.request.mockClear();
+    expect(await popularityOf(found('tt13', 'a'))).toBe(4);
+    expect(registry.request).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Title } from '../../catalog/titles';
-import { afterEnd, creditsStarted, endPicks, endScreenDue, isFilm, leavesFinished, nextInFranchise, parseFilmEnd, playsFromStart } from './end-screen-rules';
+import { afterEnd, creditsStarted, endPicks, endScreenDue, endsOnScreen, isFilm, leavesFinished, nextInFranchise, parseFilmEnd, playsFromStart } from './end-screen-rules';
 import { leftAt } from './next-up';
 
 const film = (id: string): Title => ({ id, type: 'movie', name: id, genres: [], origins: [] });
@@ -126,5 +126,24 @@ describe('going back after a film ended', () => {
     expect(afterEnd({ ...ended, timePos: 7199.8 })).toEqual({ ended: true, dismissed: 'end' });
     expect(afterEnd({ ...ended, timePos: 3000, paused: true })).toEqual({ ended: true, dismissed: 'end' });
     expect(afterEnd({ ...ended, ended: false, dismissed: null, timePos: 3000 })).toEqual({ ended: false, dismissed: null });
+  });
+});
+
+describe('endsOnScreen', () => {
+  const ep = (number: number) => ({ id: `tt1:1:${number}`, number, title: `E${number}` });
+  const show = (status: string) => ({ type: 'series', status, seasons: [{ number: 1, episodes: [ep(1), ep(2)] }] });
+
+  it("is a film's, and an ended show's last episode", () => {
+    expect(endsOnScreen({ title: { type: 'movie' } })).toBe(true);
+    expect(endsOnScreen({ title: show('Ended'), episode: { season: 1, episode: { number: 2 } } })).toBe(true);
+    const twoSeasons = { ...show('Ended'), seasons: [{ number: 1, episodes: [ep(1), ep(2)] }, { number: 2, episodes: [ep(1)] }] };
+    expect(endsOnScreen({ title: twoSeasons, episode: { season: 2, episode: { number: 1 } } })).toBe(true);
+    expect(endsOnScreen({ title: twoSeasons, episode: { season: 1, episode: { number: 2 } } })).toBe(false);
+  });
+
+  it("isn't another episode, a running show's latest, or a pasted link", () => {
+    expect(endsOnScreen({ title: show('Ended'), episode: { season: 1, episode: { number: 1 } } })).toBe(false);
+    expect(endsOnScreen({ title: show('Returning Series'), episode: { season: 1, episode: { number: 2 } } })).toBe(false);
+    expect(endsOnScreen({ title: show('Ended'), episode: { season: 1, episode: { number: 2 } }, link: true })).toBe(false);
   });
 });

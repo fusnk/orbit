@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { otherFilmYear, streamLabels } from './stream-traits';
+import { filmYearOf, otherFilmYear, streamLabels } from './stream-traits';
 
 vi.mock('./ipc', () => ({ settings: { get: async () => null, set: async () => {} } }));
 
@@ -203,6 +203,24 @@ describe("another film's sources", () => {
     expect(otherFilmYear(years('Harbor Point 1080p HDTS'), 2026)).toBeUndefined();
     expect(otherFilmYear(years('Movie.1080p.x264'), 2026)).toBeUndefined();
     expect(otherFilmYear(years('Movie.2012.1080p'), undefined)).toBeUndefined();
+  });
+  it("takes the year the sources agree on when the catalog's is another country's release (Fallen Angels: 1998 US, 1995)", () => {
+    const sources = ['Fallen.Angels.1995.1080p.BluRay', 'Fallen Angels 1995 Blu-ray 1080p DTS-HD', 'Fallen.Angels.1995.2160p.WEB', 'Fallen Angels 1080p'].map(years);
+    const year = filmYearOf(sources, 1998);
+    expect(sources.map((s) => otherFilmYear(s, year))).toEqual([undefined, undefined, undefined, undefined]);
+  });
+  it("keeps the catalog's year when any source names it, or the others are far off or split", () => {
+    // One source names the catalog's year: it's confirmed, the rest are other films.
+    expect(filmYearOf([years('Film.1998.1080p'), years('Film.1995.1080p'), years('Film.1995.720p')], 1998)).toBe(1998);
+    // A franchise's older films, years away: still other films.
+    expect(filmYearOf([years('Harbor.Point.2021.1080p'), years('Harbor.Point.2021.720p'), years('Harbor.Point.2021.2160p')], 2026)).toBe(2026);
+    // A later year is a remake or sequel, not an earlier country's release.
+    expect(filmYearOf([years('Film.2001.1080p'), years('Film.2001.720p')], 1998)).toBe(1998);
+    // No single year carries most of the sources.
+    expect(filmYearOf([years('Film.1995.1080p'), years('Film.1996.1080p'), years('Film.1994.1080p')], 1998)).toBe(1998);
+    // One source isn't enough to overrule the catalog.
+    expect(filmYearOf([years('Film.1995.1080p')], 1998)).toBe(1998);
+    expect(filmYearOf([], undefined)).toBeUndefined();
   });
   it("doesn't read seeders or sizes as years", () => {
     const labels = (description: string) => streamLabels({ name: 'Addon A\n1080p', description }).years;

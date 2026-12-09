@@ -3,6 +3,7 @@
  * the language settings.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { lookQuery } from './setups';
 
 const track = (id: number, kind: 'audio' | 'sub', lang: string | null, extra: Record<string, unknown> = {}) => ({
   id, kind, title: null, lang, codec: kind === 'audio' ? 'eac3' : 'subrip', channels: kind === 'audio' ? 6 : null,
@@ -33,9 +34,9 @@ const send = (page: Page, event: Record<string, unknown>) =>
     await window.orbitTest.emit('player://event', { load: (open?.[1] as { load: number }).load, ...e });
   }, event);
 
-async function openPlayer(page: Page, look = 'orbit'): Promise<void> {
+async function openPlayer(page: Page, look = 'arc'): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/tests/ui/app.html?look=${look}`);
+  await page.goto(`/tests/ui/app.html?${lookQuery(look)}`);
   await page.waitForFunction(() => 'orbitTest' in window);
   await page.evaluate(() => window.orbitTest.ready);
   await page.evaluate(() => window.orbitTest.openPlayer('Blackwater County'));
@@ -59,7 +60,7 @@ const flagRows = (page: Page, rows: string) =>
     }),
   );
 
-for (const look of ['orbit', 'glass', 'couch']) {
+for (const look of ['arc', 'glass', 'largest']) {
   test(`Audio and Subtitles show each language's flag, names lined up (${look})`, async ({ page }) => {
     await openPlayer(page, look);
     await page.keyboard.press('c');

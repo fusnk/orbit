@@ -1,5 +1,5 @@
-/* Play's source search (source-search.ts): the title over its artwork, as the
-   player's loading screen draws it, with a rolling list of addons below. */
+/* Play's source search (source-search.ts): the title over its artwork, centred as the
+   player's loading screen draws it, with the addons on a glass panel below. */
 
 .source-search {
   position: fixed;
@@ -10,7 +10,7 @@
   background: #000;
   color: #fff;
   isolation: isolate;
-  animation: search-in 220ms var(--ease);
+  animation: find-in 220ms var(--ease);
 }
 
 .source-search.leaving {
@@ -19,197 +19,333 @@
   pointer-events: none;
 }
 
-@keyframes search-in {
+@keyframes find-in {
   from {
     opacity: 0;
   }
 }
 
-.search-art {
+.find-art {
   position: absolute;
   inset: 0;
   z-index: -2;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  /* A slow settle, like a shot opening on it. */
+  animation: find-settle-art 6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.search-shade {
+@keyframes find-settle-art {
+  from {
+    transform: scale(1.06);
+  }
+}
+
+.find-shade {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(ellipse at 50% 55%, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.82) 70%);
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 50%, rgba(0, 0, 0, 0.35), transparent),
+    linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.78));
 }
 
-.search-card {
+.find-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  width: min(460px, 100%);
-  padding: 0 var(--space-6);
+  gap: var(--space-6);
+  width: min(500px, 100%);
+  max-height: 100%;
+  padding: var(--space-8) var(--space-6);
   text-align: center;
+  animation: find-rise var(--duration-enter) var(--ease-drawer) both;
 }
 
-.search-title {
+@keyframes find-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+/* Big screens (1440p and up): the same layout, a size up. */
+@media (min-width: 1800px) {
+  .find-card {
+    width: min(580px, 100%);
+    gap: var(--space-8);
+  }
+
+  .find-card .title-logo {
+    max-width: min(500px, 100%);
+    max-height: clamp(64px, 13vh, 180px);
+  }
+
+  .find-title {
+    font-size: 40px;
+  }
+
+  .find-episode,
+  .find-status {
+    font-size: var(--font-size-md);
+  }
+
+  .find-row {
+    height: 48px;
+  }
+
+  .find-row .find-name {
+    font-size: var(--font-size-md);
+  }
+
+  .find-note {
+    font-size: var(--font-size-ui);
+  }
+
+  .source-search.many .find-list {
+    max-height: calc(48px * 6.5);
+  }
+}
+
+.find-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.find-title {
+  max-width: 100%;
   font-size: 30px;
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.15;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
-.search-card .title-logo {
+.find-card .title-logo {
   max-width: min(420px, 100%);
-  max-height: clamp(64px, 10vh, 120px);
+  max-height: clamp(64px, 12vh, 140px);
   margin-inline: auto;
   object-position: 50% 100%;
 }
 
-.search-episode {
+.find-episode {
   font-size: var(--font-size-sm);
   font-weight: 700;
   color: var(--color-accent-hi, var(--color-accent));
 }
 
-/* Five rows tall; the active one in the middle, the rest fading off above and below. */
-.search-window {
-  position: relative;
+/* The addons, on the shade's dark side. */
+.find-panel {
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  height: calc(52px * 5);
-  margin-top: var(--space-4);
-  overflow: hidden;
-  mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent);
+  min-height: 0;
+  padding: var(--space-3) 6px 0;
+  border-radius: var(--radius-lg);
+  background: rgba(14, 13, 12, 0.6);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 24px 60px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(24px) saturate(1.2);
 }
 
-.search-reel {
-  position: absolute;
-  inset-inline: 0;
-  top: calc(52px * 2);
+.source-search.waiting .find-panel {
+  padding-top: 0;
+}
+
+.source-search.waiting :is(.find-bar, .find-list) {
+  display: none;
+}
+
+.source-search.waiting .find-foot {
+  margin-top: 0;
+  border-top: 0;
+}
+
+/* One segment per addon, filling as each answers. */
+.find-bar {
+  display: flex;
+  gap: 3px;
+  height: 3px;
+  margin: 0 12px 6px;
+}
+
+.find-segment {
+  flex: 1;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.12);
+  transition: background-color 320ms var(--ease);
+}
+
+.find-segment.asking {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12) 30%, rgba(255, 255, 255, 0.32) 50%, rgba(255, 255, 255, 0.12) 70%) 0 0 / 300% 100%;
+  animation: find-sweep 1.6s linear infinite;
+}
+
+.find-segment.found {
+  background: var(--color-success);
+}
+
+.find-segment.empty {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.find-segment.failed {
+  background: color-mix(in srgb, var(--color-danger) 85%, #000);
+}
+
+@keyframes find-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.find-list {
   margin: 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  scrollbar-width: thin;
 }
 
-.search-row {
+/* More than six: the list scrolls, its edge fading where there's more. */
+.source-search.many .find-list {
+  max-height: calc(44px * 6.5);
+  mask-image: linear-gradient(#000 85%, transparent);
+}
+
+.find-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  height: 52px;
-  padding: 0 18px;
-  transform: scale(var(--scale, 1));
-  transition:
-    opacity 320ms var(--ease),
-    transform 320ms var(--ease);
+  gap: var(--space-3);
+  height: 44px;
+  padding: 0 12px;
 }
 
-.search-row.active {
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-}
-
-.search-row .search-name {
+.find-row .find-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--font-size-ui);
+  font-weight: 600;
   text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.search-note {
-  flex: none;
-  font-size: 13px;
-  font-weight: 600;
+.find-row:is(.empty, .failed) .find-name {
   color: #b5aea7;
+}
+
+.find-note {
+  flex: none;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: #a9a29a;
   font-variant-numeric: tabular-nums;
 }
 
-.search-row.found .search-note {
+.find-row.found .find-note {
   color: #fff;
 }
 
-/* The ring while an addon is being asked. */
-.search-ring {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: conic-gradient(var(--color-accent) 0 28%, rgba(255, 255, 255, 0.14) 28% 100%);
-  mask: radial-gradient(circle, transparent 7px, #000 7.5px);
-  animation: search-spin 900ms linear infinite;
+.find-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: 6px;
+  padding: var(--space-3) 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-@keyframes search-spin {
+/* The ring while an addon is being asked. */
+.find-ring {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: conic-gradient(var(--color-accent) 0 28%, rgba(255, 255, 255, 0.14) 28% 100%);
+  mask: radial-gradient(circle, transparent 6px, #000 6.5px);
+  animation: find-spin 900ms linear infinite;
+}
+
+@keyframes find-spin {
   to {
     transform: rotate(1turn);
   }
 }
 
-.search-mark {
+.find-mark {
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  animation: search-settle 260ms var(--ease);
+  animation: find-settle 260ms var(--ease);
 }
 
-.search-mark .icon {
-  width: 14px;
-  height: 14px;
-  stroke-width: 2.6;
+.find-mark .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
 }
 
-.search-mark.found {
+.find-mark.found {
   background: var(--color-success);
   color: #06140b;
 }
 
-.search-mark.empty {
+.find-mark.empty {
   background: rgba(255, 255, 255, 0.14);
   color: #d9d3cc;
 }
 
-.search-mark.failed {
+.find-mark.failed {
   background: color-mix(in srgb, var(--color-danger) 85%, #000);
   color: #fff;
 }
 
-@keyframes search-settle {
+@keyframes find-settle {
   from {
     transform: scale(0.4);
     opacity: 0;
   }
 }
 
-.search-status {
-  min-height: 1.4em;
+.find-status {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font-size: var(--font-size-sm);
   font-weight: 600;
   color: #cdc7c0;
+  text-align: start;
   font-variant-numeric: tabular-nums;
 }
 
-.search-cancel {
-  margin-top: var(--space-2);
+.find-cancel {
+  flex: none;
 }
 
 /* Reduced motion: no spinning, sliding or popping; the list still moves to the active row. */
 .source-search.still,
-.source-search.still :is(.search-ring, .search-mark) {
+.source-search.still :is(.find-art, .find-card, .find-ring, .find-mark, .find-segment) {
   animation: none;
 }
 
-.source-search.still :is(.search-reel, .search-row) {
+.source-search.still .find-segment {
   transition: none;
 }
 
-.source-search.still .search-ring {
+.source-search.still .find-ring {
   background: rgba(255, 255, 255, 0.3);
 }

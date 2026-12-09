@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} av {duration}',
   'player.controls.time-toggle': 'Visa återstående eller förfluten tid',
   'player.controls.episodes': 'Avsnitt',
-  'player.controls.speed': 'Uppspelning & bild',
-  'player.controls.speed-value': 'Uppspelning & bild ({speed}×)',
+  'player.controls.speed': 'Hastighet',
+  'player.controls.speed-value': 'Hastighet ({speed}×)',
   'player.controls.switch-source': 'Byt källa',
-  'player.controls.source': 'Källa:',
   'player.controls.info': 'Ströminfo',
 
   // Loading screen, title line
   'player.loading.episode': 'Säsong {season}, avsnitt {episode}',
   'player.loading.from': 'Laddar från {addon}…',
+  'player.loading.last-time': 'Förra gången · {episode}',
   'player.badge.live': 'Live',
   'player.badge.catch-up': 'I efterhand',
   'player.badge.trailer': 'Trailer',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'Den här källan kunde inte spelas upp',
   'player.error.back': 'Tillbaka',
   'player.error.another': 'Prova en annan källa',
+  'player.misnumbered': 'Den här filen är {minutes} min, längre än avsnittet: den kan vara numrerad på ett annat sätt.',
   'player.error.seek': 'Kunde inte spola',
   'player.error.skip': 'Kunde inte hoppa över',
   'player.error.pause': 'Kunde inte pausa',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'Film',
   'player.presence.something': 'något',
   'player.presence.paused-plain': 'Pausad',
+  'player.presence.imdb': 'Visa på IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'Den källan kunde inte spelas upp. Provar {addon} ({place} av {total})…',
   'player.failover.slow': 'Den källan tog för lång tid att starta. Provar {addon} ({place} av {total})…',
   'player.failover.stalled': 'Den källan slutade ladda. Provar {addon} ({place} av {total})…',
   'player.failover.placeholder': 'Den källan skickade ett platshållarklipp i stället för videon. Provar {addon} ({place} av {total})…',
+  'player.failover.too-long': 'Den filen är ungefär två avsnitt lång. Provar {addon} ({place} av {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'Undertextsynk {delay}',
@@ -202,6 +205,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'Kunde inte spelas upp · för långsam start',
   'player.source.failure.stalled': 'Kunde inte spelas upp · slutade ladda',
   'player.source.failure.placeholder': 'Kunde inte spelas upp · platshållarklipp',
+  'player.source.failure.too-long': 'Överhoppad · ungefär två avsnitt lång',
   'player.episodes.season-group': 'Säsong',
   'player.episodes.specials': 'Specialavsnitt',
   'player.episodes.season': 'Säsong {number}',
@@ -211,7 +215,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': 'Du tittar på',
-  'player.pause.episode': 'Säsong {season}, avsnitt {episode} · {title}',
   'player.pause.left': '{minutes} min kvar',
 
   // Resume prompt
@@ -232,6 +235,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'Härnäst · letar efter en källa…',
   'player.next-up.countdown': 'Härnäst · {seconds} s',
   'player.next-up.label': 'Härnäst',
+  'player.next-up.new-season': 'Säsong {season} börjar',
+  'player.next-up.new-season-countdown': 'Säsong {season} börjar · {seconds} s',
+  'player.next-up.finale-countdown': '{finale} · {seconds} s',
 
   // Torrents
   'player.torrent.looking': 'Letar efter personer som delar den här torrenten…',
@@ -290,6 +296,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'bildfrekvens korrigerad',
   'player.sync.split': 'justerad i delar',
   'player.sync.in-sync': 'Redan synkad med videon',
+  'player.sync.check.in-sync': 'Synkad med den här videon',
+  'player.sync.check.fits': 'Passar den här videon · förskjuten {delay}',
+  'player.sync.check.mismatch': 'Tajmad för en annan version',
+  'player.sync.check.switched': 'Bytte till en undertext tajmad för den här videon',
   'player.sync.auto-done': 'Synkad automatiskt · {result}',
   'player.sync.label': 'Synkad',
   'player.sync.error.no-subtitle': 'Välj en tillagd undertext först.',
@@ -352,4 +362,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': 'Avbryt',
   'player.copy-link.copied': 'Strömlänk kopierad',
   'player.copy-link.failed': 'Kunde inte kopiera länken',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Innehållsvarning",
+  'player.advisory.nudity': "Nakenhet",
+  'player.advisory.violence': "Våld",
+  'player.advisory.profanity': "Svordomar",
+  'player.advisory.alcohol': "Alkohol/droger",
+  'player.advisory.frightening': "Skrämmande scener",
+  'player.advisory.severe': "Kraftig",
+  'player.advisory.moderate': "Måttlig",
+  'player.advisory.mild': "Mild",
+
 };

@@ -16,6 +16,7 @@ import { EPISODES_DOCKED_KEY } from '../player/episode-dock';
 import { GRAYSCALE_PAUSE_KEY } from '../player/grayscale-pause';
 import { PLAYBACK_SETTINGS } from '../player/next-up';
 import { parseVolumePopupPosition, VOLUME_POPUP_KEY, VOLUME_POPUP_POSITION_KEY, type VolumePopupPosition } from '../player/volume-popup';
+import { CONTENT_ADVISORY_KEY } from '../player/content-advisory';
 import { PREVIEWS_KEY } from '../player/previews';
 import { parseRewindCache, REWIND_CACHE_PREFIX, type RewindPreset } from '../player/rewind-cache';
 import { profileSetting } from '../../library/profiles';
@@ -37,6 +38,10 @@ export const PRESET_NAMES: Record<Preset, string> = {
   floating: t('playerlook.preset.floating'),
   tv: t('playerlook.preset.tv'),
   arc: t('orbitlook.player'),
+  stage: t('playerlook.preset.stage'),
+  bar: t('playerlook.preset.bar'),
+  pills: t('playerlook.preset.pills'),
+  reel: t('playerlook.preset.reel'),
 };
 
 const PRESET_HINTS: Record<Preset, string> = {
@@ -49,6 +54,10 @@ const PRESET_HINTS: Record<Preset, string> = {
   floating: t('playerlook.preset.floating-hint'),
   tv: t('playerlook.preset.tv-hint'),
   arc: t('orbitlook.player-hint'),
+  stage: t('playerlook.preset.stage-hint'),
+  bar: t('playerlook.preset.bar-hint'),
+  pills: t('playerlook.preset.pills-hint'),
+  reel: t('playerlook.preset.reel-hint'),
 };
 
 const SIZE_NAMES = { compact: t('playerlook.size.compact'), standard: t('playerlook.size.standard'), large: t('playerlook.size.large') };
@@ -132,8 +141,8 @@ export function playerBehaviourPanel(): HTMLElement {
         rewindCache.replaceChildren(row(t('settings.player.rewind'), t('settings.player.rewind-hint'), choices(t('settings.player.rewind'), options, parseRewindCache(value), (v) => void save(key, v))));
       });
   }
-  const keys = [SEEK_STEP_KEY, VOLUME_BOOST_KEY, HOLD_BOOST_KEY, NUMBER_JUMP_KEY, GRAYSCALE_PAUSE_KEY, PLAYBACK_SETTINGS.pauseOnMinimize, PLAYBACK_SETTINGS.keepFullscreen, VOLUME_POPUP_KEY, VOLUME_POPUP_POSITION_KEY, PREVIEWS_KEY, DOUBLE_CLICK_SEEK_KEY];
-  void Promise.all(keys.map((key) => settings.get(key).catch(() => null))).then(([step, boost, hold, numbers, gray, pauseOnMinimize, keepFullscreen, volumePopup, popupPosition, previews, doubleClick]) => {
+  const keys = [SEEK_STEP_KEY, VOLUME_BOOST_KEY, HOLD_BOOST_KEY, NUMBER_JUMP_KEY, GRAYSCALE_PAUSE_KEY, PLAYBACK_SETTINGS.pauseOnMinimize, PLAYBACK_SETTINGS.keepFullscreen, VOLUME_POPUP_KEY, VOLUME_POPUP_POSITION_KEY, PREVIEWS_KEY, DOUBLE_CLICK_SEEK_KEY, CONTENT_ADVISORY_KEY];
+  void Promise.all(keys.map((key) => settings.get(key).catch(() => null))).then(([step, boost, hold, numbers, gray, pauseOnMinimize, keepFullscreen, volumePopup, popupPosition, previews, doubleClick, advisory]) => {
     const boostSwitch = createSwitch('', boost === true, (on) => void save(VOLUME_BOOST_KEY, on));
     boostSwitch.setAttribute('aria-label', t('settings.player.volume-boost'));
     panel.replaceChildren(
@@ -152,6 +161,7 @@ export function playerBehaviourPanel(): HTMLElement {
       row(t('settings.playback.pause-minimized'), t('settings.playback.pause-minimized-hint'), settingSwitch(PLAYBACK_SETTINGS.pauseOnMinimize, 'settings.playback.pause-minimized', pauseOnMinimize !== false)),
       row(t('settings.playback.keep-fullscreen'), t('settings.playback.keep-fullscreen-hint'), settingSwitch(PLAYBACK_SETTINGS.keepFullscreen, 'settings.playback.keep-fullscreen', keepFullscreen === true)),
       row(t('playerplus.settings.grayscale'), t('playerplus.settings.grayscale-hint'), settingSwitch(GRAYSCALE_PAUSE_KEY, 'playerplus.settings.grayscale', gray === true)),
+      row(t('settings.player.content-advisory'), t('settings.player.content-advisory-hint'), settingSwitch(CONTENT_ADVISORY_KEY, 'settings.player.content-advisory', advisory !== false)),
       row(t('settings.video.previews'), t('settings.video.previews-hint'), settingSwitch(PREVIEWS_KEY, 'settings.video.previews', previews !== false)),
       rewindCache,
     );

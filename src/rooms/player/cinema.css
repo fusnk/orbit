@@ -15,7 +15,7 @@
 
 .player[data-layout='cinema'] {
   --cinema-gutter: clamp(24px, 6vw, 112px);
-  --player-clear: calc(168px * var(--ps));
+  --player-clear-min: calc(168px * var(--ps));
 }
 
 /* Glyphs stay legible over a bright picture: a tight shadow, not a glow. */

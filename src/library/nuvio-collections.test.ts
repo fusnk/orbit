@@ -129,6 +129,13 @@ describe('collections files', () => {
     expect(problem(' '.repeat(MAX_FILE_CHARS + 1))).toBe('too-large');
   });
 
+  // It said collections files are under 2 MB, in every language, so someone could trim a file that was fine.
+  it('says the real size limit when a file is too large, in every language', () => {
+    const strings = import.meta.glob<Record<string, string>>('../i18n/locales/*/collections.ts', { import: 'collections', eager: true });
+    expect(Object.keys(strings)).toHaveLength(19);
+    for (const [file, dictionary] of Object.entries(strings)) expect([file, dictionary['collections.import.too-large']?.match(/\d+/g)]).toEqual([file, [String(MAX_FILE_CHARS / 1024 / 1024)]]);
+  });
+
   it('reads a file as large as Orbit exports (8 MiB; 2 MiB ran out near 1,500 titles)', () => {
     expect(MAX_FILE_CHARS).toBe(8 * 1024 * 1024);
     const titles = Array.from({ length: 1600 }, (_, i) => ({ meta: { id: `tt${i}`, type: 'movie', name: `Title ${i}`, description: 'd'.repeat(1500) } }));
@@ -173,10 +180,20 @@ describe('collections files', () => {
     expect(back.map((f) => [f.group, f.name, f.cover, f.shape])).toEqual([
       ['Studios', 'Pixar', 'https://img.example/p.jpg', 'landscape'],
       ['Studios', 'Netflix', undefined, 'poster'],
-      ['Orbit', 'Picks', undefined, 'poster'],
+      [undefined, 'Picks', undefined, 'poster'],
     ]);
     expect(back[0]!.sources).toEqual(collections[0]!.sources);
     expect(back[1]!.sources).toEqual(collections[2]!.sources);
     expect(back[2]!.titles.map((t) => t.name)).toEqual(['One']);
+  });
+
+  it('keeps a group named like the ungrouped one apart from the ungrouped', () => {
+    const named: Collection = { id: 'd4', name: 'Mine', group: 'Orbit', shape: 'poster', sources: [], titles: [{ id: 'tt2', type: 'movie', name: 'Two', genres: [], origins: [] }], createdAt: 4 };
+    const loose: Collection = { ...named, id: 'e5', name: 'Loose', group: undefined };
+    const back = parseCollectionsFile(JSON.stringify(exportCollections([named, loose], 'Orbit'))).folders;
+    expect(back.map((f) => [f.group, f.name])).toEqual([
+      ['Orbit', 'Mine'],
+      [undefined, 'Loose'],
+    ]);
   });
 });

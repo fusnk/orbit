@@ -27,15 +27,19 @@ describe('banner fade', () => {
     }
   });
 
-  it('masks only the still layer, never the moving art or the trailer', () => {
+  // The trailer has a mask of its own since 2026-11-26 (it fades out toward the text's side, so its burned-in
+  // words don't play behind the title). That's safe only because it's never scaled (the test above): its mask
+  // stays in the banner's own space.
+  it('masks only the still layer and the unscaled trailer, never the moving art', () => {
     for (const { file, selector, body } of rules()) {
       if (!/(^|[\s;])mask(-image)?\s*:/.test(body)) continue;
-      expect(selector, file).not.toMatch(/\.hero-(art|trailer|shade)\b/);
+      expect(selector, file).not.toMatch(/\.hero-(art|shade)\b/);
     }
   });
 
   it('puts the art, trailer and shade in that layer', () => {
-    expect(hero).toMatch(/h\('div', \{ class: 'hero-media' \}, \.\.\.slides, \.\.\.trailer\.media, h\('div', \{ class: 'hero-shade/);
+    // The art and trailer in their frame (a pixel inside the card banner's edge), the shade beside it.
+    expect(hero).toMatch(/h\('div', \{ class: 'hero-media' \}, h\('div', \{ class: 'hero-art-frame' \}, \.\.\.slides, \.\.\.trailer\.media\), h\('div', \{ class: 'hero-shade/);
   });
 });
 

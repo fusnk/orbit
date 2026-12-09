@@ -63,6 +63,7 @@ export function createImportPage(ctx: RoomContext): HTMLElement {
   const install = createInstallPanel(async (addon) => {
     message.classList.remove('error');
     message.textContent = t('integrations.addons.installed-done', { name: addon.manifest?.name ?? addon.displayHost });
+    tooMany = false;
     context = await sourceContext();
     drawResults();
   });
@@ -72,6 +73,7 @@ export function createImportPage(ctx: RoomContext): HTMLElement {
     results.replaceChildren();
     message.classList.add('error');
     message.textContent = t(`collections.import.${err.problem}`);
+    tooMany = false;
   }
 
   async function read(text: string): Promise<void> {
@@ -91,14 +93,26 @@ export function createImportPage(ctx: RoomContext): HTMLElement {
   }
 
   const room = () => MAX_COLLECTIONS - customCollections().length;
+  /** Whether the message is "too many picked", to take back once it no longer holds. */
+  let tooMany = false;
+  /** The picked folders are being imported: Import stays off (picking another turned it back on, to import them twice). */
+  let importing = false;
   const importButton = h('button', { class: 'button primary' });
   importButton.addEventListener('click', () => void importPicked());
 
   function updateButton(): void {
+    if (importing) return;
     const count = picked.size;
     importButton.textContent = count ? tn('collections.import.import-count', count) : t('collections.import.import-none');
     importButton.disabled = count === 0 || count > room();
-    if (count > room()) message.textContent = tn('collections.import.too-many', room());
+    if (count > room()) {
+      message.textContent = tn('collections.import.too-many', room());
+      tooMany = true;
+    } else if (tooMany) {
+      // Few enough picked again: the warning gives way to what the file's reading said.
+      message.textContent = parsed?.skipped ? tn('collections.import.skipped', parsed.skipped) : '';
+      tooMany = false;
+    }
   }
 
   function sourceLine(state: SourceStatus['state'], label: string, text: string): HTMLElement {
@@ -179,8 +193,10 @@ export function createImportPage(ctx: RoomContext): HTMLElement {
     if (!parsed) return;
     const chosen = parsed.folders.filter((f) => picked.has(f.key));
     importButton.disabled = true;
+    importing = true;
     try {
       const count = await importCollections(chosen);
+      importing = false;
       message.classList.remove('error');
       message.textContent = tn('collections.import.done', count);
       parsed = null;
@@ -190,6 +206,7 @@ export function createImportPage(ctx: RoomContext): HTMLElement {
       results.replaceChildren(show);
       show.focus();
     } catch (err) {
+      importing = false;
       message.classList.add('error');
       message.textContent = errorText(err);
       updateButton();

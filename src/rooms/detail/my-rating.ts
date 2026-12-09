@@ -243,7 +243,12 @@ function openNoteEditor(title: Pick<Title, 'id' | 'name'>): void {
       failed(err);
     }
   }
-  save.addEventListener('click', () => void store(cleanNote(area.value)));
+  save.addEventListener('click', () => {
+    const note = cleanNote(area.value);
+    // Nothing written where there was no note: nothing to save or delete.
+    if (!note && !existing) return close();
+    void store(note);
+  });
   cancel.addEventListener('click', () => close());
   remove.addEventListener('click', () => void store(null));
 

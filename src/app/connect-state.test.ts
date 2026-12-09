@@ -16,7 +16,7 @@ vi.mock('../components/state-message', () => ({ errorText: () => '' }));
 vi.mock('../components/toast', () => ({ toast: vi.fn() }));
 vi.mock('../i18n', () => ({ t: (key: string) => key }));
 vi.mock('../lib/ipc', () => ({ settings: { get: async (key: string) => (key === 'connect.enabled' ? on.value : null), set: async () => {} } }));
-vi.mock('../lib/platform', () => ({ isAndroid: false }));
+vi.mock('../lib/platform', () => ({ isAndroid: false, isMac: false }));
 
 import { connectState, resumeConnect, RETRY_DELAYS_MS } from './connect-state';
 

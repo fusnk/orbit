@@ -28,4 +28,9 @@ export default tseslint.config(
     files: ['examples/addon/**/*.js', 'scripts/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
+  {
+    // Discover performance scripts: Node drivers, and a recorder injected into the page (it reads both).
+    files: ['tests/perf/**/*.mjs', 'tests/perf/**/*.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
 );

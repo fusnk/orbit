@@ -1,6 +1,6 @@
 /* My Library takes Movies / TV Shows' layout (discover.css): the title row
-   with its actions at the end, the featured banner, the floating filter strip
-   that sticks while the view under it scrolls. The views keep the gutter. */
+   with its actions at the end, then the floating filter strip that sticks
+   while the view under it scrolls. The views keep the gutter. */
 .library {
   display: flex;
   flex-direction: column;
@@ -89,20 +89,33 @@
   margin-inline-start: 4px;
 }
 
-/* ── Featured banner: how far into the title you are ── */
-
-.featured-progress {
-  display: block;
-  inline-size: min(320px, 100%);
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.22);
+/* A section's count ("History 3", the queue's, "12 of 40"): small and faint, as the page's own "10 titles" beside
+   My Library, rather than set at the heading's size and weight. */
+.library-heading > .segment-count {
+  margin-inline-start: var(--space-2);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-faint);
 }
 
-/* ── Nothing yet: the banner's place holds the invitation ──
-   The same frame as the banner, on Discover's accent-washed strip instead of
-   artwork, so it reads as the page's start rather than an error box. */
+/* In a tab ("Watched 3") the count is quieter than the name, so a row of tabs reads as names, not names and numbers. */
+.segment > .segment-count {
+  margin-inline-start: 6px;
+  opacity: 0.55;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.segment[aria-pressed='true'] > .segment-count {
+  opacity: 0.7;
+}
+
+/* ── Nothing yet: the invitation opens the page ──
+   Movies' banner frame (it borrows .featured), on Discover's accent-washed strip
+   instead of artwork, so it reads as the page's start rather than an error box. */
 .library-welcome {
   display: flex;
   align-items: center;
@@ -539,13 +552,24 @@
 
 .radar-featured-art {
   position: absolute;
-  inset: 0;
+  inset-block: 0;
+  inset-inline-end: 0;
+  /* The backdrop near its own shape on the end side, so a card far wider than it doesn't show only a
+     thin slice of it (faces cut off); on a narrower card it fills the card as before. */
+  inline-size: max(60%, min(100%, 640px));
+  /* Fades in from the start edge, scrim included, so its edge doesn't show as a line on the card. */
+  mask-image: linear-gradient(to right, transparent, #000 35%);
+}
+
+.radar-featured-art:dir(rtl) {
+  mask-image: linear-gradient(to left, transparent, #000 35%);
 }
 
 .radar-featured-image {
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+  object-position: var(--art-focus);
 }
 
 /* Darkens the start side and the bottom so the text reads on any backdrop. */
@@ -902,6 +926,11 @@
   width: 220px;
 }
 
+/* Beside a heading (History) it keeps its width rather than filling the row as fields do. */
+.list-section-head .library-search {
+  flex: 0 1 220px;
+}
+
 .library-pick {
   gap: 6px;
 }
@@ -1019,7 +1048,9 @@
 }
 
 .stats-chart-value {
+  /* As tall empty as with a number in it, so a month with hours keeps its bar and name level with the rest. */
   min-height: 1.4em;
+  line-height: 1.4;
 }
 
 .stats-chart-track {
@@ -1197,6 +1228,7 @@
 
 /* ── My cloud (cloud.ts) ── */
 
+.cloud-filters:empty,
 .cloud-problems:empty {
   display: none;
 }
@@ -1252,7 +1284,7 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--color-surface-overlay);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 700;
   text-align: center;
 }
@@ -1341,7 +1373,12 @@
   gap: 6px;
 }
 
-/* My Library → History: a compact list, days as headings. */
+/* My Library → History: a compact list, days as headings. A readable width, its filter at the list's own end:
+   full width on a wide window, each row was a name at one edge and its time at the other, nothing between. */
+.library-section.history {
+  max-inline-size: 1040px;
+}
+
 .history-list {
   display: flex;
   flex-direction: column;
@@ -1388,7 +1425,7 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 40px;
+  width: 48px;
   aspect-ratio: 2 / 3;
   overflow: hidden;
   border-radius: var(--radius-sm);
@@ -1595,4 +1632,590 @@
 }
 :root .calendar-filters .chips > .chip[aria-pressed='true']:hover:not(:disabled) {
   background: color-mix(in srgb, var(--color-surface-overlay) 85%, var(--color-text) 15%);
+}
+
+/* Not while focused (the focus ring is a shadow too) or hovered (the chip's hover fill shows instead). */
+.calendar-filters .chips > .chip[aria-pressed='false']:not(:focus-visible, :hover) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+
+.calendar-filters .chips > .chip[aria-pressed='false'] {
+  color: var(--color-text-muted);
+}
+
+.calendar-filters .chips > .chip .icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.6;
+}
+
+/* ── Stats as a bento: lead card with a ring rail, tiles, chart, and shows as glass folders ── */
+
+.stats-bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.stats-bento > * {
+  min-width: 0;
+}
+
+/* Two columns: the words, then the rail of rings at the end, so the words keep clear of it either way round. */
+.stats-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 104px;
+  grid-column: span 8;
+  min-height: 340px;
+  overflow: hidden;
+  border-radius: 28px;
+  background: oklch(0.32 0.06 var(--hue, 250));
+  color: #fff;
+  isolation: isolate;
+}
+
+.stats-hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: oklch(0.36 0.07 var(--hue));
+}
+
+.stats-hero-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Fades the art toward the words so they read over any picture. */
+.stats-hero-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(8 8 10 / 0.82), rgb(8 8 10 / 0.35) 58%, rgb(8 8 10 / 0.05)),
+    linear-gradient(0deg, rgb(8 8 10 / 0.55), transparent 55%);
+}
+
+/* Right to left, the words are on the right: darkest there. */
+[dir='rtl'] .stats-hero-art::after {
+  background:
+    linear-gradient(270deg, rgb(8 8 10 / 0.82), rgb(8 8 10 / 0.35) 58%, rgb(8 8 10 / 0.05)),
+    linear-gradient(0deg, rgb(8 8 10 / 0.55), transparent 55%);
+}
+
+.stats-hero-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-5);
+  height: 100%;
+  min-height: inherit;
+  box-sizing: border-box;
+  grid-column: 1;
+  /* The end's 36px, then the rail's column. */
+  padding-block: 30px 28px;
+  padding-inline: 30px 36px;
+}
+
+.stats-hero-title {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  font-size: 44px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+.stats-hero-title em {
+  font-weight: 400;
+  font-style: italic;
+  opacity: 0.92;
+}
+
+/* The last six months as small blocks: hatched glass, the current month solid accent. */
+.stats-mini {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  block-size: 108px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stats-mini-month {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  block-size: 100%;
+}
+
+.stats-mini-block {
+  inline-size: 54px;
+  border-radius: 14px 14px 8px 8px;
+  background:
+    repeating-linear-gradient(135deg, rgb(255 255 255 / 0.5) 0 1.5px, transparent 1.5px 7px),
+    rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+  backdrop-filter: blur(10px);
+}
+
+.stats-mini-month.current .stats-mini-block {
+  background: var(--color-accent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+.stats-mini-label {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: rgb(255 255 255 / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: lowercase;
+}
+
+.stats-mini-month.current .stats-mini-label {
+  background: #0b0b0d;
+  box-shadow: none;
+}
+
+/* The dark rail of rings, flowing out of the card's right edge with concave corners. */
+.stats-rail {
+  --rail: #0b0b0d;
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  inline-size: 104px;
+  margin-block: 34px;
+  margin-inline: 0;
+  padding: 0;
+  border-start-start-radius: 34px;
+  border-end-start-radius: 34px;
+  background: var(--rail);
+  list-style: none;
+}
+
+.stats-rail::before,
+.stats-rail::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 0;
+  inline-size: 34px;
+  block-size: 34px;
+}
+
+.stats-rail::before {
+  bottom: 100%;
+  background: radial-gradient(circle at 0 0, transparent 33.5px, var(--rail) 34px);
+}
+
+.stats-rail::after {
+  top: 100%;
+  background: radial-gradient(circle at 0 100%, transparent 33.5px, var(--rail) 34px);
+}
+
+[dir='rtl'] .stats-rail::before {
+  background: radial-gradient(circle at 100% 0, transparent 33.5px, var(--rail) 34px);
+}
+
+[dir='rtl'] .stats-rail::after {
+  background: radial-gradient(circle at 100% 100%, transparent 33.5px, var(--rail) 34px);
+}
+
+.stats-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-inline-size: 92px;
+}
+
+.stats-ring-svg {
+  inline-size: 58px;
+  block-size: 58px;
+}
+
+.stats-ring-svg circle {
+  fill: none;
+  stroke-width: 4.5;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.stats-ring-track {
+  stroke: rgb(255 255 255 / 0.16);
+}
+
+.stats-ring-value {
+  stroke: var(--tone);
+  stroke-linecap: round;
+}
+
+.stats-ring.tone-0 { --tone: var(--color-accent); }
+.stats-ring.tone-1 { --tone: #3ddc97; }
+.stats-ring.tone-2 { --tone: #e6e14a; }
+
+.stats-ring-text {
+  fill: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.stats-ring-name {
+  max-inline-size: 100%;
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.78);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two tiles stacked beside the lead card. (A round ↗ badge sat on the seam between them, half on each: it
+   looked dropped there, and read as a button that did nothing.) */
+.stats-pair {
+  position: relative;
+  display: grid;
+  grid-column: span 4;
+  grid-template-rows: 1fr 1fr;
+  gap: 14px;
+}
+
+.stats-bento .stats-tile {
+  grid-column: span 3;
+  justify-content: flex-end;
+  min-height: 132px;
+  border-radius: 26px;
+}
+
+.stats-pair .stats-tile {
+  min-height: 0;
+}
+
+.stats-tile.accent {
+  background: var(--color-accent);
+  box-shadow: 0 18px 40px -18px color-mix(in srgb, var(--color-accent) 70%, transparent);
+  color: var(--color-accent-contrast);
+}
+
+.stats-tile.ink {
+  background: #0b0b0d;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  color: #fff;
+}
+
+.stats-tile.accent .stats-tile-label,
+.stats-tile.ink .stats-tile-label {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.stats-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 22px 24px;
+  border-radius: 26px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--color-text) 5%, var(--color-surface)), var(--color-surface) 70%);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.stats-card-heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.stats-card-chart {
+  grid-column: span 8;
+}
+
+.stats-card-genres {
+  grid-column: span 4;
+}
+
+.stats-card .stats-chart {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.stats-card .stats-chart-track {
+  width: min(44px, 100%);
+  height: 170px;
+  border-radius: 12px;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--color-text) 20%, transparent) 0 1.5px, transparent 1.5px 7px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 14%, transparent);
+}
+
+.stats-card .stats-chart-month.empty .stats-chart-track {
+  opacity: 0.45;
+}
+
+.stats-card .stats-chart-fill {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-text) 72%, var(--color-surface));
+}
+
+.stats-card .stats-chart-month.peak .stats-chart-fill {
+  background: var(--color-accent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--color-accent) 50%, transparent);
+}
+
+.stats-card .stats-chart-month.peak .stats-chart-value {
+  padding: 0 9px;
+  border-radius: var(--radius-full);
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.stats-card .stats-chart-label {
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  text-transform: lowercase;
+}
+
+.stats-bento .stats-fact {
+  grid-column: span 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 132px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 20px 22px;
+  border-radius: 26px;
+}
+
+.stats-bento .stats-fact dd {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+/* Most-watched shows as glass folders. */
+.stats-folders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 30px 22px;
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+}
+
+.stats-folder {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 300 / 210;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: #fff;
+  text-align: start;
+  filter: drop-shadow(0 18px 22px rgb(0 0 0 / 0.35));
+  cursor: pointer;
+}
+
+.stats-folder:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 6px;
+}
+
+.stats-folder-back,
+.stats-folder-front {
+  position: absolute;
+  inset: 0;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+}
+
+.stats-folder-back {
+  overflow: hidden;
+  background: oklch(0.42 0.09 var(--hue));
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 210' preserveAspectRatio='none'%3E%3Cpath d='M0 40Q0 28 12 28H150C170 28 172 4 196 4H286Q300 4 300 18V196Q300 210 286 210H14Q0 210 0 196Z'/%3E%3C/svg%3E");
+}
+
+.stats-folder-back img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: saturate(1.25);
+  transition: transform 400ms var(--ease-out, ease-out);
+}
+
+/* The poster tucked into the folder, peeking out over the pocket. */
+.stats-folder-sheet {
+  position: absolute;
+  inset-inline-start: 12%;
+  top: 16%;
+  width: 27%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 0.45);
+  transform: rotate(-6deg);
+  transition: transform 300ms var(--ease-out, ease-out);
+}
+
+.stats-folder-sheet img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.stats-folder-front {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0 18px 16px;
+  background: linear-gradient(180deg, rgb(28 28 34 / 0.2), rgb(10 10 12 / 0.62));
+  backdrop-filter: blur(14px) saturate(1.5);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 210' preserveAspectRatio='none'%3E%3Cpath d='M0 92Q0 78 14 78H118C142 78 144 100 168 100H286Q300 100 300 114V196Q300 210 286 210H14Q0 210 0 196Z'/%3E%3C/svg%3E");
+}
+
+.stats-folder-rim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.stats-folder-rim path {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.5);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.stats-folder-name {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+
+/* In the interface's own face, as every other count on the page (it was the one monospace line). */
+.stats-folder-count {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.78;
+}
+
+.stats-folder:hover .stats-folder-sheet,
+.stats-folder:focus-visible .stats-folder-sheet {
+  transform: translateY(-14%) rotate(-9deg);
+}
+
+.stats-folder:hover .stats-folder-back img {
+  transform: scale(1.05);
+}
+
+:root[data-theme='light'] .stats-folder {
+  color: var(--color-text);
+  filter: drop-shadow(0 16px 20px rgb(30 20 10 / 0.18));
+}
+
+:root[data-theme='light'] .stats-folder-front {
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.35), rgb(255 255 255 / 0.78));
+}
+
+:root[data-theme='light'] .stats-folder-name {
+  text-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stats-folder-sheet,
+  .stats-folder-back img {
+    transition: none;
+  }
+}
+
+:root[data-effects='reduced'] .stats-folder-front,
+:root[data-effects='reduced'] .stats-mini-block {
+  backdrop-filter: none;
+}
+
+:root[data-effects='reduced'] .stats-folder-front {
+  background: rgb(14 14 18 / 0.86);
+}
+
+:root[data-theme='light'][data-effects='reduced'] .stats-folder-front {
+  background: rgb(255 255 255 / 0.92);
+}
+
+@media (max-width: 1100px) {
+  .stats-hero,
+  .stats-pair,
+  .stats-card-chart,
+  .stats-card-genres {
+    grid-column: 1 / -1;
+  }
+
+  .stats-pair {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto;
+  }
+
+  .stats-bento .stats-tile,
+  .stats-bento .stats-fact {
+    grid-column: span 6;
+  }
+}
+
+.stats-bento .stats-tile:not(.accent, .ink) {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--color-text) 5%, var(--color-surface)), var(--color-surface) 70%);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.stats-card .stats-chart-value {
+  padding: 0 9px;
+  line-height: 1.6;
+}
+
+.stats-folder-sheet {
+  outline: 1px solid rgb(255 255 255 / 0.28);
+  outline-offset: -1px;
+}
+
+.stats-card .stats-chart-value {
+  min-height: 1.6em;
+}
+
+.stats-mini-month.current .stats-mini-label {
+  background: #fff;
+  color: #0b0b0d;
+}
+
+.stats-pair .stats-tile {
+  grid-column: auto;
+}
+
+/* A narrow window: the views sit closer, so all eight fit at 900px instead of the last one being cut
+   ("Release Ra…") with only a fade to say there's more. Narrower still, they scroll as before. */
+@media (max-width: 1100px) {
+  .library-tabs .segment {
+    padding-inline: 6px;
+  }
 }

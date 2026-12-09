@@ -10,19 +10,29 @@ import { settings } from '../lib/ipc';
 import { profileSetting } from '../library/profiles';
 import type { Award } from './tmdb';
 
-/** Discover's own sections, in their default order. */
+/**
+ * Discover's sections in their default order: rows of titles to find first (for you, themed rows with a spotlight
+ * every few, platforms, what's new), the tools (Surprise me, the Discovery Queue) after them.
+ */
 export const SECTIONS = [
   'featured',
-  'surprise',
-  'queue',
+  'for-you',
+  'themes-1',
+  'platforms',
+  'talked-about',
   'in-cinemas',
   'new-to-stream',
+  'themes-2',
   'airing-week',
   'upcoming',
-  'genres',
-  'top-rated',
-  'languages',
   'award-winning',
+  'genres',
+  'themes-3',
+  'top-rated',
+  'themes-4',
+  'surprise',
+  'queue',
+  'languages',
   'awards',
   'top-genre',
   'country',
@@ -186,10 +196,16 @@ export const AWARD_TILES: { key: Award; name: MessageKey; category: MessageKey; 
 /** Countries whose films "{Country} films" rotates through, one a day. */
 export const COUNTRIES = ['IT', 'FR', 'KR', 'JP', 'ES', 'DE', 'GB', 'IN', 'BR', 'MX', 'SE', 'DK'] as const;
 /** A country for each interface language other than English: its own films come first. */
-const LANGUAGE_COUNTRIES: Record<string, string> = { es: 'ES', fr: 'FR', pt: 'BR', de: 'DE', it: 'IT', nl: 'NL', pl: 'PL', cs: 'CZ', sv: 'SE', id: 'ID', ru: 'RU', uk: 'UA', ar: 'EG', he: 'IL' };
+const LANGUAGE_COUNTRIES: Record<string, string> = { es: 'ES', fr: 'FR', pt: 'BR', de: 'DE', it: 'IT', nl: 'NL', pl: 'PL', cs: 'CZ', sv: 'SE', id: 'ID', ru: 'RU', uk: 'UA', ja: 'JP', ko: 'KR', zh: 'CN', tr: 'TR', ar: 'EG', he: 'IL' };
 
-/** Days since 1970 in UTC, so a daily pick changes at the same moment everywhere it's shown. */
-export const dayNumber = (now: number) => Math.floor(now / 86_400_000);
+/**
+ * Days since 1970 by the local calendar, so a daily pick changes at the same moment everywhere it's shown, and at
+ * the person's own midnight: counted in UTC, "of the day" turned over at 7 PM in New York.
+ */
+export const dayNumber = (now: number) => {
+  const d = new Date(now);
+  return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
+};
 
 /** The country of the day: the interface language's, or the rotation's. */
 export function countryOfDay(language: string, now: number): string {

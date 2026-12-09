@@ -71,12 +71,21 @@ export const withLast = (value: unknown, change: LastPlace): LastPlace => ({ ...
  */
 export const lastKey = (profile: string): string | null => (PROFILE_ID.test(profile) ? `${LIVE_SETTINGS.last}.${profile}` : null);
 
-/** Remembers the active profile's last group or channel (best effort). */
-export async function rememberLast(change: LastPlace): Promise<void> {
-  const key = lastKey((await activeProfileId().catch(() => null)) ?? '');
-  if (!key) return;
-  const saved = await settings.get(key).catch(() => null);
-  await settings.set(key, withLast(saved, change)).catch(() => {});
+/** The saves in flight, one after another: each reads the place, changes its part and writes it back. */
+let lastSaves: Promise<void> = Promise.resolve();
+
+/**
+ * Remembers the active profile's last group or channel (best effort). A group and a channel picked close together
+ * both read the place before either wrote it, and the second write dropped the first's part: they now queue.
+ */
+export function rememberLast(change: LastPlace): Promise<void> {
+  lastSaves = lastSaves.then(async () => {
+    const key = lastKey((await activeProfileId().catch(() => null)) ?? '');
+    if (!key) return;
+    const saved = await settings.get(key).catch(() => null);
+    await settings.set(key, withLast(saved, change)).catch(() => {});
+  });
+  return lastSaves;
 }
 
 export async function loadLast(): Promise<LastPlace> {
@@ -161,7 +170,11 @@ export function progressBar(fraction: number): HTMLElement {
  * What stands in for a missing logo: the name's first letter or digit, as providers often
  * start names with a flag ("🇬🇧 BBC One", whose first UTF-16 unit alone is a broken glyph) or a tag ("|UK| …").
  */
-export const channelInitial = (name: string): string => name.match(/[\p{L}\p{N}]/u)?.[0] ?? Array.from(name)[0] ?? '';
+export const channelInitial = (name: string): string => {
+  // A country tag before the name ("UK: BBC One", "UK | BBC One", "|UK| BBC One") isn't the channel's initial.
+  const named = name.replace(/^[^\p{L}\p{N}]*\p{Lu}{2,3}[^\p{L}\p{N}]*?(?:[:|]|\s[-–]\s)[^\p{L}\p{N}]*/u, '');
+  return named.match(/[\p{L}\p{N}]/u)?.[0] ?? name.match(/[\p{L}\p{N}]/u)?.[0] ?? Array.from(name)[0] ?? '';
+};
 
 /** The channel's logo, or its initial if it has none (or it doesn't load). */
 export function channelLogo(channel: TvChannel, className = 'live-logo'): HTMLElement {

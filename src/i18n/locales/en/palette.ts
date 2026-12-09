@@ -3,6 +3,7 @@ export const palette = {
   'palette.label': 'Command palette',
   'palette.placeholder': 'Search titles, settings, addons and actions',
   // Group headings
+  'palette.group.context': 'This title',
   'palette.group.recent': 'Recent',
   'palette.group.suggested': 'Suggested',
   'palette.group.yours': 'Your stuff',
@@ -40,9 +41,14 @@ export const palette = {
   'palette.action.install-addon': 'Install an addon…',
   'palette.action.addon-updates': 'Check addons for updates',
   // The key hints along the bottom
+  'palette.context.library-add': 'Save it to watch later',
+  'palette.context.library-remove': 'Take it off your list',
+  'palette.context.download': 'Keep a copy to watch offline',
+  'palette.context.more': 'Choose a source, add to a list and more',
   'palette.hint.move': 'Move',
   'palette.hint.open': 'Open',
   'palette.hint.groups': 'Next group',
+  'palette.hint.filter': 'Filter',
   'palette.hint.close': 'Close',
   // Other words people may type for each Settings category
   'palette.keywords.general': 'language startup open close window tray scale zoom motion effects accessibility alerts notifications backup restore diagnostics logs import trakt letterboxd',

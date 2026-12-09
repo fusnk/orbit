@@ -172,3 +172,52 @@ describe('the kept list', () => {
     expect(sync.keptIds(Array.from({ length: 900 }, (_, i) => `tt${i}`))).toHaveLength(500);
   });
 });
+
+describe('a film marked unwatched while it can’t be sent', () => {
+  it('still goes to Stremio as unwatched after a restart', async () => {
+    const s = stremio();
+    s.online.value = false;
+    const first = await fresh();
+    await first.sync.startStremioSync();
+    first.watch.setWatched(movie, true);
+    first.watch.setWatched(movie, false);
+    await first.sync.flushStremioSync();
+    expect(s.pushed).toEqual([]);
+
+    // The next start, online, with the kept list as it was saved.
+    const next = stremio(s.lastSaved());
+    const patches: { id: string; watched?: unknown }[] = [];
+    const answer = mocked.getMockImplementation()!;
+    mocked.mockImplementation(async (cmd, args) => {
+      if (cmd === 'stremio_library_push') patches.push(...((args as { patches: { id: string; watched?: unknown }[] }).patches));
+      return answer(cmd, args);
+    });
+    const { watch, sync } = await fresh();
+    watch.setWatched(movie, false);
+    await sync.startStremioSync();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(next.pushed).toEqual(['tt1']);
+    expect(patches.find((p) => p.id === 'tt1')?.watched).toBe(false);
+  });
+});
+
+describe('signing out of Stremio here', () => {
+  it('drops what was waiting, so the next account to sign in isn’t sent it', async () => {
+    const s = stremio();
+    s.online.value = false;
+    const { watch, sync } = await fresh();
+    await sync.startStremioSync();
+    watch.recordProgress(movie, undefined, 1800, 6000);
+    await sync.flushStremioSync();
+    expect(s.lastSaved()).toEqual(['tt1']);
+    sync.stremioSignedOut();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.lastSaved()).toBeNull();
+    // Another account signs in: its pull goes through and nothing of the first is sent.
+    s.online.value = true;
+    sync.noteStremioAccount(true);
+    await sync.syncNow();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(s.pushed).toEqual([]);
+  });
+});

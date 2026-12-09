@@ -83,6 +83,8 @@ export function remoteSection(): HTMLElement {
       show(await stopRemote());
     } catch (err) {
       failed(err);
+      // Still running (its code still shows): the switch says so.
+      toggle.setAttribute('aria-checked', 'true');
     } finally {
       busy = false;
     }
@@ -144,6 +146,7 @@ export function remoteSection(): HTMLElement {
       pairing,
       h('div', { class: 'remote-actions' }, pairAgain, disconnect),
       h('p', { class: 'setting-hint', role: 'status' }, t('remote.settings.devices', { count: next.devices, max: next.maxDevices })),
+      next.tailnetAddress ? h('p', { class: 'setting-hint' }, ...withAddress(t('remote.settings.tailnet', { address: '\u0000' }), next.tailnetAddress)) : '',
       h('p', { class: 'setting-hint remote-note' }, t('remote.settings.security')),
     );
   }

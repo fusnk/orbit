@@ -6,7 +6,11 @@ class FakeElement extends EventTarget {
   readonly attributes = new Map<string, string>();
   readonly dataset: Record<string, string> = {};
   readonly classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
-  readonly style = { setProperty() {}, getPropertyValue: () => '' };
+  readonly properties = new Map<string, string>();
+  readonly style = {
+    setProperty: (name: string, value: string) => void this.properties.set(name, value),
+    getPropertyValue: (name: string) => this.properties.get(name) ?? '',
+  };
   value = '';
   max = '';
   title = '';
@@ -31,12 +35,19 @@ const page = { activeElement: null as unknown, createElement: () => new FakeElem
 beforeAll(() => {
   vi.stubGlobal('document', page);
 });
-vi.mock('../../components/icons', () => ({ icon: () => new FakeElement(), showIcon() {} }));
+/** The last volume icon drawn (the mute button's). */
+let volumeIconShown = '';
+vi.mock('../../components/icons', () => ({
+  icon: () => new FakeElement(),
+  showIcon(_el: unknown, name: string) {
+    if (name.startsWith('volume')) volumeIconShown = name;
+  },
+}));
 
 const { createTransport } = await import('./transport');
 
 function transport(status: TransportStatus) {
-  return createTransport({ status: () => status, setPaused() {}, seekBy() {}, seekTo() {}, setMuted() {}, setVolume() {}, segments: () => [], timeModeChanged() {} });
+  return createTransport({ status: () => status, setPaused() {}, seekBy() {}, seekTo() {}, setMuted() {}, setVolume() {}, segments: () => [], timeModeChanged() {}, moments: () => [] });
 }
 
 describe('the volume slider', () => {
@@ -63,5 +74,98 @@ describe('the volume slider', () => {
     t.volume.value = '70';
     t.render();
     expect(t.volume.value).toBe('70');
+  });
+
+  /** Drags the slider to `level`: the value moves, then the input event, as the browser does. */
+  const drag = (t: ReturnType<typeof transport>, level: number) => {
+    t.volume.value = String(level);
+    t.volume.dispatchEvent(new Event('input'));
+  };
+  const fill = (t: ReturnType<typeof transport>) => t.volume.style.getPropertyValue('--fraction');
+
+  it('fills to a dragged level and shows its icon at once, without waiting for mpv', () => {
+    const now = { ...status, volume: 20, muted: false };
+    const t = transport(now);
+    t.render();
+    page.activeElement = t.volume;
+    (t.volume as unknown as FakeElement).pressed = true;
+    drag(t, 80);
+    expect(fill(t)).toBe('0.8');
+    expect(volumeIconShown).toBe('volume');
+    // mpv's report of an earlier step mid-drag doesn't pull the fill back either.
+    now.volume = 40;
+    t.render();
+    expect(fill(t)).toBe('0.8');
+  });
+
+  it('after a drag, keeps the released level until mpv reports it, then follows mpv again', () => {
+    const now = { ...status, volume: 20, muted: false };
+    const t = transport(now);
+    t.render();
+    page.activeElement = t.volume;
+    const slider = t.volume as unknown as FakeElement;
+    slider.pressed = true;
+    drag(t, 60);
+    drag(t, 80);
+    slider.pressed = false;
+    // A late report of the older step.
+    now.volume = 60;
+    t.render();
+    expect(t.volume.value).toBe('80');
+    expect(fill(t)).toBe('0.8');
+    // The newest step arrives: it's mpv's again from here.
+    now.volume = 80;
+    t.render();
+    now.volume = 45;
+    t.render();
+    expect(t.volume.value).toBe('45');
+    expect(fill(t)).toBe('0.45');
+  });
+
+  it('shows a mute pressed straight after a drag at once', () => {
+    const now = { ...status, volume: 20, muted: false };
+    const t = transport(now);
+    t.render();
+    page.activeElement = null;
+    drag(t, 80);
+    now.muted = true;
+    t.render();
+    expect(t.volume.value).toBe('0');
+    expect(fill(t)).toBe('0');
+    expect(volumeIconShown).toBe('volumeOff');
+  });
+
+  it('dragged up from muted, shows the level while mpv unmutes', () => {
+    const now = { ...status, volume: 20, muted: true };
+    const t = transport(now);
+    t.render();
+    page.activeElement = null;
+    drag(t, 70);
+    // mpv has the new volume but hasn't unmuted yet.
+    now.volume = 70;
+    t.render();
+    expect(fill(t)).toBe('0.7');
+    now.muted = false;
+    t.render();
+    expect(fill(t)).toBe('0.7');
+  });
+
+  it('gives up on a dragged level mpv never reports (passthrough) after about a second', () => {
+    vi.useFakeTimers();
+    try {
+      const now = { ...status, volume: 50, muted: false };
+      const t = transport(now);
+      t.render();
+      page.activeElement = null;
+      drag(t, 90);
+      t.render();
+      expect(fill(t)).toBe('0.9');
+      vi.advanceTimersByTime(1100);
+      t.render();
+      expect(t.volume.value).toBe('50');
+      expect(fill(t)).toBe('0.5');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

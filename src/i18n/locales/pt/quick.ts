@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': "Reproduzir trailers automaticamente",
   'quick.trailers-partly': 'Ativado só nas páginas de títulos ou nos banners. Ativar liga os trailers nos dois.',
   'quick.skip-intros': 'Pular aberturas automaticamente',
+  'quick.holiday': "Efeitos festivos",
+  'quick.holiday-hint': "A neve, o símbolo ao lado do logo e os filmes da data no Início.",
   'quick.all-settings': "Todas as configurações",
   'quick.chip': "Histórico em pausa",
   'quick.chip-label': "O histórico está em pausa. Abrir as configurações rápidas",

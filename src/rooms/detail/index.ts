@@ -1,14 +1,17 @@
-import { networkLogo } from '../../components/title-logo';
+import { mediaBadge } from '../../components/media-badge';
+import { QUALITY_KEYS } from '../../lib/badge-pack';
+import { glowIfDark, networkLogo } from '../../components/title-logo';
 import { VIEW_DISCARDED, VIEW_SHOWN, type RoomContext } from '../../app/router';
-import { airTimeLabel, exactAirTime, loadAirTimes } from '../../catalog/air-times';
+import { airTimeLabel, exactAirTime, loadAirTimes, withStreamingDays } from '../../catalog/air-times';
+import { settleWithin } from '../../lib/timeout';
 import { reminderButton } from './reminder-button';
 import { loadMeta, usableAddons } from '../../catalog/service';
-import { arcIndexOf, arcsFor, ratingHeat, seasonRatings, storyArcs, type ArcView, type EpisodeRating } from '../../catalog/episode-extras';
+import { arcIndexOf, arcsFor, ratingHeat, ratingStrip, seasonRatings, storyArcs, type ArcView, type EpisodeRating } from '../../catalog/episode-extras';
 import { titleExtras, type MediaVideo, type TitleExtras, type TitleFacts } from '../../catalog/extras';
 import { letterboxdReviews } from '../../catalog/letterboxd';
 import { runtimeMinutes } from '../../catalog/runtime';
-import { castFor, recommendationsFor, type CastMember } from '../../catalog/tmdb';
-import { browsableCatalogs, episodic, fallbackHue, runtimeLabel, type Season, type Title } from '../../catalog/titles';
+import { castFor, recommendationsFor, withImdbId, type CastMember } from '../../catalog/tmdb';
+import { displayYear, browsableCatalogs, episodeDate, episodeKey, episodeReleased, episodic, isShowType, fallbackHue, runtimeLabel, type Season, type Title } from '../../catalog/titles';
 import { ageRatingSlot } from '../../components/age-rating';
 import { whereToWatchSlot } from '../../components/where-to-watch';
 import { artImage, backdropImage, rail, titleMeta, withHue } from '../../components/cards';
@@ -26,7 +29,7 @@ import { artHue } from '../../lib/art-hue';
 import { h } from '../../lib/dom';
 import { inLibrary, toggleLibrary } from '../../library/library';
 import { episodeName, hiddenFor } from '../../library/spoilers';
-import { episodeState, isWatched, movieProgress, setEpisodesWatched, setEpisodeWatched, watchVersion } from '../../library/watch';
+import { episodeState, isWatched, minutesLeft, movieProgress, resumingVideoId, setEpisodesWatched, setEpisodeWatched, watchVersion } from '../../library/watch';
 import { DEFAULT_AMBIENT_HUE, setAmbientHue } from '../../theme/ambient';
 import { appearance, reducedMotion } from '../../theme/appearance';
 import { createTextField, editingAt, resumeEditing } from '../../components/text-field';
@@ -35,8 +38,11 @@ import { findEpisode, jumpTarget, parseEpisodeQuery } from './episode-jump';
 import { markActivity } from '../../app/activity';
 import './detail.css';
 import { createPersonPage } from '../person/person';
+import { warmPersonTarget } from './warm';
+import { castCard, castMember, crewMember } from '../../components/cast-card';
 import { gateTitlePage } from '../profiles/parental';
 import { openPlayer } from '../player';
+import { artViewButton } from './art-view';
 import { createHeroTrailer } from './hero-trailer';
 import { HERO_TRAILER_KEY } from './trailer-settings';
 import { fillMedia } from './title-media';
@@ -45,7 +51,13 @@ import { createMyRating } from './my-rating';
 import { knownQuality, loadQuality } from './quality';
 import type { QualityBadge } from '../../lib/quality-badges';
 import { openStreams, playTitle } from './streams';
-import { nextEpisode, nothingAired, primaryLabel, queueMenu, shuffleTitle, titleMenu, type EpisodeRef } from './title-actions';
+import { firstKey } from '../../lib/keymap';
+import { loadMoments, onMomentsChange, titleMoments } from '../../library/moments';
+import { momentChip, momentLabel, playMoment } from './moment-chips';
+import { pageLeft } from './page-left';
+import { formatTime } from '../player/format';
+import { FINALE_LABEL, finales, type Finale } from './finales';
+import { blockItem, caughtUpNext, nextEpisode, nothingAired, playIcon, primaryLabel, queueMenu, shuffleTitle, titleMenu, type EpisodeRef } from './title-actions';
 import { loadQueue } from '../../library/queue';
 import { prepareVod } from '../../live/vod';
 import { allDownloads, isLiveType, onDownloadsChange } from '../../library/downloads';
@@ -55,19 +67,33 @@ import { downloadMenuItems, episodeDownloadButton, heroDownloadButton, seasonDow
 import { playDownload } from '../downloads/actions';
 import { downloadSeason, seasonEpisodes } from '../downloads/auto';
 import { titleReleases, titleTopics } from '../../catalog/title-topics';
-import { endsAtLine, minutesToWatch, showcaseHero } from './showcase-hero';
+import { panelHero } from './panel-hero';
+import './panel.css';
+import { durationLabel, endsAtLine, minutesLeftOf, minutesToWatch, resumeProgress, showcaseHero, showLeft } from './showcase-hero';
+import { taglineLine } from './tagline';
+import { endsAtShown, minutesLeft as seasonMinutesLeft } from './season-left';
 import { playOnButton } from '../../app/connect-ui';
 import { playMessage } from '../../lib/connect';
 import { externalLinkItems } from './external-links';
 import { openDiscoverAt } from '../discover';
+import { startsOver } from '../../library/resume-mode';
 import { fillExtras, fillPhotos, fillReleases, fillTopics, fillWatch, likeThisRail, seasonPicker } from './showcase-sections';
 import './showcase.css';
 
 /** A show with more episodes than this gets "Go to episode…". */
 const JUMP_FROM = 24;
+/** More seasons than this and their tabs are just numbers in one row; more arcs, one dropdown. */
+const MAX_TABS = 8;
 
 /** How long "Mark season as unwatched" waits for its confirming second press. */
 const UNMARK_CONFIRM_MS = 4000;
+
+/**
+ * How long a title page's banner waits for the full details before it shows the catalog's picture and name anyway.
+ * Until then it stays dark: the catalog's picture and plain name showed first and were swapped a second or two later
+ * for the details' (often another) backdrop and the logo, so every page seemed to open on the wrong hero.
+ */
+const HERO_WAIT_MS = 4000;
 
 /** How long a movie's page waits before asking for its sources (quality badges). */
 const QUALITY_DELAY_MS = 400;
@@ -147,6 +173,8 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
   root.dataset.hue = String(fallbackHue(preview.id));
   // Lets the player's Details button tell whether Back already shows this title's page.
   root.dataset.titleId = preview.id;
+  // The command palette names the title its "This title" actions are for.
+  root.dataset.titleName = preview.name;
   markActivity(root, t('titles.detail.activity'), preview.name, preview.poster);
   const heroSection = h('section', { class: 'detail-hero', 'data-nav-banner': true });
   const episodes = h('section', { class: 'episodes' });
@@ -160,21 +188,80 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
   // Shown when Settings → Appearance → Title page background is "Blurred backdrop".
   const pageArt = h('div', { class: 'detail-page-art', 'aria-hidden': 'true' });
   // Settings → Appearance → Title page: the Showcase layout's own sections, in its order (see `sections`).
-  const showcase = appearance().detailLayout === 'showcase';
+  // Panel (panel-hero.ts) is Showcase's sections set in a sheet, with its own top and an episode list.
+  const layout = appearance().detailLayout;
+  const showcase = layout !== 'classic';
+  const panel = layout === 'panel';
   if (showcase) root.classList.add('showcase');
+  if (panel) root.classList.add('panel');
   const extrasSection = h('section', { class: 'detail-media sc-extras', hidden: true });
   const photos = h('section', { class: 'detail-media sc-photos', hidden: true });
   const topics = h('section', { class: 'sc-section sc-topics-section', hidden: true });
   const watch = h('section', { class: 'sc-section sc-watch-section', hidden: true });
   const releases = h('section', { class: 'sc-section sc-releases-section', hidden: true });
   const factsSection = h('section', { class: 'sc-section sc-facts', hidden: true });
+  // Scenes saved from the player (its B key, library/moments.ts): hidden until there's one.
+  const momentsSection = h('section', { class: 'detail-moments', hidden: true });
   // Why the full details didn't load, under the banner: the catalog's preview stays on screen meanwhile.
   const notice = h('section', { class: 'detail-failure', role: 'status', hidden: true });
   const sections = () =>
-    showcase ? [pageArt, heroSection, notice, episodes, extrasSection, lower, photos, more, franchise, topics, watch, releases, reviews, factsSection] : [pageArt, heroSection, notice, episodes, lower, media, reviews, franchise, more];
-  const artUrl = preview.background ?? preview.poster;
-  // Only plain web addresses, with characters that could end the CSS url() escaped.
-  if (artUrl && /^https?:\/\//.test(artUrl)) pageArt.style.setProperty('--detail-art', `url("${artUrl.replace(/["\\\n\r]/g, encodeURIComponent)}")`);
+    showcase ? [pageArt, heroSection, notice, momentsSection, episodes, extrasSection, lower, photos, more, franchise, topics, watch, releases, reviews, factsSection] : [pageArt, heroSection, notice, momentsSection, episodes, lower, media, reviews, franchise, more];
+  /** The blurred page background's picture: the banner's, so it changes with it (see `keptBackdrop`). */
+  const setPageArt = (url: string | undefined) => {
+    // Only plain web addresses, with characters that could end the CSS url() escaped.
+    if (url && /^https?:\/\//.test(url)) pageArt.style.setProperty('--detail-art', `url("${url.replace(/["\\\n\r]/g, encodeURIComponent)}")`);
+  };
+  // The banner stays dark (`hero-pending`, detail.css) until the full details are in and their picture has loaded,
+  // then its art, name and the rest show together, once; never longer than HERO_WAIT_MS.
+  /** The details are in (or failed, or took too long): the banner's picture is chosen and doesn't change after. */
+  let heroSettled = false;
+  root.classList.add('hero-pending');
+  const heroWait = window.setTimeout(() => {
+    chooseHeroArt(true);
+    showHero(true);
+  }, HERO_WAIT_MS);
+  root.addEventListener(VIEW_DISCARDED, () => window.clearTimeout(heroWait), { once: true });
+  function chooseHeroArt(redraw: boolean): void {
+    if (heroSettled) return;
+    heroSettled = true;
+    if (redraw) renderHero();
+  }
+  // It shows once both its picture and TMDB's text are in: TMDB's tagline, genres, and in another language its
+  // name and overview, came a moment after the hero had shown and changed the text under the person's eyes.
+  // And the where-to-watch logos (a line of their own when there are no genres, a second line when there are many),
+  // which nudged what's under them as they came.
+  let heroPictureIn = false;
+  let heroTextIn = false;
+  let heroLogosIn = !appearance().whereToWatch;
+  const heroPictureReady = () => {
+    heroPictureIn = true;
+    showHero();
+  };
+  const heroTextReady = () => {
+    heroTextIn = true;
+    showHero();
+  };
+  // After the slot's own answer to the same lookup has drawn them (whereToWatchSlot).
+  if (!heroLogosIn)
+    void titleTopics(preview)
+      .catch(() => null)
+      .then(() =>
+        window.setTimeout(() => {
+          heroLogosIn = true;
+          showHero();
+        }),
+      );
+  /** The banner's picture, TMDB's text and the logos are in (or there's none, or `force` after HERO_WAIT_MS): the hero shows. */
+  function showHero(force = false): void {
+    if (!root.classList.contains('hero-pending') || !(force || (heroPictureIn && heroTextIn && heroLogosIn))) return;
+    window.clearTimeout(heroWait);
+    root.classList.remove('hero-pending');
+    // Fades in with the picture (detail.css), once: a later redraw draws it straight away.
+    root.classList.add('hero-reveal');
+    window.setTimeout(() => root.classList.remove('hero-reveal'), 700);
+    // Play couldn't take focus while hidden: it takes it now, unless the person has moved on.
+    if (root.isConnected && (!document.activeElement || document.activeElement === document.body)) heroSection.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+  }
 
   // A show with nothing aired yet has no episode to start, and without one it would be asked for as a movie.
   const play = (ref?: EpisodeRef) => void (ref || !nothingAired(title) ? playTitle(title, ref ? { episode: ref, ctx } : { ctx }) : undefined);
@@ -189,12 +276,24 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       available: () => title.type === 'movie' || (state === 'ready' && !nothingAired(title)),
     });
   const heroTrailer = createHeroTrailer({ setting: HERO_TRAILER_KEY, className: 'detail-trailer' });
+  // The banner's ⤢: its artwork alone, the whole window.
+  const artButton = artViewButton(heroSection, () => ({ name: extras?.name ?? title.name, line: [displayYear(title.year), ...title.genres.slice(0, 2)].filter(Boolean).join(' · ') }));
   // A dropped page stops its trailer, so nothing it asked for still arrives or downloads.
   root.addEventListener(VIEW_DISCARDED, heroTrailer.stop, { once: true });
   /** TMDB and Letterboxd ratings and logos, once they arrive. */
   let extras: TitleExtras | null = null;
+  /** The title under its IMDb id, once found (a "tmdb:" title from the TMDB addon), for its IMDb link. */
+  let imdbTitle: Pick<Title, 'id' | 'type'> | null = null;
   /** A movie's quality badges, once its sources are in (see `loadQuality`). */
   let movieQuality: QualityBadge[] = preview.type === 'movie' ? (knownQuality(preview) ?? []) : [];
+  /** A movie's quality badges are still being looked up: their line keeps its room for them (`.holds-room`, `.quality-pending`). */
+  let qualityPending = preview.type === 'movie' && appearance().qualityBadges && !knownQuality(preview);
+  /** The quality lookup is over: the room kept for badges that didn't come goes (no redraw: only the class and the stand-in go). */
+  const releaseTagsRoom = () => {
+    qualityPending = false;
+    heroSection.querySelector('.hero-tags')?.classList.remove('holds-room');
+    heroSection.querySelector('.quality-pending')?.remove();
+  };
 
   /** Plays the title's first trailer, or one of its videos, in the player (Rust finds it with yt-dlp). */
   function playTrailer(video?: MediaVideo): void {
@@ -226,15 +325,36 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
   /**
    * The hero's backdrop, kept across hero redraws (full details, ratings, quality badges): a new
    * picture each time faded in from nothing again, so the art flashed two or three times as the page filled in.
+   * None until the banner settles (`chooseHeroArt`), and then the one first chosen stays: the full details often
+   * name another backdrop than the catalog did, and swapping to it showed two different pictures in a row.
    */
   let heroArt: { key: string; img: HTMLImageElement | '' } | null = null;
   function keptBackdrop(): HTMLImageElement | '' {
+    if (!heroSettled) return '';
     // What backdropImage draws from: the background, or the poster blurred when there's none.
     const key = title.background ?? `poster:${title.poster ?? ''}`;
-    if (heroArt?.key !== key) heroArt = { key, img: backdropImage(title, 'detail-art', true) };
+    const failed = (img: HTMLImageElement | '') => !img || (img.complete && !img.naturalWidth);
+    // A picture that failed (or none at all) gives way to the details' one; one that shows or is coming stays.
+    if (heroArt?.key !== key && (!heroArt || failed(heroArt.img))) {
+      const next = backdropImage(title, 'detail-art', true, true);
+      heroArt = { key, img: next };
+      // The page's blurred background takes the banner's picture once it's in, so both show the same one,
+      // and the hero shows with it (or without it, when it fails).
+      if (!next) queueMicrotask(heroPictureReady);
+      else if (next.complete) {
+        if (next.naturalWidth) setPageArt(next.src);
+        queueMicrotask(heroPictureReady);
+      } else {
+        next.addEventListener('load', () => {
+          setPageArt(next.src);
+          heroPictureReady();
+        }, { once: true });
+        next.addEventListener('error', heroPictureReady, { once: true });
+      }
+    }
     // One that failed to load took itself out of the page (artImage): not put back.
-    const { img } = heroArt;
-    return img && img.complete && !img.naturalWidth ? '' : img;
+    const img = heroArt?.img ?? '';
+    return failed(img) ? '' : img;
   }
 
   function renderHero(): void {
@@ -244,7 +364,7 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     const isSeries = episodic(title);
 
     // Anything but a movie may have episodes, so it can't start until its episode list has loaded.
-    const playButton = h('button', { class: 'button large primary', 'data-autofocus': true, 'data-focus-id': 'play', disabled: (title.type !== 'movie' && state !== 'ready') || nothingAired(title) }, icon('play', { filled: true }), primaryLabel(title));
+    const playButton = h('button', { class: 'button large primary', 'data-autofocus': true, 'data-focus-id': 'play', disabled: (title.type !== 'movie' && state !== 'ready') || nothingAired(title) }, playIcon(title), primaryLabel(title));
     playButton.addEventListener('click', () => play(isSeries ? nextEpisode(title) : undefined));
 
     const saved = inLibrary(title.id);
@@ -260,9 +380,9 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     if (trailer) trailer.addEventListener('click', () => playTrailer());
 
     const more = h('button', { class: 'button large glass icon-only', title: t('titles.detail.more-actions'), 'aria-label': t('titles.detail.more-actions'), 'data-focus-id': 'more' }, icon('more'));
-    more.addEventListener('click', () => openMenuFrom(more, [...titleMenu(title, { play: () => play(isSeries ? nextEpisode(title) : undefined), chooseSource: () => chooseSource(isSeries ? nextEpisode(title) : undefined), shuffle: () => void shuffleTitle(title, ctx), changed: renderAll }), ...downloadMenuItems(title, isSeries ? nextEpisode(title) : undefined, ctx), ...externalLinkItems(title, extras?.tmdbId)]));
+    more.addEventListener('click', () => openMenuFrom(more, [...titleMenu(title, { play: () => play(isSeries ? nextEpisode(title) : undefined), chooseSource: () => chooseSource(isSeries ? nextEpisode(title) : undefined), shuffle: () => void shuffleTitle(title, ctx), changed: renderAll }), ...downloadMenuItems(title, isSeries ? nextEpisode(title) : undefined, ctx), ...externalLinkItems(imdbTitle ?? title, extras?.tmdbId, more), blockItem(title)]));
 
-    // The genres follow as chips, so the line above leaves them out.
+    // The genres follow on the line under it (.hero-tags), so this one leaves them out.
     // IMDb, TMDB and Letterboxd ratings lead the line, then year, runtime.
     const ratings: HTMLElement[] = [];
     if (title.rating) ratings.push(ratingBadge('imdb', title.rating));
@@ -273,12 +393,14 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     // The best its sources offer: a movie's once looked up, an episode's only if Play or the picker found them.
     const upNextRef = isSeries && state === 'ready' ? nextEpisode(title) : undefined;
     const quality = !appearance().qualityBadges ? [] : isSeries ? (upNextRef ? (knownQuality(title, upNextRef) ?? []) : []) : movieQuality;
-    const qualityGroup = quality.length ? h('span', { class: 'quality-badges', title: t('titles.detail.quality-hint') }, ...quality.map((badge) => h('span', { class: 'quality-badge' }, badge))) : null;
+    const qualityGroup = quality.length ? h('span', { class: 'quality-badges', title: t('titles.detail.quality-hint') }, ...quality.map((badge) => mediaBadge(QUALITY_KEYS[badge], badge, 'quality-badge'))) : null;
     // The age rating follows the year and runtime (it brings its own dot, once known).
     // "Ends at 11:32 PM" after the runtime: what's left of the movie, or of the episode up next.
     const watchMinutes = state === 'ready' ? minutesToWatch(title) : 0;
     const lead = [...ratings, ...(rest.length ? [h('span', { class: 'meta-rest' }, ...rest)] : []), ...(watchMinutes > 0 ? [endsAtLine(watchMinutes, 'meta-ends')] : [])];
-    const parts = [...lead.flatMap((p, i) => (i ? [dot(), p] : [p])), ageRatingSlot(title, { dot: lead.length > 0 }), whereToWatchSlot(title), ...(qualityGroup ? [qualityGroup] : [])];
+    // The facts on one line; what it is (genres), where it streams and how good a copy there is on a quieter one
+    // under it (below), rather than four stacked rows of logos, outlined boxes and chips pushing Play down.
+    const parts = [...lead.flatMap((p, i) => (i ? [dot(), p] : [p])), ageRatingSlot(title, { dot: lead.length > 0, urgent: true })];
     const meta = h('div', { class: 'hero-meta' }, ...parts);
     const logos = extras?.logos.length
       ? h('span', { class: 'title-logos' }, ...extras.logos.map(networkLogo))
@@ -287,17 +409,21 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
 
     // TMDB's names once known, so they match Details (translated where the interface isn't English).
     const genres = (extras?.facts?.genres.length ? extras.facts.genres : title.genres).map((genre) => {
-      const chip = h('button', { class: 'genre-chip', dir: 'auto' }, genre);
-      chip.addEventListener('click', () => openGenre(ctx, isSeries ? 'series' : 'movie', genre));
-      return chip;
+      const link = h('button', { class: 'genre-link', dir: 'auto' }, genre);
+      link.addEventListener('click', () => openGenre(ctx, isSeries ? 'series' : 'movie', genre));
+      return link;
     });
+    // The dots between genres are the line's own, not the links': a name in another script than the page (an English
+    // genre in Arabic) runs the other way inside its link, which put its dot on the wrong side.
+    const genreLine = genres.flatMap((link, i) => (i ? [h('span', { class: 'genre-sep', 'aria-hidden': 'true' }, '·'), link] : [link]));
+    const tags = h('div', { class: qualityPending ? 'hero-tags holds-room' : 'hero-tags' }, genres.length ? h('span', { class: 'detail-genres' }, ...genreLine) : '', whereToWatchSlot(title), qualityGroup ?? '');
 
     const credit = isSeries ? title.writer : title.director;
     // TMDB's translation where the interface isn't English (see catalog/extras.ts).
     const description = extras?.overview ?? title.description;
     heroSection.replaceChildren(
-      keptBackdrop(),
-      ...heroTrailer.media,
+      // In a frame of their own, which stops a pixel inside the banner's edge (detail.css).
+      h('div', { class: 'detail-art-frame' }, keptBackdrop(), ...heroTrailer.media),
       h('div', { class: 'detail-shade', 'aria-hidden': 'true' }),
       h(
         'div',
@@ -307,12 +433,17 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
           { class: 'detail-main' },
           logos,
           titleHeading(extras?.name ? { ...title, name: extras.name } : title),
+          taglineLine(extras),
           meta,
-          genres.length ? h('div', { class: 'genre-chips' }, ...genres) : '',
+          tags,
           description ? h('p', { class: 'detail-desc' }, description) : '',
-          progress > 0 && minutes(title.runtime)
-            ? h('div', { class: 'detail-progress' }, progressTrack(progress), h('span', {}, t('titles.detail.min-left', { minutes: Math.round((1 - progress) * minutes(title.runtime)) })))
-            : '',
+          // With Resume on Start over Play starts at 0:00: what's left of where it stopped isn't what Play does (as the
+          // Panel hero, and Ends at, already go by).
+          progress > 0 && minutes(title.runtime) && !startsOver()
+            ? h('div', { class: 'detail-progress' }, progressTrack(progress), h('span', {}, t('titles.detail.min-left', { minutes: minutesLeft(title.id) ?? Math.round((1 - progress) * minutes(title.runtime)) })))
+            : isSeries
+              ? showProgress(title)
+              : '',
           h('div', { class: 'hero-actions' }, playButton, playOnHero('button large glass icon-only'), library, isSeries ? '' : heroDownloadButton(title, ctx), trailer, more),
           myRating.element,
         ),
@@ -331,6 +462,27 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
   }
 
   function settleHero(focusId: string | undefined): void {
+    heroSection.append(artButton);
+    // ⤢ shows the banner's picture alone: a banner with none (or one that never loads) has nothing to show.
+    const art = heroSection.querySelector<HTMLImageElement>('img.detail-art');
+    artButton.hidden = !art;
+    // Only once the picture is chosen: before then there's none yet on every page, and the hue would show first.
+    heroSection.classList.toggle('artless', heroSettled && !art);
+    // Watched once per picture (a redraw keeps the same one). artImage's own listener runs first: a full-size picture
+    // that failed is still on the page trying its usual size, so only one taken away (or hidden, offline) is none.
+    // Back online it shows again, and so does its banner.
+    if (art && !('artlessWatch' in art.dataset)) {
+      art.dataset.artlessWatch = '';
+      art.addEventListener('error', () => {
+        if (art.isConnected && !art.hidden) return;
+        artButton.hidden = true;
+        heroSection.classList.add('artless');
+      });
+      art.addEventListener('load', () => {
+        artButton.hidden = false;
+        heroSection.classList.remove('artless');
+      });
+    }
     if (focusId) heroSection.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
     // Redrawing takes the video out of the page for a moment, which pauses it.
     heroTrailer.resume();
@@ -351,15 +503,18 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       button.addEventListener('click', () => openMenuFrom(button, seriesDownloads));
       download = button;
     }
+    const build = panel ? panelHero : showcaseHero;
     heroSection.replaceChildren(
-      ...showcaseHero({
+      ...build({
         title,
         loading: state !== 'ready',
         extras,
         quality,
+        qualityPending: !isSeries && qualityPending,
         trailerMedia: heroTrailer.media,
         trailerButton: heroTrailer.button,
         myRating: myRating.element,
+        progress: isSeries ? showProgress(title) : '',
         download,
         playOn: playOnHero('button large glass icon-only sc-round'),
         art: keptBackdrop(),
@@ -374,9 +529,14 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
           openMenuFrom(anchor, [
             ...titleMenu(title, { play: () => play(isSeries ? nextEpisode(title) : undefined), chooseSource: () => chooseSource(isSeries ? nextEpisode(title) : undefined), shuffle: () => void shuffleTitle(title, ctx), changed: renderAll }),
             ...(isSeries ? [] : downloadMenuItems(title, undefined, ctx)),
-            ...externalLinkItems(title, extras?.tmdbId),
+            ...externalLinkItems(imdbTitle ?? title, extras?.tmdbId, anchor),
+            blockItem(title),
           ]),
         onGenre: (genre) => openGenre(ctx, isSeries ? 'series' : 'movie', genre),
+        onCast: () => {
+          lower.scrollIntoView({ block: 'start', behavior: reducedMotion() ? 'auto' : 'smooth' });
+          lower.querySelector<HTMLElement>('button, [tabindex="0"]')?.focus({ preventScroll: true });
+        },
       }),
     );
     settleHero(focusId);
@@ -437,8 +597,12 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     // "Go to episode…" is drawn anew with the list, which redraws as ratings, air times or downloads arrive: what's typed carries over.
     const oldJump = episodes.querySelector<HTMLInputElement>('input.episode-jump');
     const typing = oldJump && oldJump === document.activeElement ? editingAt(oldJump) : null;
+    // So is how far the season tabs were scrolled: a long-running show's row jumped back to season 1 at each redraw.
+    const oldTabsScroll = episodes.querySelector<HTMLElement>('[data-season-tabs]')?.scrollLeft ?? 0;
     const byArc = episodeView === 'arcs' && !!arcs;
-    season ??= nextEpisode(title)?.season ?? seasons[0]!.number;
+    // Caught up with more to come, Play names the next one still to air ("Caught up · S4 · E5 · Airs Mon"): its season
+    // opens, not Season 1 (which read "6 of 6 watched" under a Play about Season 4).
+    season ??= nextEpisode(title)?.season ?? caughtUpNext(title)?.season ?? seasons[0]!.number;
     const current = seasons.find((s) => s.number === season) ?? seasons[0]!;
     if (byArc) {
       if (arc === undefined) {
@@ -458,6 +622,16 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     const aired = shown.filter((ref) => !ref.episode.airs);
     const watchedCount = aired.filter((ref) => episodeState(title, ref.season, ref.episode).kind === 'watched').length;
     askRatings(new Set(shown.map((ref) => ref.season)));
+
+    // "3 of 22 watched", and how long the rest would take from now: "4 h 12 min left · Ends at 1:40 AM".
+    const left = favs ? 0 : seasonMinutesLeft(title, aired);
+    const watchedLine = () =>
+      h(
+        'span',
+        { class: 'rail-source' },
+        tn('titles.detail.watched-count', aired.length, { watched: watchedCount }),
+        ...(left ? [h('span', { class: 'season-left' }, ' · ', t('titles.detail.season-left', { time: durationLabel(left) }), ...(endsAtShown(left) ? [' · ', endsAtLine(left, 'season-ends')] : []))] : []),
+      );
 
     const markAll = () => {
       setEpisodesWatched(title, aired, true);
@@ -490,6 +664,8 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       renderEpisodes();
     });
 
+    // A long-running show's seasons are numbers under one "Season" label, not 27 "Season N" tabs.
+    const numbered = !byArc && seasons.length > MAX_TABS;
     const tabs = byArc
       ? arcs!.map((_, i) => {
           const tab = h('button', { class: 'segment', 'aria-pressed': String(!favs && i === arc), 'data-focus-id': `arc-${i}` }, arcLabel(i));
@@ -501,7 +677,19 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
           return tab;
         })
       : seasons.map((s) => {
-          const tab = h('button', { class: 'segment', 'aria-pressed': String(!favs && s.number === current.number), 'data-focus-id': `season-${s.number}` }, seasonLabel(s.number));
+          const short = numbered && s.number > 0;
+          const tab = h('button', { class: short ? 'segment season-number' : 'segment', 'aria-pressed': String(!favs && s.number === current.number), 'data-focus-id': `season-${s.number}` }, short ? String(s.number) : seasonLabel(s.number));
+          if (short) tab.setAttribute('aria-label', seasonLabel(s.number));
+          // How much of the season is watched: a check once it all is, a ring filling until then (nothing before).
+          const { seen, out } = seasonWatched(s);
+          if (seen) {
+            tab.title = tn('titles.detail.watched-count', out, { watched: seen });
+            if (seen === out) tab.append(h('span', { class: 'season-done', 'aria-hidden': 'true' }, icon('check')));
+            else {
+              tab.classList.add('season-watched');
+              tab.style.setProperty('--watched', String(seen / out));
+            }
+          }
           tab.addEventListener('click', () => {
             favouritesOnly = false;
             season = s.number;
@@ -528,29 +716,41 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       : '';
 
     if (favRefs.length) {
-      const tab = h('button', { class: 'segment', 'aria-pressed': String(favs), 'data-focus-id': 'favourites-tab' }, icon('heart', { filled: favs }), t('pages.episodes.favourites'));
+      const tab = h('button', { class: 'segment with-icon', 'aria-pressed': String(favs), 'data-focus-id': 'favourites-tab' }, icon('heart', { filled: favs }), t('pages.episodes.favourites'));
       tab.addEventListener('click', () => {
         favouritesOnly = true;
         renderEpisodes();
       });
       tabs.push(tab);
     }
-    const tabGroup = h('div', { class: 'segments', role: 'group', 'aria-label': byArc ? t('titles.detail.arc') : t('titles.detail.season') }, ...tabs);
+    // Faded where more seasons are scrolled out of it (a narrow window), rather than cut through a number.
+    const tabGroup = scrollFade(h('div', { class: numbered ? 'segments season-numbers' : 'segments', role: 'group', 'aria-label': byArc ? t('titles.detail.arc') : t('titles.detail.season'), 'data-season-tabs': '' }, ...tabs));
+    if (numbered) {
+      tabGroup.prepend(h('span', { class: 'season-numbers-label', 'aria-hidden': 'true' }, t('titles.detail.season')));
+      // Specials and Favourites after a thin rule, apart from the numbers.
+      tabs.find((tab) => !tab.classList.contains('season-number'))?.before(h('span', { class: 'season-numbers-rule', 'aria-hidden': 'true' }));
+    }
     const jump = seasons.reduce((n, s) => n + s.episodes.length, 0) > JUMP_FROM ? jumpField(seasons, favs ? undefined : current.number) : '';
     if (jump && oldJump) jump.value = oldJump.value;
+    // A season (or story arc) dropdown: the showcase's, and in place of a long list of arc tabs.
+    const favOption = favRefs.length ? [{ label: t('pages.episodes.favourites'), count: favRefs.length, pick: () => ((favouritesOnly = true), renderEpisodes()) }] : [];
+    const options = byArc
+      ? arcs!.map((a, i) => ({ label: arcLabel(i), count: a.episodes.length, pick: () => ((favouritesOnly = false), (arc = i), renderEpisodes()) }))
+      : seasons.map((s) => {
+          // As the Classic tabs show it: "Watched" once it all is, "2 of 8 watched" part way.
+          const { seen, out } = seasonWatched(s);
+          const note = !seen ? undefined : seen === out ? t('titles.common.watched') : tn('titles.detail.watched-count', out, { watched: seen });
+          return { label: seasonLabel(s.number), count: s.episodes.length, note, pick: () => ((favouritesOnly = false), (season = s.number), renderEpisodes()) };
+        });
+    const picker = () => seasonPicker([...options, ...favOption], favs ? options.length : byArc ? arc! : seasons.indexOf(current), byArc ? t('showcase.choose-arc') : t('showcase.choose-season'));
     if (showcase) {
-      // A season (or story arc) dropdown in place of the tabs; marking and downloading in a small menu.
-      const favOption = favRefs.length ? [{ label: t('pages.episodes.favourites'), count: favRefs.length, pick: () => ((favouritesOnly = true), renderEpisodes()) }] : [];
-      const options = byArc
-        ? arcs!.map((a, i) => ({ label: arcLabel(i), count: a.episodes.length, pick: () => ((favouritesOnly = false), (arc = i), renderEpisodes()) }))
-        : seasons.map((s) => ({ label: seasonLabel(s.number), count: s.episodes.length, pick: () => ((favouritesOnly = false), (season = s.number), renderEpisodes()) }));
-      const picker = seasonPicker([...options, ...favOption], favs ? options.length : byArc ? arc! : seasons.indexOf(current), byArc ? t('showcase.choose-arc') : t('showcase.choose-season'));
+      // Marking and downloading in a small menu beside the dropdown.
       const toDownload = favs || currentArc || isLiveType(title.type) ? 0 : seasonEpisodes(title, current.number).length;
       // A menu can't be pressed twice: unmarking asks in a toast instead.
       const confirmUnmark = () => toast(t('pages.season.confirm-toast', { name: unmarkLabel }), { action: { label: t('pages.season.confirm-action'), run: unmarkAll } });
       const actions: MenuItem[] = [
-        ...(aired.length && !favs ? [allWatched ? { label: unmarkLabel, action: confirmUnmark } : { label: currentArc ? t('titles.detail.mark-arc') : t('titles.detail.mark-season'), action: markAll }] : []),
-        ...(toDownload ? [{ label: tn('showcase.download-season', toDownload), action: () => void downloadSeason(title, current.number) }] : []),
+        ...(aired.length && !favs ? [allWatched ? { label: unmarkLabel, action: confirmUnmark, icon: 'eyeOff' as const } : { label: currentArc ? t('titles.detail.mark-arc') : t('titles.detail.mark-season'), action: markAll, icon: 'eye' as const }] : []),
+        ...(toDownload ? [{ label: tn('showcase.download-season', toDownload), action: () => void downloadSeason(title, current.number), icon: 'download' as const }] : []),
       ];
       const actionsButton = h('button', { class: 'button glass icon-only sc-season-actions', title: t('showcase.season-actions'), 'aria-label': t('showcase.season-actions'), 'aria-haspopup': 'menu', 'data-focus-id': 'season-actions' }, icon('more'));
       actionsButton.addEventListener('click', () => openMenuFrom(actionsButton, actions));
@@ -558,10 +758,11 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
         h(
           'div',
           { class: 'episodes-header' },
-          h('div', { class: 'rail-titles' }, h('h2', { class: 'section-title' }, t('titles.detail.episodes')), h('span', { class: 'rail-source' }, tn('titles.detail.watched-count', aired.length, { watched: watchedCount }))),
+          h('div', { class: 'rail-titles' }, h('h2', { class: 'section-title' }, t('titles.detail.episodes')), watchedLine()),
         ),
-        h('div', { class: 'sc-episodes-bar' }, viewSwitch, picker, actions.length ? actionsButton : '', jump),
-        h('div', { class: 'episode-list sc-episode-grid' }, ...shown.map((ref) => episodeRow(ref, byArc || favs))),
+        h('div', { class: 'sc-episodes-bar' }, viewSwitch, picker(), actions.length ? actionsButton : '', jump),
+        seasonStrip(shown, byArc || favs),
+        h('div', { class: `episode-list ${panel ? 'pn-episode-list' : 'sc-episode-grid'}` }, ...shown.map((ref) => episodeRow(ref, byArc || favs))),
       );
       if (focusId) episodes.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
       if (jump && typing) resumeEditing(jump, typing);
@@ -571,13 +772,15 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       h(
         'div',
         { class: 'episodes-header' },
-        h('div', { class: 'rail-titles' }, h('h2', { class: 'section-title' }, t('titles.detail.episodes')), h('span', { class: 'rail-source' }, tn('titles.detail.watched-count', aired.length, { watched: watchedCount }))),
+        h('div', { class: 'rail-titles' }, h('h2', { class: 'section-title' }, t('titles.detail.episodes')), watchedLine()),
         h('div', { class: 'episodes-actions' }, jump, currentArc || favs ? '' : seasonDownloadButton(title, current.number), aired.length && !favs ? markSeason : ''),
       ),
       viewSwitch,
-      tabGroup,
+      byArc && tabs.length > MAX_TABS ? h('div', { class: 'season-dropdown' }, picker()) : tabGroup,
+      seasonStrip(shown, byArc || favs),
       h('div', { class: 'episode-list' }, ...shown.map((ref) => episodeRow(ref, byArc || favs))),
     );
+    revealPressedTab(tabGroup, oldTabsScroll);
     // A season tab gives way to arc tabs when the arcs arrive (and back): the chosen one takes focus.
     const tabFocus = () => (focusId && /^(season|arc)-|^favourites-tab$/.test(focusId) ? tabGroup.querySelector<HTMLElement>('[aria-pressed="true"]') : null);
     if (focusId) (episodes.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focusId)}"]`) ?? tabFocus())?.focus({ preventScroll: true });
@@ -626,17 +829,110 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     return showcase && length ? t('showcase.episode-length', { number, minutes: length }) : number;
   }
 
+  /**
+   * The season's TMDB ratings as a row of slim bars, the best in the accent colour; a click goes to that
+   * episode's row. Pointer only (each row already says its rating), and not drawn while the spoiler
+   * settings hide any of the ratings it would show.
+   */
+  function seasonStrip(refs: readonly EpisodeRef[], withSeason: boolean): HTMLElement | '' {
+    const found = refs.map((ref) => ratings.get(ref.season)?.get(ref.episode.number));
+    if (refs.some((ref, i) => found[i] && hiddenFor(episodeState(title, ref.season, ref.episode).kind).rating)) return '';
+    const strip = ratingStrip(found.map((r) => r?.rating));
+    if (!strip) return '';
+    const bars = refs.map((ref, i) => {
+      const height = strip.heights[i];
+      if (height === null || height === undefined) return h('span', { class: 'rating-bar empty' });
+      const value = found[i]!.rating.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      const hide = hiddenFor(episodeState(title, ref.season, ref.episode).kind);
+      const label = t('titles.detail.rating-strip-bar', { episode: episodeNumber(ref, withSeason, true), title: episodeName(ref.episode.number, ref.episode.title, hide.title), rating: value });
+      const bar = h('span', { class: `rating-bar${strip.best.has(i) ? ' best' : ''}`, title: label });
+      bar.style.setProperty('--bar', String(height));
+      bar.addEventListener('click', () => {
+        const row = episodes.querySelector<HTMLElement>(`[data-focus-id="ep-${episodeKey(title.seasons, ref.season, ref.episode)}"]`);
+        row?.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' });
+        row?.focus({ preventScroll: true });
+      });
+      return bar;
+    });
+    const barRow = h('span', { class: 'rating-bars', title: t('titles.detail.rating-strip') }, ...bars);
+    barRow.style.setProperty('--count', String(bars.length));
+    // "Best: E5 · 9.1" (the first, when several tie); a number only, so it gives no name away.
+    const top = [...strip.best][0]!;
+    const topValue = found[top]!.rating.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return h(
+      'div',
+      { class: 'rating-strip', 'aria-hidden': 'true' },
+      h('span', { class: 'rating-strip-label' }, t('titles.detail.rating-strip-label')),
+      barRow,
+      h('span', { class: 'rating-strip-best' }, t('titles.detail.rating-strip-best', { episode: episodeNumber(refs[top]!, withSeason, true), rating: topValue })),
+    );
+  }
+
+  /** "Season finale" or "Series finale" in the row's meta line (finales.ts), worked out once per episode list. */
+  let finaleList: { seasons: Season[] | undefined; found: Map<string, Finale> } | null = null;
+  /** Of a season's aired episodes (`out`), how many are watched. */
+  function seasonWatched(s: Season): { seen: number; out: number } {
+    const out = s.episodes.filter((e) => !e.airs);
+    return { seen: out.filter((e) => episodeState(title, s.number, e).kind === 'watched').length, out: out.length };
+  }
+
+  function finaleTag(ref: EpisodeRef): HTMLElement | '' {
+    if (!finaleList || finaleList.seasons !== title.seasons) finaleList = { seasons: title.seasons, found: finales(title) };
+    const kind = finaleList.found.get(`${ref.season}:${ref.episode.number}`);
+    return kind ? h('span', { class: 'finale-tag' }, t(FINALE_LABEL[kind])) : '';
+  }
+
+  /** A menu item for each moment saved in the episode, playing from it. */
+  function momentsMenu(ref: EpisodeRef): { label: string; action: () => void }[] {
+    return titleMoments(title.id)
+      .filter((m) => m.season === ref.season && m.episode === ref.episode.number)
+      .map((m) => ({ label: t('watching.moments.play', { time: [formatTime(m.at), m.note].filter(Boolean).join(' · ') }), action: () => void playMoment(title, m, ctx) }));
+  }
+
+  /** An episode's buttons beside its row (favourite, watched, download, remind me) as menu items that press them. */
+  function ownButtons(cells: readonly HTMLElement[]): MenuItem[] {
+    const items: MenuItem[] = [];
+    for (const [selector, glyph] of [['.episode-check:not(.episode-remind)', 'check'], ['.episode-fav', 'heart'], ['.episode-download', 'download'], ['.episode-remind', 'bell']] as const) {
+      const button = cells.find((cell) => cell.matches(selector));
+      const label = button?.title || button?.getAttribute('aria-label');
+      if (!button || !label || (button as HTMLButtonElement).disabled) continue;
+      items.push({ label, icon: glyph, divider: !items.length, action: () => button.click() });
+    }
+    return items;
+  }
+
+  /** An episode part way through says how long is left of it ("24 min left"), as the hero does; "In progress" when the length isn't known. */
+  function inProgressStatus(ref: EpisodeRef): string {
+    // What's left of its own file when known, as Continue Watching says it; else from the show's runtime.
+    const left = minutesLeft(ref.episode.id) ?? minutesLeftOf(title, [ref]);
+    return left ? t('titles.detail.min-left', { minutes: Math.max(1, left) }) : t('titles.detail.in-progress');
+  }
+
+  /** Panel's rows show the number large at their start, so beside the name only the length ("52 min"). */
+  function episodeLength(hide: boolean): string {
+    const length = hide ? 0 : minutes(title.runtime);
+    return length ? t('titles.detail.runtime-minutes', { minutes: length }) : '';
+  }
+
   /** `withSeason`: the episode is listed by arc, so its number says its season too. */
   function episodeRow(ref: EpisodeRef, withSeason = false): HTMLElement {
     const { episode } = ref;
+    const key = episodeKey(title.seasons, ref.season, episode);
     const epState = episodeState(title, ref.season, episode);
+    // Watched, and being watched again: Play and Continue Watching resume it, so it shows its spot as one part way does.
+    const again = epState.kind === 'watched' ? resumeProgress(title, ref) : null;
+    const againLeft = again !== null ? minutesLeft(episode.id) : undefined;
     const status =
-      epState.kind === 'watched' ? t('titles.common.watched')
-      : epState.kind === 'in-progress' ? t('titles.detail.in-progress')
+      againLeft ? `${t('titles.common.watched')} · ${t('titles.detail.min-left', { minutes: againLeft })}`
+      : epState.kind === 'watched' ? t('titles.common.watched')
+      : epState.kind === 'in-progress' ? inProgressStatus(ref)
       : epState.kind === 'up-next' ? t('titles.detail.up-next')
       : epState.kind === 'unaired' ? t('titles.detail.not-aired')
       : '';
-    const current = epState.kind === 'in-progress' || epState.kind === 'up-next';
+    // The one Play starts is marked: the episode Continue Watching resumes when there is one (it may be watched and
+    // being watched again, with an older one still part way), else one part way or up next.
+    const resuming = resumingVideoId(title.id);
+    const current = resuming ? episode.id === resuming : epState.kind === 'in-progress' || epState.kind === 'up-next';
     const hide = hiddenFor(epState.kind);
     const name = episodeName(episode.number, episode.title, hide.title);
     // The buttons beside the row (watched, favourite, remind) name their action; this tells a screen reader which episode.
@@ -652,16 +948,21 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       { class: `frame episode-still${hide.thumbnail ? ' spoiler-art' : ''}` },
       episode.thumbnail ? artImage(episode.thumbnail, 'art') : '',
       aired ? h('span', { class: 'episode-play', 'aria-hidden': 'true' }, icon('play', { filled: true })) : '',
-      epState.kind === 'in-progress' ? progressTrack(epState.progress, 'still-progress') : '',
+      epState.kind === 'in-progress' ? progressTrack(epState.progress, 'still-progress')
+      : again !== null ? progressTrack(again, 'still-progress')
+      : '',
     );
 
+    // One still to come plays too: a streaming service can put it up before the air date the catalog lists.
     const row = h(
-      aired ? 'button' : 'div',
+      'button',
       {
         class: `episode-row${current ? ' current' : ''}${aired ? '' : ' unaired'}`,
-        'data-focus-id': `ep-${ref.season}-${episode.number}`,
+        'data-focus-id': `ep-${key}`,
         'aria-label': status ? t('titles.detail.episode-aria-status', { number: episode.number, title: name, status }) : t('titles.detail.episode-aria', { number: episode.number, title: name }),
       },
+      // Panel lists episodes with their number large at the start (screen readers have it in the label).
+      panel ? h('span', { class: 'pn-ep-index', 'aria-hidden': 'true' }, String(episode.number)) : '',
       still,
       h(
         'span',
@@ -669,31 +970,33 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
         h(
           'span',
           { class: 'episode-heading' },
-          h('span', { class: 'episode-number' }, episodeNumber(ref, withSeason, !aired && hide.airDate)),
+          h('span', { class: 'episode-number' }, panel && !withSeason ? episodeLength(!aired && hide.airDate) : episodeNumber(ref, withSeason, !aired && hide.airDate)),
           h('span', { class: 'episode-title', id: titleId }, name),
         ),
         episode.overview && !hide.description ? h('span', { class: 'episode-desc' }, episode.overview) : '',
-        h('span', { class: 'episode-meta' }, comingAt ?? (epState.kind === 'unaired' ? (hide.airDate ? t('titles.detail.not-aired') : epState.airs) : (formatDate(episode.released) ?? '')), hide.rating ? '' : episodeRating(ratings.get(ref.season)?.get(episode.number))),
+        h('span', { class: 'episode-meta' }, comingAt ?? (epState.kind === 'unaired' ? (hide.airDate ? t('titles.detail.not-aired') : epState.airs) : (episodeDate(episodeReleased(episode.released, title.year)) ?? '')), hide.rating ? '' : episodeRating(ratings.get(ref.season)?.get(episode.number)), finaleTag(ref)),
       ),
       h('span', { class: 'episode-status' }, status),
     );
-    if (aired) {
-      row.addEventListener('click', () => play(ref));
-      // Right-click, the Menu key or Shift+F10: play it, or queue this episode.
-      withContextMenu(row, () => [{ label: t('titles.actions.play'), action: () => play(ref) }, ...queueMenu(title, ref)]);
-    }
+    row.addEventListener('click', () => play(ref));
+    // Right-click, the Menu key or Shift+F10: play it, or queue this episode.
+    // …or play it from a moment saved in it ("Play from 31:20 · The elevator").
+    // The episode's own buttons too (watched, favourite, download, remind me): where they sit over a card's
+    // corner (Showcase's episode cards), the arrows pass them by, so a controller's Y (the Menu key) is how
+    // they're reached. Each item presses its button, so it does and says exactly what the button does.
+    withContextMenu(row, () => [{ label: t('titles.actions.play'), action: () => play(ref), icon: 'play' }, ...momentsMenu(ref), ...queueMenu(title, ref), ...ownButtons(cells)]);
 
     // The watched check sits beside the row (not inside it) so it's its own
     // focus stop and its click never starts playback.
     const cells: HTMLElement[] = [row];
     if (aired) {
       const done = epState.kind === 'watched';
-      const check = h('button', { class: `episode-check${done ? ' on' : ''}`, title: done ? t('titles.common.mark-unwatched') : t('titles.common.mark-watched'), 'aria-label': done ? t('titles.common.mark-unwatched') : t('titles.common.mark-watched'), 'aria-describedby': titleId, 'data-focus-id': `check-${ref.season}-${episode.number}` }, icon('check'));
+      const check = h('button', { class: `episode-check${done ? ' on' : ''}`, title: done ? t('titles.common.mark-unwatched') : t('titles.common.mark-watched'), 'aria-label': done ? t('titles.common.mark-unwatched') : t('titles.common.mark-watched'), 'aria-describedby': titleId, 'data-focus-id': `check-${key}` }, icon('check'));
       check.addEventListener('click', () => {
         setEpisodeWatched(title, ref.season, episode, !done);
         renderAll();
       });
-      const heart = favouriteHeart(title, ref.season, episode, { className: 'episode-fav', focusId: `fav-${ref.season}-${episode.number}` });
+      const heart = favouriteHeart(title, ref.season, episode, { className: 'episode-fav', focusId: `fav-${key}` });
       heart.setAttribute('aria-describedby', titleId);
       cells.splice(1, 0, heart);
       cells.push(check, episodeDownloadButton(title, ref, ctx));
@@ -731,7 +1034,7 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     // any other value is isolated, so an addon's English ("14 nominations total") keeps its order in Arabic.
     const facts: [string, string | undefined, 'list'?][] = [
       // TMDB's status gets its own line; otherwise a show's addon status follows its years.
-      [t('titles.detail.released'), isSeries ? [title.year, tmdb?.status ? undefined : title.status].filter(Boolean).join(' · ') : (formatDate(title.released) ?? title.year)],
+      [t('titles.detail.released'), isSeries ? [displayYear(title.year), tmdb?.status ? undefined : title.status].filter(Boolean).join(' · ') : (formatDate(title.released) ?? displayYear(title.year))],
       [t('titles.detail.status'), tmdb?.status ? t(STATUS_LABELS[tmdb.status]) : undefined],
       [isSeries ? t('titles.detail.episode-length') : t('titles.detail.runtime'), runtimeLabel(title.runtime)],
       [t('titles.detail.genres'), tmdb?.genres.length ? formatList(tmdb.genres) : undefined, 'list'],
@@ -744,9 +1047,22 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       [t('titles.detail.awards'), title.awards],
     ];
     const shown = facts.filter((f): f is [string, string, 'list'?] => !!f[1]);
+    // Where the details came from: the addon, and TMDB too when it filled some in that's shown (cast, studios, its
+    // rating), unless the addon is TMDB's own ("Details from TMDB and TMDB").
+    const addon = title.origins[0]?.name;
+    const fromTmdb = !!tmdb && (!!(tmdb.status || tmdb.genres.length || tmdb.companies.length || tmdb.rating) || !!languageName(tmdb.language) || !!dollars(tmdb.budget) || !!dollars(tmdb.revenue));
+    const sources = [...(addon ? [addon] : []), ...((fromTmdb || tmdbCast.length) && !(addon && /\btmdb\b|the movie database/i.test(addon)) ? ['TMDB'] : [])];
+    const sourceLine = () => (sources.length ? h('p', { class: 'facts-source' }, t('titles.detail.metadata-from', { name: formatList(sources) })) : '');
     const factList = () => h('dl', {}, ...shown.map(([k, v, list]) => h('div', {}, h('dt', {}, k), h('dd', {}, list ? v : h('bdi', {}, v)))));
     const cast = title.cast ?? [];
-    const members = tmdbCast.length ? tmdbCast.map((member) => castCard(member, () => ctx.open(createPersonPage(member.id, member.name, ctx)))) : cast.map((name) => castMember(name));
+    const members = tmdbCast.length
+      ? tmdbCast.map((member) => {
+          const card = castCard(member, () => ctx.open(createPersonPage(member.id, member.name, ctx)));
+          // Rested on, their page's details are asked for ahead (warm.ts).
+          warmPersonTarget(card, member.id);
+          return card;
+        })
+      : cast.map((name) => castMember(name));
     if (showcase) {
       // Cast & Crew here, the facts at the end of the page as Details.
       const crew = (isSeries ? title.writer : title.director)?.map((name) => crewMember(name, isSeries ? t('titles.detail.created-by') : t('titles.detail.director'))) ?? [];
@@ -761,13 +1077,14 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
               { class: 'detail-facts' },
               h('h2', { class: 'section-title' }, t('titles.detail.details')),
               factList(),
-              title.origins[0] ? h('p', { class: 'facts-source' }, t('titles.detail.metadata-from', { name: title.origins[0].name })) : '',
+              sourceLine(),
             )
           : '',
       );
       return;
     }
     lower.hidden = !members.length && !shown.length;
+    root.classList.toggle('two-up', shown.length > 0);
     lower.replaceChildren(
       members.length
         ? castSection(members)
@@ -778,7 +1095,7 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
             { class: 'detail-facts' },
             h('h2', { class: 'section-title' }, t('titles.detail.details')),
             factList(),
-            title.origins[0] ? h('p', { class: 'facts-source' }, t('titles.detail.metadata-from', { name: title.origins[0].name })) : '',
+            sourceLine(),
           )
         : '',
     );
@@ -786,9 +1103,61 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
 
   function renderAll(): void {
     renderHero();
+    renderMoments();
     renderEpisodes();
     renderLower();
   }
+
+  /** "Your moments": a chip a saved scene, playing from there; its × removes it (Undo in the toast). */
+  function renderMoments(): void {
+    const saved = titleMoments(title.id);
+    const active = document.activeElement instanceof HTMLElement && momentsSection.contains(document.activeElement) ? document.activeElement : undefined;
+    const focusId = active?.dataset.focusId;
+    // Which chip had focus: one removed passes it to the chip now in its place (or the one before), the last to Play.
+    const at = active ? [...momentsSection.querySelectorAll('.moment-chip')].findIndex((chip) => chip.contains(active)) : -1;
+    momentsSection.hidden = !saved.length;
+    if (!saved.length) {
+      momentsSection.replaceChildren();
+      if (active) heroSection.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+      return;
+    }
+    const key = firstKey('player.moment');
+    const chips = saved.map((moment) => {
+      // Its episode's name on hover, unless the spoiler settings hide it (as in the episode list).
+      const episode = moment.season === undefined ? undefined : title.seasons?.find((s) => s.number === moment.season)?.episodes.find((e) => e.number === moment.episode);
+      const hint = episode && moment.season !== undefined ? episodeName(episode.number, episode.title, hiddenFor(episodeState(title, moment.season, episode).kind).title) : undefined;
+      return momentChip(
+        moment,
+        () => {
+          // An episode the show no longer lists can't be asked for.
+          const play = (from: Title) => {
+            if (!playMoment(from, moment, ctx)) toast(t('pages.episodes.not-found', { query: momentLabel(moment) }));
+          };
+          if (state === 'ready' || moment.season === undefined) return play(title);
+          // Pressed before the details are in: the catalog's preview has no episodes yet, so it waits for them.
+          const left = pageLeft();
+          void loadMeta(title.type, title.id)
+            .catch(() => null)
+            .then((full) => {
+              if (!left()) play(full ?? title);
+            });
+        },
+        '',
+        hint,
+      );
+    });
+    momentsSection.replaceChildren(
+      h('div', { class: 'rail-titles' }, h('h2', { class: 'section-title' }, t('watching.moments.title')), key ? h('span', { class: 'rail-source' }, t('watching.moments.hint', { key })) : ''),
+      h('div', { class: 'moment-chips' }, ...chips),
+    );
+    if (!active) return;
+    const chipsNow = momentsSection.querySelectorAll('.moment-chip');
+    const same = focusId ? momentsSection.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focusId)}"]`) : null;
+    (same ?? chipsNow[Math.min(Math.max(at, 0), chipsNow.length - 1)]?.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+  }
+  void loadMoments().then(renderMoments);
+  const offMoments = onMomentsChange(renderMoments);
+  root.addEventListener(VIEW_DISCARDED, offMoments, { once: true });
 
   /**
    * What's saved of this title can still play when its details can't load (offline, say): a film's
@@ -807,7 +1176,7 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
    * The details couldn't load (offline, an addon that failed or took too long): the page keeps the
    * catalog's preview, with a note under the banner and Try again. A show can't start without its episodes.
    */
-  function renderFailure(err: unknown): void {
+  function renderFailure(err: unknown, run: number): void {
     const saved = savedAction();
     const retry = h('button', { class: saved ? 'button' : 'button primary', 'data-focus-id': 'details-retry' }, t('browse.search.retry'));
     retry.addEventListener('click', load);
@@ -818,37 +1187,59 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       h('div', { class: 'detail-failure-actions' }, saved ?? '', retry),
     );
     notice.hidden = false;
-    retryWhenOnline(notice, load);
+    // Only while this is still the newest load: one the person started since (Try again) has taken over, and
+    // a leftover retry firing later would draw the loaded page back as skeletons.
+    retryWhenOnline(notice, () => run === loadRun && load());
     // A saved copy plays from here; otherwise focus stays where it is, unless nothing has it (a show's Play is off).
     const active = document.activeElement;
     if (saved) saved.focus({ preventScroll: true });
     else if (!active || active === document.body) retry.focus({ preventScroll: true });
   }
 
+  /** Numbers each load: only the newest one's answer is drawn. */
+  let loadRun = 0;
   function load(): void {
+    const run = ++loadRun;
     state = 'loading';
     notice.hidden = true;
     if (!heroSection.isConnected) root.replaceChildren(...sections());
     renderAll();
     loadMeta(preview.type, preview.id)
-      .then((full) => {
+      .then(async (full) => {
+        if (run !== loadRun) return;
         // An addon that doesn't know the title leaves the catalog preview as is.
         if (full) title = { ...full, origins: full.origins.length ? full.origins : preview.origins, poster: full.poster ?? preview.poster };
+        // Streaming days already looked up (this session, or by the bell) are taken before the episodes are drawn, so
+        // they're on the right day at once. Ones still to be asked for don't hold the page up: waiting for them held
+        // the episodes, cast and Play back on every show's first opening; they're redrawn once known (below).
+        if (episodic(title) && (await settleWithin(loadAirTimes(title), 0, false))) title = withStreamingDays(title);
+        if (run !== loadRun) return;
         state = 'ready';
+        chooseHeroArt(false);
         renderAll();
         // A show's Play was disabled when the page opened, so it couldn't take focus then: it takes it now,
         // unless the person has moved on (otherwise Enter or a controller's A does nothing until an arrow is pressed).
         if (root.isConnected && (!document.activeElement || document.activeElement === document.body)) heroSection.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
         loadArcs();
-        // Exact air times for episodes still to come (when looked up): redrawn once known.
+        // Exact air times for episodes still to come (when looked up): redrawn once known. A show that
+        // streams days before its TV airing (the addon's date) takes the streaming day, so it's playable then.
+        // Also while the page is off screen (the person moved on and may come Back to it): it was skipped then, and
+        // the page came back with the addon's days for good.
         void loadAirTimes(title).then((found) => {
-          if (found && root.isConnected) renderEpisodes();
+          if (!found || discarded) return;
+          const dated = withStreamingDays(title);
+          if (dated === title) return renderEpisodes();
+          title = dated;
+          renderHero();
+          renderEpisodes();
         });
       })
       .catch((err: unknown) => {
+        if (run !== loadRun) return;
         state = 'failed';
+        chooseHeroArt(false);
         renderAll();
-        renderFailure(err);
+        renderFailure(err, run);
       });
   }
 
@@ -859,17 +1250,30 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
   // The same TMDB request brings the Details facts and the Media row.
   let discarded = false;
   root.addEventListener(VIEW_DISCARDED, () => (discarded = true), { once: true });
-  void titleExtras(preview).then((found) => {
+  // TMDB and Letterboxd know titles by IMDb id; a "tmdb:" title from the TMDB addon is looked up under its own.
+  const lookup = withImdbId(preview);
+  void lookup.then((found) => (imdbTitle = found));
+  // Each source's part is drawn as soon as it answers, rather than when both have.
+  const showExtras = (found: TitleExtras | null) => {
     extras = found;
     if (discarded) return;
-    if (found && (found.tmdb || found.letterboxd || found.logos.length || found.name || found.overview)) renderHero();
+    if (found && (found.tmdb || found.letterboxd || found.logos.length || found.name || found.overview || found.tagline)) renderHero();
+    // TMDB's text is in (drawn just above, unseen while the hero waits): the hero can show.
+    if (!found || found.tmdbAnswered) heroTextReady();
+  };
+  // No extras at all (the lookup failed): nothing for the hero to wait for.
+  lookup.catch(heroTextReady);
+  void lookup.then((title) => titleExtras(title, showExtras)).then((found) => {
+    showExtras(found);
+    if (discarded) return;
     if (found?.facts && state === 'ready') renderLower();
     if (showcase) {
       fillExtras(extrasSection, found?.media ?? null, playTrailer);
       fillPhotos(photos, found?.media ?? null);
     } else fillMedia(media, found?.media ?? null, playTrailer);
     // A film's Letterboxd reviews, after its rating: both read the same film page, which Rust keeps.
-    letterboxdReviews(preview)
+    lookup
+      .then(letterboxdReviews)
       .then((page) => {
         if (!discarded) fillReviews(reviews, page);
       })
@@ -881,7 +1285,9 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
   root.addEventListener(VIEW_DISCARDED, () => qualityStop.abort(), { once: true });
   if (preview.type === 'movie' && appearance().qualityBadges) {
     window.setTimeout(() => {
-      if (qualityStop.signal.aborted || !root.isConnected) return;
+      if (qualityStop.signal.aborted) return;
+      // Left already: not looked up, so no room kept for them either.
+      if (!root.isConnected) return releaseTagsRoom();
       const show = (found: QualityBadge[]) => {
         if (qualityStop.signal.aborted || found.join() === movieQuality.join()) return;
         movieQuality = found;
@@ -889,12 +1295,16 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
       };
       loadQuality(preview, qualityStop.signal, show)
         .then(show)
-        .catch((err: unknown) => console.warn('No quality badges', err));
+        .catch((err: unknown) => console.warn('No quality badges', err))
+        .finally(() => {
+          if (!qualityStop.signal.aborted) releaseTagsRoom();
+        });
     }, QUALITY_DELAY_MS);
   }
   // With a TMDB token the cast gets photos, characters and pages.
   let tmdbCast: CastMember[] = [];
-  castFor(preview)
+  lookup
+    .then(castFor)
     .then((cast) => {
       if (!cast?.length) return;
       tmdbCast = cast;
@@ -902,7 +1312,8 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     })
     .catch((err: unknown) => console.warn('No cast photos', err));
   // "More like this" needs a TMDB token; without one the section stays empty.
-  recommendationsFor(preview)
+  lookup
+    .then(recommendationsFor)
     .then((titles) => {
       if (!titles?.length) return;
       if (showcase) more.replaceChildren(likeThisRail(titles, (rec) => ctx.open(createDetail(rec, ctx))));
@@ -911,14 +1322,16 @@ function detailPage(preview: Title, ctx: RoomContext, page?: HTMLElement): HTMLE
     .catch((err: unknown) => console.warn('No recommendations', err));
   // Showcase only: topics and where to watch, and a film's release dates (TMDB; nothing without a token).
   if (showcase) {
-    titleTopics(preview)
+    lookup
+      .then(titleTopics)
       .then((found) => {
         if (discarded) return;
-        fillTopics(topics, found, preview.type === 'series' ? 'series' : 'movie', ctx);
+        fillTopics(topics, found, isShowType(preview.type) ? 'series' : 'movie', ctx);
         fillWatch(watch, found);
       })
       .catch((err: unknown) => console.warn('No topics or providers', err));
-    titleReleases(preview)
+    lookup
+      .then(titleReleases)
       .then((found) => {
         if (!discarded) fillReleases(releases, found);
       })
@@ -969,17 +1382,52 @@ const seasonLabel = (n: number) => (n === 0 ? t('titles.detail.specials') : t('t
 function titleHeading(title: Title): HTMLElement {
   const heading = h('h1', { class: 'detail-title' });
   if (!title.logo || !appearance().logos) {
-    heading.textContent = title.name;
+    heading.replaceChildren(nameText(title.name));
     return heading;
   }
   const logo = h('img', { class: 'detail-logo', src: title.logo, alt: title.name, decoding: 'async' });
+  glowIfDark(logo, title.logo);
   logo.addEventListener('error', () => {
     heading.classList.remove('has-logo');
-    heading.replaceChildren(title.name);
+    heading.replaceChildren(nameText(title.name));
   });
   heading.classList.add('has-logo');
   heading.append(logo);
   return heading;
+}
+
+/**
+ * A title's name written out (no logo). Past about 30 characters it's set smaller, down to a little over half size:
+ * at full size a long name ran to eight lines and pushed Play out of the window.
+ */
+function nameText(name: string): Node {
+  const chars = [...name].length;
+  if (chars <= 30) return document.createTextNode(name);
+  const scale = Math.max(0.55, (30 / chars) ** 0.75);
+  const text = h('span', { class: 'detail-title-long' }, name);
+  // Set through the style object: the app's CSP refuses inline style attributes.
+  text.style.fontSize = `max(30px, ${scale.toFixed(2)}em)`;
+  return text;
+}
+
+/** The season tabs scrolled back to where they were, then just enough that the chosen one shows. */
+function revealPressedTab(group: HTMLElement, scrolled: number): void {
+  if (!group.isConnected) return;
+  group.scrollLeft = scrolled;
+  const pressed = group.querySelector('[aria-pressed="true"]');
+  if (!pressed) return;
+  const box = group.getBoundingClientRect();
+  const tab = pressed.getBoundingClientRect();
+  if (tab.left < box.left) group.scrollLeft -= box.left - tab.left;
+  else if (tab.right > box.right) group.scrollLeft += tab.right - box.right;
+}
+
+/** A started show's progress under its synopsis: a track of the aired episodes watched, then "12 episodes · 9 h 40 min left". */
+function showProgress(title: Title): HTMLElement | '' {
+  const left = showLeft(title);
+  if (!left) return '';
+  const count = tn('showcase.episode-count', left.episodes);
+  return h('div', { class: 'detail-progress show-progress' }, progressTrack(left.share), h('span', {}, left.minutes ? `${count} · ${t('titles.detail.time-left', { time: durationLabel(left.minutes) })}` : count));
 }
 
 function progressTrack(progress: number, className = 'progress-track'): HTMLElement {
@@ -1002,37 +1450,3 @@ function openGenre(ctx: RoomContext, kind: 'movie' | 'series', genre: string): v
     });
 }
 
-/** A cast member without a photo gets their initials on a tinted circle. */
-/** A cast member from TMDB: photo (or initials), name and character; opens their page. */
-function castCard(member: CastMember, onOpen: () => void): HTMLElement {
-  // The initials stay under the photo, so one that fails to load (and is removed) leaves them rather than an empty circle.
-  const photo = castMember(member.name).firstElementChild as HTMLElement;
-  if (member.photo) {
-    photo.classList.add('has-photo');
-    photo.append(artImage(member.photo, 'art'));
-  }
-  const card = h(
-    'button',
-    // A label, not a title: the names wrap rather than cut off, so a tooltip only repeated them over the next card.
-    { class: 'cast-member', 'data-focus-id': `cast-${member.id}`, 'aria-label': member.character ? t('titles.detail.cast-as', { name: member.name, character: member.character }) : member.name },
-    photo,
-    h('span', { class: 'cast-name' }, member.name),
-    member.character ? h('span', { class: 'cast-character' }, member.character) : '',
-  );
-  card.addEventListener('click', onOpen);
-  return card;
-}
-
-/** Someone from the crew (the addon's names only): initials, name and their role. */
-function crewMember(name: string, role: string): HTMLElement {
-  const member = castMember(name);
-  member.append(h('span', { class: 'cast-character' }, role));
-  return member;
-}
-
-function castMember(name: string): HTMLElement {
-  // First and last name, so "Derek de Lint" is "DL", not "Dd".
-  const words = name.split(/\s+/);
-  const initials = [words[0], words.length > 1 ? words.at(-1) : undefined].map((word) => word?.[0]?.toLocaleUpperCase(locale()) ?? '').join('');
-  return h('div', { class: 'cast-member' }, withHue(h('span', { class: 'cast-photo', 'aria-hidden': 'true' }, initials), fallbackHue(name)), h('span', { class: 'cast-name' }, name));
-}

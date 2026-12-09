@@ -123,7 +123,7 @@ fn remove(conn: &Connection, profile: &str, series_id: &str, season: i64, episod
 #[tauri::command]
 pub async fn favourite_episode_all(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> Result<Vec<FavouriteEpisode>, String> {
     let profile = active.id()?;
-    all(&*db.lock()?, &profile).map_err(|e| e.to_string())
+    all(&*db.read()?, &profile).map_err(|e| e.to_string())
 }
 
 /// Adds an episode to the favourites (the time it's added is Rust's).

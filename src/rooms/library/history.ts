@@ -7,9 +7,9 @@
  * (see `removeHistory` in watch.ts: Orbit's history only, never Stremio's).
  */
 import type { RoomContext } from '../../app/router';
-import { shownNow, verdictNow } from '../../catalog/parental';
+import { offeredNow, shownNow } from '../../catalog/parental';
 import { loadMeta } from '../../catalog/service';
-import type { Title } from '../../catalog/titles';
+import { displayYear, type Title } from '../../catalog/titles';
 import { artImage } from '../../components/cards';
 import { icon } from '../../components/icons';
 import { withContextMenu, type MenuItem } from '../../components/menu';
@@ -22,6 +22,7 @@ import { filterHistory, groupByDay, historyEntries, type HistoryEntry } from '..
 import { historyRows, historyUndo, removeHistory, type Progress } from '../../library/watch';
 import { pageLeft } from '../detail/page-left';
 import { playTitle } from '../detail/streams';
+import { nearObserver } from '../../lib/near-view';
 
 /** Entries drawn at a time. */
 const CHUNK = 60;
@@ -47,14 +48,15 @@ export function createHistoryView(ctx: RoomContext, actions: { openDetail(title:
   const empty = h('div', { class: 'library-none', hidden: true });
   // Reaching the end of what's drawn draws the next chunk (the margin keeps ahead of the scroll).
   const sentinel = h('div', { class: 'history-sentinel', 'aria-hidden': 'true' });
-  new IntersectionObserver((seen) => {
+  nearObserver((seen) => {
     if (seen.some((s) => s.isIntersecting)) drawMore();
-  }, { rootMargin: '0px 0px 800px 0px' }).observe(sentinel);
+  }, '0px 0px 800px 0px').observe(sentinel);
 
   const element = h(
     'section',
     { class: 'library-section history' },
-    h('div', { class: 'library-filters' }, h('h2', { class: 'library-heading' }, t('insights.history.tab'), count), h('span', { class: 'library-filters-gap' }), search),
+    // A heading with its filter beside it, as My Lists has: the tabs above are already the page's toolbar.
+    h('div', { class: 'list-section-head' }, h('h2', { class: 'library-heading' }, t('insights.history.tab'), count), search),
     list,
     empty,
     sentinel,
@@ -75,7 +77,7 @@ export function createHistoryView(ctx: RoomContext, actions: { openDetail(title:
   /** "S2 · E4 · Name", "3 episodes · S1 · E3, S1 · E4, S1 · E5", or a movie's year. */
   function subtitle(entry: HistoryEntry, sub: HTMLElement): string {
     const episodes = entry.rows.filter((r) => r.season !== null && r.episode !== null);
-    if (!episodes.length) return entry.title.year ?? '';
+    if (!episodes.length) return displayYear(entry.title.year) ?? '';
     if (episodes.length > 1) {
       // Oldest first, as they were watched.
       const codes = [...episodes].reverse().map(code);
@@ -129,14 +131,14 @@ export function createHistoryView(ctx: RoomContext, actions: { openDetail(title:
   function menu(entry: HistoryEntry): MenuItem[] {
     const items: MenuItem[] = [];
     if (!entry.file) {
-      items.push({ label: t('titles.actions.view-details'), action: () => actions.openDetail(entry.title) });
-      items.push({ label: t('insights.history.play-from-here'), action: () => void playFrom(entry) });
+      items.push({ label: t('insights.history.play-from-here'), action: () => void playFrom(entry), icon: 'play' });
+      items.push({ label: t('titles.actions.view-details'), action: () => actions.openDetail(entry.title), icon: 'info' });
     }
     const ids = entry.rows.map((r) => r.videoId);
-    items.push({ label: t('insights.history.remove'), action: () => remove(entry, ids, t('insights.history.removed', { name: entry.title.name })) });
+    items.push({ label: t('insights.history.remove'), action: () => remove(entry, ids, t('insights.history.removed', { name: entry.title.name })), icon: 'trash', divider: true });
     // Only when the title has more in history than this entry.
     if (all.some((e) => e !== entry && e.title.id === entry.title.id)) {
-      items.push({ label: t('insights.history.clear-title'), action: () => remove(entry, undefined, t('insights.history.cleared', { name: entry.title.name })) });
+      items.push({ label: t('insights.history.clear-title'), action: () => remove(entry, undefined, t('insights.history.cleared', { name: entry.title.name })), icon: 'trash' });
     }
     return items;
   }
@@ -216,4 +218,4 @@ export function createHistoryView(ctx: RoomContext, actions: { openDetail(title:
  * content limit blocks, as the list leaves them out. One whose rating is still
  * being looked up counts, so the tab doesn't come and go while it's found.
  */
-export const historyCount = (): number => historyEntries(historyRows()).filter((entry) => verdictNow(entry.title) !== 'blocked').length;
+export const historyCount = (): number => historyEntries(historyRows()).filter((entry) => offeredNow(entry.title) !== 'blocked').length;

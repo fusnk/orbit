@@ -24,7 +24,7 @@ for (const [name, query, width] of [
       const rtl = getComputedStyle(pane).direction === 'rtl';
       return [...pane.querySelectorAll<HTMLElement>('.setting-row')]
         // A row in a form (Live TV's Add a source) is as wide as the form's fields.
-        .filter((row) => row.checkVisibility() && !row.closest('.tv-add')?.querySelector('.tv-fields'))
+        .filter((row) => row.checkVisibility({ visibilityProperty: true }) && !row.closest('.tv-add')?.querySelector('.tv-fields'))
         .map((row) => {
           const box = row.getBoundingClientRect();
           return { row: (row.textContent ?? '').trim().slice(0, 30), end: Math.round(rtl ? box.left : box.right) };
@@ -121,9 +121,14 @@ test('signing in while offline says to reconnect and try again, not that it relo
   await expect(stremio.locator('.provider-message')).toHaveText('You’re offline. Reconnect, then try again.');
 });
 
-test('a debrid key the service stopped accepting says what to do in the row itself', async ({ page }) => {
+// It said "Connected · sam_streams · premium until…" with the warning under it: connected and not, at once.
+test('a debrid key the service stopped accepting says what to do in the row itself, in place of "Connected"', async ({ page }) => {
   await accounts(page, 'signed-in&debrid-problem=denied');
-  await expect(page.locator('.debrid-section .provider-message').first()).toHaveText('Real-Debrid no longer accepts this key. Remove it, then add a new one from your Real-Debrid account.');
+  const row = page.locator('.debrid-section .setting-row.provider-denied').first();
+  await expect(row.locator('.setting-hint')).toHaveText('Real-Debrid no longer accepts this key. Remove it, then add a new one from your Real-Debrid account.');
+  await expect(row.getByRole('button', { name: 'Remove' })).toBeVisible();
+  await expect(page.locator('.debrid-section').getByText(/Connected · sam_streams/)).toHaveCount(0);
+  await expect(page.locator('.debrid-section .provider-message').first()).toBeEmpty();
 });
 
 test("an AI translation key the keychain couldn't keep isn't called a bad key", async ({ page }) => {
@@ -172,4 +177,42 @@ test('a guide updated while Accounts is out of sight shows when it comes back', 
   });
   await page.locator('.settings-nav-item[data-category="accounts"]').click();
   await expect(row).toContainText('12 channels');
+});
+
+test('Simkl signs in with a code typed at simkl.com/pin, and Cancel gives up on it', async ({ page }) => {
+  await accounts(page, '');
+  const simkl = page.locator('.simkl-section');
+  await simkl.getByRole('button', { name: 'Sign in with Simkl' }).click();
+  await expect(simkl.locator('.simkl-code')).toHaveText('K7QD-M2XR');
+  await expect(simkl.getByRole('button', { name: 'Open simkl.com/pin' })).toBeVisible();
+  await expect(simkl.locator('.provider-message')).toHaveText('Type this code at simkl.com/pin. Orbit connects by itself once you approve it.');
+  await simkl.getByRole('button', { name: 'Cancel' }).click();
+  await expect(simkl.locator('.simkl-code')).toHaveCount(0);
+  await expect(simkl.getByRole('button', { name: 'Sign in with Simkl' })).toBeEnabled();
+});
+
+test('Simkl signed in shows the account and the sync switch', async ({ page }) => {
+  await accounts(page, 'signed-in');
+  const simkl = page.locator('.simkl-section');
+  await expect(simkl.getByText('SamWatchesEverything')).toBeVisible();
+  await expect(simkl.getByRole('switch', { name: 'Update Simkl as I watch' })).toBeChecked();
+});
+
+// The local server's address is read whole: "http://127.0.0.1:1234/v1" isn't cut to "…1234/v" in a wide row.
+for (const look of ['premiere', 'glass']) test(`the AI translation server address shows whole (${look})`, async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.goto(`/tests/ui/app.html?room=settings&look=${look}&set.settings.show-all=true&set.subtitles.ai-translate=true&set.subtitles.ai={"provider":"local"}`);
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+  await page.locator('.settings-nav-item[data-category="subtitles"]').click();
+  const server = page.getByRole('textbox', { name: 'Server address' });
+  await expect(server).toHaveValue('http://127.0.0.1:1234/v1');
+  // Its text (in the field's own font) fits inside the field's padding.
+  const room = await server.evaluate((el: HTMLInputElement) => {
+    const style = getComputedStyle(el);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = style.font;
+    return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - context.measureText(el.value).width;
+  });
+  expect(room).toBeGreaterThan(0);
 });

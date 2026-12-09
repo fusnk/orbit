@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BACKGROUNDS, choosePreset, DEFAULT_LAYOUT, PRESETS as PLAYER_PRESETS, SIZES } from '../rooms/player/layout';
-import { APPEARANCE_DEFAULTS, CORNERS, DETAIL_BACKGROUNDS, DETAIL_LAYOUTS, GLOW, HERO_STYLES, POSTER_SIZES, ROW_STYLE_DEFAULTS, SCALES } from './appearance';
+import { BACKGROUNDS, choosePreset, DEFAULT_LAYOUT, PRESETS as PLAYER_PRESETS } from '../rooms/player/layout';
+import { APPEARANCE_DEFAULTS, CORNERS, DETAIL_BACKGROUNDS, DETAIL_LAYOUTS, GLOW, HERO_STYLES, POSTER_SIZES, ROW_STYLE_DEFAULTS } from './appearance';
 import { NAV_ALIGNS, NAV_PLACES, NAV_POSITIONS, NAV_SIDES } from './layout';
 import { FONT_PAIRS } from './fonts';
-import { findLook, fontsFor, isTvSetup, LOOK_IDS, lookDefault, LOOKS, matchesLook, ownScale, parseLookBackup, playerFor, scaleFor, type LookState } from './looks';
+import { findLook, fontsFor, LOOK_FIELDS, LOOK_IDS, lookDefault, LOOKS, matchesLook, parseLookBackup, playerFor, type LookState } from './looks';
 import { findPreset } from './palette';
 
 describe('looks', () => {
@@ -22,9 +22,7 @@ describe('looks', () => {
       expect(NAV_ALIGNS).toContain(look.nav.align);
       if (look.nav.place) expect(NAV_PLACES).toContain(look.nav.place);
       expect(PLAYER_PRESETS).toContain(look.player.preset);
-      if (look.player.size) expect(SIZES).toContain(look.player.size);
       if (look.player.background) expect(BACKGROUNDS).toContain(look.player.background);
-      if (look.scale) expect(SCALES).toContain(look.scale);
       if (look.fonts) expect(FONT_PAIRS.map((pair) => pair.id)).toContain(look.fonts);
     }
   });
@@ -34,35 +32,32 @@ describe('looks', () => {
   });
 
   it('match the settings they set and nothing looser', () => {
-    const orbit = LOOKS[0]!;
-    const stock: LookState = { theme: 'dark', accent: 'theme', appearance: orbit.appearance, scale: 100, fonts: 'inter', nav: { position: 'top', side: 'start', align: 'center' }, player: DEFAULT_LAYOUT };
-    expect(matchesLook(orbit, stock)).toBe(true);
-    // The side only matters beside the page; the clock isn't part of a Look.
-    expect(matchesLook(orbit, { ...stock, nav: { ...stock.nav, side: 'end' }, player: { ...DEFAULT_LAYOUT, clock: true } })).toBe(true);
-    expect(matchesLook(orbit, { ...stock, nav: { ...stock.nav, align: 'start' } })).toBe(false);
-    expect(matchesLook(orbit, { ...stock, theme: 'nord' })).toBe(false);
+    const arc = LOOKS[0]!;
+    const stock: LookState = { theme: 'dark', accent: 'theme', appearance: arc.appearance, fonts: 'inter', nav: { position: 'arc', side: 'start', align: 'start' }, player: choosePreset(DEFAULT_LAYOUT, 'stage') };
+    expect(matchesLook(arc, stock)).toBe(true);
+    // The side and the alignment don't move the Arc bar; the clock isn't part of a Look.
+    expect(matchesLook(arc, { ...stock, nav: { ...stock.nav, side: 'end', align: 'center' }, player: { ...stock.player, clock: true } })).toBe(true);
+    expect(matchesLook(arc, { ...stock, theme: 'nord' })).toBe(false);
     // A Look shows its theme's own accent: another one picked since makes the setup custom.
-    expect(matchesLook(orbit, { ...stock, accent: '#46c28e' })).toBe(false);
-    expect(matchesLook(orbit, { ...stock, appearance: { ...orbit.appearance, heroStyle: 'spotlight' } })).toBe(false);
-    expect(matchesLook(orbit, { ...stock, player: { ...DEFAULT_LAYOUT, size: 'large' } })).toBe(false);
+    expect(matchesLook(arc, { ...stock, accent: '#46c28e' })).toBe(false);
+    expect(matchesLook(arc, { ...stock, appearance: { ...arc.appearance, heroStyle: 'spotlight' } })).toBe(false);
+    expect(matchesLook(arc, { ...stock, player: { ...stock.player, size: 'large' } })).toBe(false);
     // The floating pill's place counts only for a Look that uses the pill.
-    expect(matchesLook(orbit, { ...stock, nav: { ...stock.nav, place: 'top-end' } })).toBe(true);
-    const aurora = LOOKS.find((look) => look.id === 'aurora')!;
-    const auroraState: LookState = { ...stock, theme: aurora.theme, appearance: aurora.appearance, fonts: 'grotesk', nav: { ...aurora.nav }, player: choosePreset(DEFAULT_LAYOUT, 'floating') };
-    expect(matchesLook(aurora, auroraState)).toBe(true);
-    expect(matchesLook(aurora, { ...auroraState, nav: { ...aurora.nav, place: 'top' } })).toBe(false);
-    // The scale counts only for a Look that sets it.
-    expect(matchesLook(orbit, { ...stock, scale: 150 })).toBe(true);
-    const couch = findLook('couch')!;
-    const couchState: LookState = { ...stock, theme: couch.theme, appearance: couch.appearance, scale: 150, fonts: 'montserrat', nav: { ...couch.nav }, player: { ...choosePreset(DEFAULT_LAYOUT, 'tv'), size: 'large' } };
-    expect(matchesLook(couch, couchState)).toBe(true);
-    expect(matchesLook(couch, { ...couchState, scale: 125 })).toBe(false);
-    // A custom control scale stands in for the size, so Couch's large isn't on screen under one.
-    expect(matchesLook(couch, { ...couchState, player: { ...couchState.player, scale: 0.8 } })).toBe(false);
-    expect(matchesLook(orbit, { ...stock, player: { ...DEFAULT_LAYOUT, scale: 1.1 } })).toBe(true);
+    expect(matchesLook(arc, { ...stock, nav: { ...stock.nav, place: 'top-end' } })).toBe(true);
+    const glass = findLook('glass')!;
+    const glassState: LookState = { ...stock, theme: glass.theme, appearance: glass.appearance, fonts: 'plex', nav: { ...glass.nav }, player: choosePreset(DEFAULT_LAYOUT, 'stage') };
+    expect(matchesLook(glass, glassState)).toBe(true);
+    expect(matchesLook(glass, { ...glassState, nav: { ...glass.nav, place: 'bottom' } })).toBe(false);
+    // A top bar's alignment counts.
+    const premiere = findLook('premiere')!;
+    const premiereState: LookState = { ...stock, theme: premiere.theme, appearance: premiere.appearance, fonts: 'jakarta', nav: { ...premiere.nav }, player: choosePreset(DEFAULT_LAYOUT, 'stage') };
+    expect(matchesLook(premiere, premiereState)).toBe(true);
+    expect(matchesLook(premiere, { ...premiereState, nav: { ...premiere.nav, align: 'start' } })).toBe(false);
+    // The person's own control scale doesn't make a Look custom.
+    expect(matchesLook(arc, { ...stock, player: { ...stock.player, scale: 1.1 } })).toBe(true);
     // The fonts count only for a Look that sets them.
-    expect(matchesLook(couch, { ...couchState, fonts: 'inter' })).toBe(false);
-    expect(matchesLook(orbit, { ...stock, fonts: 'editorial' })).toBe(true);
+    expect(matchesLook(premiere, { ...premiereState, fonts: 'inter' })).toBe(false);
+    expect(matchesLook(arc, { ...stock, fonts: 'editorial' })).toBe(true);
     // Every Look is told apart from the stock one.
     for (const look of LOOKS.slice(1)) expect(matchesLook(look, stock), look.id).toBe(false);
   });
@@ -78,25 +73,22 @@ describe('looks', () => {
     expect(backup?.accent).toBe('#88c0d0');
   });
 
-  it('keep Orbit Arc to Orbit’s own pages, changing only the menu and the player', () => {
-    const orbit = findLook('orbit')!;
+  it("keep Orbit Arc to Orbit's own theme and pages, changing only the menu and the player", () => {
     const arc = findLook('arc')!;
-    expect(arc.theme).toBe(orbit.theme);
-    expect(arc.appearance).toEqual(orbit.appearance);
-    expect(arc.fonts).toBe(orbit.fonts);
-    const state: LookState = { theme: 'dark', accent: 'theme', appearance: arc.appearance, scale: 100, fonts: 'inter', nav: { position: 'arc', side: 'start', align: 'center' }, player: choosePreset(DEFAULT_LAYOUT, 'arc') };
-    // The Arc bar is always after the wordmark: a saved alignment doesn't matter.
+    expect(arc.theme).toBe('dark');
+    expect(arc.fonts).toBeUndefined();
+    for (const key of LOOK_FIELDS) expect(arc.appearance[key], key).toBe(APPEARANCE_DEFAULTS[key]);
+    const state: LookState = { theme: 'dark', accent: 'theme', appearance: arc.appearance, fonts: 'inter', nav: { position: 'arc', side: 'start', align: 'center' }, player: choosePreset(DEFAULT_LAYOUT, 'stage') };
     expect(matchesLook(arc, state)).toBe(true);
-    expect(matchesLook(orbit, state)).toBe(false);
-    expect(matchesLook(arc, { ...state, player: DEFAULT_LAYOUT })).toBe(false);
-    expect(isTvSetup(arc.nav, arc.player)).toBe(false);
+    expect(matchesLook(arc, { ...state, nav: { ...state.nav, position: 'top' } })).toBe(false);
+    expect(matchesLook(arc, { ...state, player: choosePreset(DEFAULT_LAYOUT, 'orbit') })).toBe(false);
   });
 
-  it('set the card shape: landscape for Crimson and Aurora, posters for the rest', () => {
-    expect(LOOKS.filter((look) => look.appearance.rowStyle === 'landscape').map((look) => look.id)).toEqual(['crimson', 'aurora']);
+  it('set the card shape: landscape for Crimson, posters for the rest', () => {
+    expect(LOOKS.filter((look) => look.appearance.rowStyle === 'landscape').map((look) => look.id)).toEqual(['crimson']);
     for (const look of LOOKS) expect(ROW_STYLE_DEFAULTS).toContain(look.appearance.rowStyle);
     const crimson = findLook('crimson')!;
-    const state: LookState = { theme: crimson.theme, accent: 'theme', appearance: crimson.appearance, scale: 100, fonts: 'inter', nav: { ...crimson.nav }, player: choosePreset(DEFAULT_LAYOUT, 'theater') };
+    const state: LookState = { theme: crimson.theme, accent: 'theme', appearance: crimson.appearance, fonts: 'inter', nav: { ...crimson.nav }, player: choosePreset(DEFAULT_LAYOUT, 'stage') };
     expect(matchesLook(crimson, state)).toBe(true);
     expect(matchesLook(crimson, { ...state, appearance: { ...crimson.appearance, rowStyle: 'poster' } })).toBe(false);
     // Snapshots from before the setting existed read as posters.
@@ -107,15 +99,13 @@ describe('looks', () => {
   it('let rows overlap the banner in Crimson only, and read older snapshots as off', () => {
     expect(LOOKS.filter((look) => look.appearance.heroOverlap).map((look) => look.id)).toEqual(['crimson']);
     const crimson = findLook('crimson')!;
-    const state: LookState = { theme: crimson.theme, accent: 'theme', appearance: crimson.appearance, scale: 100, fonts: 'inter', nav: { ...crimson.nav }, player: choosePreset(DEFAULT_LAYOUT, 'theater') };
+    const state: LookState = { theme: crimson.theme, accent: 'theme', appearance: crimson.appearance, fonts: 'inter', nav: { ...crimson.nav }, player: choosePreset(DEFAULT_LAYOUT, 'stage') };
     expect(matchesLook(crimson, { ...state, appearance: { ...crimson.appearance, heroOverlap: false } })).toBe(false);
     expect(parseLookBackup({ theme: 'dark', accent: 'theme', appearance: { glow: 'off' } })?.appearance.heroOverlap).toBe(false);
   });
 
-  it("read a snapshot's scale only when both halves are scales", () => {
-    const base = { theme: 'dark', accent: 'theme' };
-    expect(parseLookBackup({ ...base, scale: { own: 110, look: 150 } })?.scale).toEqual({ own: 110, look: 150 });
-    for (const junk of [undefined, null, 150, { own: 110 }, { own: 115, look: 150 }, { own: '110', look: 150 }]) expect(parseLookBackup({ ...base, scale: junk })?.scale).toBeUndefined();
+  it('drop the scale an older snapshot kept beside a Look that set one', () => {
+    expect(parseLookBackup({ theme: 'dark', accent: 'theme', scale: { own: 110, look: 150 } })).not.toHaveProperty('scale');
   });
 
   it("read a snapshot's accent as the theme's colour when it has none or the sentinel", () => {
@@ -124,36 +114,21 @@ describe('looks', () => {
   });
 });
 
-describe('a Look that sets the scale', () => {
-  const couch = findLook('couch')!;
-  const orbit = findLook('orbit')!;
-
-  it('is Couch alone, at 150%', () => {
-    expect(LOOKS.filter((look) => look.scale).map((look) => [look.id, look.scale])).toEqual([['couch', 150]]);
+describe('a new install', () => {
+  it('starts on Orbit Arc', async () => {
+    const { DEFAULT_NAV_LAYOUT } = await import('./layout');
+    const { DEFAULT_PRESET } = await import('./palette');
+    const { DEFAULT_FONTS } = await import('./fonts');
+    const appearance = Object.fromEntries(LOOK_FIELDS.map((key) => [key, APPEARANCE_DEFAULTS[key]])) as LookState['appearance'];
+    const state: LookState = { theme: DEFAULT_PRESET.id, accent: 'theme', appearance, fonts: DEFAULT_FONTS, nav: DEFAULT_NAV_LAYOUT, player: DEFAULT_LAYOUT };
+    expect(LOOKS.filter((look) => matchesLook(look, state)).map((look) => look.id)).toEqual(['arc']);
   });
+});
 
-  it("keeps the person's own scale while its own is on screen", () => {
-    expect(scaleFor(couch, 110, undefined)).toEqual({ scale: 150, saved: { own: 110, look: 150 } });
-    // Couch again (or after another scale-setting Look): the saved scale is still theirs, not Couch's.
-    expect(scaleFor(couch, 150, { own: 110, look: 150 })).toEqual({ scale: 150, saved: { own: 110, look: 150 } });
-  });
-
-  it("gives the person's scale back for a Look without one", () => {
-    expect(scaleFor(orbit, 150, { own: 110, look: 150 })).toEqual({ scale: 110, saved: undefined });
-    // Never had a Look's scale: nothing changes.
-    expect(scaleFor(orbit, 125, undefined)).toEqual({ scale: 125, saved: undefined });
-  });
-
-  it('leaves a scale changed by hand since', () => {
-    expect(ownScale(125, { own: 110, look: 150 })).toBe(125);
-    expect(scaleFor(orbit, 125, { own: 110, look: 150 })).toEqual({ scale: 125, saved: undefined });
-    expect(scaleFor(couch, 125, { own: 110, look: 150 })).toEqual({ scale: 150, saved: { own: 125, look: 150 } });
-  });
-
-  it("restores the person's scale only while the Look's is on screen", () => {
-    expect(ownScale(150, { own: 90, look: 150 })).toBe(90);
-    expect(ownScale(100, { own: 90, look: 150 })).toBe(100);
-    expect(ownScale(150, undefined)).toBe(150);
+describe('the interface scale', () => {
+  it('is no Look’s: it stays the person’s own', () => {
+    for (const look of LOOKS) expect(look, look.id).not.toHaveProperty('scale');
+    expect(lookDefault(findLook('premiere')!, 'scale')).toBe(APPEARANCE_DEFAULTS.scale);
   });
 });
 
@@ -165,23 +140,23 @@ describe('Looks that differ', () => {
     expect(new Set(LOOKS.filter((look) => look.id !== 'arc').map((look) => look.theme)).size).toBe(LOOKS.length - 1);
   });
 
-  it("leave the person's own fonts in Orbit, Crimson and Orbit Arc", () => {
-    expect(LOOKS.filter((look) => !look.fonts).map((look) => look.id)).toEqual(['orbit', 'crimson', 'arc']);
+  it("leave the person's own fonts in Orbit Arc and Crimson", () => {
+    expect(LOOKS.filter((look) => !look.fonts).map((look) => look.id)).toEqual(['arc', 'crimson']);
   });
 });
 
 describe("a Look's fonts", () => {
-  const marquee = findLook('marquee')!;
+  const premiere = findLook('premiere')!;
   const crimson = findLook('crimson')!;
 
   it("set the Look's and keep the person's own beside them", () => {
-    expect(fontsFor(marquee, 'plex', undefined)).toEqual({ fonts: 'orbit', saved: { own: 'plex', look: 'orbit' } });
-    expect(fontsFor(findLook('afterglow')!, 'orbit', { own: 'plex', look: 'orbit' })).toEqual({ fonts: 'editorial', saved: { own: 'plex', look: 'editorial' } });
+    expect(fontsFor(premiere, 'plex', undefined)).toEqual({ fonts: 'jakarta', saved: { own: 'plex', look: 'jakarta' } });
+    expect(fontsFor(findLook('afterglow')!, 'jakarta', { own: 'plex', look: 'jakarta' })).toEqual({ fonts: 'editorial', saved: { own: 'plex', look: 'editorial' } });
   });
 
   it("give the person's own back for a Look without them, unless changed by hand since", () => {
-    expect(fontsFor(crimson, 'orbit', { own: 'plex', look: 'orbit' })).toEqual({ fonts: 'plex', saved: undefined });
-    expect(fontsFor(crimson, 'jakarta', { own: 'plex', look: 'orbit' })).toEqual({ fonts: 'jakarta', saved: undefined });
+    expect(fontsFor(crimson, 'jakarta', { own: 'plex', look: 'jakarta' })).toEqual({ fonts: 'plex', saved: undefined });
+    expect(fontsFor(crimson, 'grotesk', { own: 'plex', look: 'jakarta' })).toEqual({ fonts: 'grotesk', saved: undefined });
   });
 
   it('read from a snapshot only when both halves are font pairs', () => {
@@ -191,21 +166,10 @@ describe("a Look's fonts", () => {
   });
 });
 
-describe('TV mode', () => {
-  it("is on with Couch's sidebar and TV player, whatever else changed", () => {
-    expect(isTvSetup({ position: 'sidebar' }, { preset: 'tv' })).toBe(true);
-    expect(isTvSetup({ position: 'top' }, { preset: 'tv' })).toBe(false);
-    expect(isTvSetup({ position: 'sidebar' }, { preset: 'orbit' })).toBe(false);
-  });
-});
-
 describe('a Look’s player', () => {
-  it('keeps the person’s control scale, unless the Look sets a size of its own', () => {
+  it('keeps the person’s control scale', () => {
     const custom = { ...DEFAULT_LAYOUT, scale: 0.8 };
-    expect(playerFor(findLook('orbit')!, custom).scale).toBe(0.8);
-    const couch = playerFor(findLook('couch')!, custom);
-    expect(couch.size).toBe('large');
-    expect(couch.scale).toBeUndefined();
+    for (const look of LOOKS) expect(playerFor(look, custom).scale, look.id).toBe(0.8);
   });
 });
 
@@ -217,11 +181,6 @@ describe('"Reset this section" with a Look on', () => {
     expect(lookDefault(premiere, 'corners')).toBe('round');
     // Premiere leaves the glow as stock, and so does the reset.
     expect(lookDefault(premiere, 'glow')).toBe(APPEARANCE_DEFAULTS.glow);
-  });
-
-  it('keeps a Look’s scale, and the person’s own where the Look sets none', () => {
-    expect(lookDefault(findLook('couch')!, 'scale')).toBe(150);
-    expect(lookDefault(findLook('premiere')!, 'scale')).toBe(APPEARANCE_DEFAULTS.scale);
   });
 
   it('uses Orbit’s defaults for rows no Look sets, and for everything without a Look', () => {

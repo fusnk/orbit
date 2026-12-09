@@ -42,7 +42,7 @@ export const FONT_PAIRS = [
   { id: 'inter', label: 'Inter', ui: `'Inter Variable', ${FALLBACK}`, display: `'Inter Variable', ${FALLBACK}`, displayWeight: 700, displayTracking: 0, heroWeight: 800 },
   // Orbit's first pair. The id stays 'orbit' so everyone who picked it (and themes that carry it) keeps it.
   { id: 'orbit', label: t('settings.themes.fonts-billboard'), ui: `'Manrope Variable', ${FALLBACK}`, display: "'Bebas Neue', 'Manrope Variable', 'IBM Plex Sans Arabic', var(--font-cjk), sans-serif", displayWeight: 400, displayTracking: 1, heroWeight: 400 },
-  { id: 'editorial', label: 'Editorial', ui: `'Inter Variable', ${FALLBACK}`, display: "'Fraunces Variable', Georgia, 'IBM Plex Sans Arabic', var(--font-cjk), serif", displayWeight: 600, displayTracking: 0, heroWeight: 600 },
+  { id: 'editorial', label: t('settings.themes.fonts-editorial'), ui: `'Inter Variable', ${FALLBACK}`, display: "'Fraunces Variable', Georgia, 'IBM Plex Sans Arabic', var(--font-cjk), serif", displayWeight: 600, displayTracking: 0, heroWeight: 600 },
   // Montserrat is wide: a slightly negative tracking factor (-0.1) tightens big titles a touch and trims their size by
   // a pixel or so. Its variable font ships 100–900, so 700 and the 800 hero are real cuts.
   { id: 'montserrat-titles', label: t('settings.themes.fonts-montserrat-titles'), ui: `'Inter Variable', ${FALLBACK}`, display: `'Montserrat Variable', ${FALLBACK}`, displayWeight: 700, displayTracking: -0.1, heroWeight: 800 },

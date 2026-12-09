@@ -25,6 +25,27 @@ describe('modal layers', () => {
     expect(app.inert).toBe(false);
   });
 
+  it('leaves the app as it is under popovers, and inert again once a full layer is open', () => {
+    const app = el();
+    const layers = createLayers(() => app);
+    const menu = el();
+    const removeMenu = layers.push(menu, () => {}, true);
+    // A menu or the genre picker: making the app inert restyled every element of every page.
+    expect(app.inert).toBe(false);
+    expect(layers.covered()).toBe(true);
+    const drawer = el();
+    const removeDrawer = layers.push(drawer, () => {});
+    expect(app.inert).toBe(true);
+    expect(menu.inert).toBe(true);
+    expect(layers.covered()).toBe(false);
+    removeDrawer();
+    expect(app.inert).toBe(false);
+    expect(menu.inert).toBe(false);
+    removeMenu();
+    expect(app.inert).toBe(false);
+    expect(layers.covered()).toBe(false);
+  });
+
   it('copes with layers closing out of order', () => {
     const app = el();
     const layers = createLayers(() => app);
@@ -73,8 +94,8 @@ describe('Tab in a layer', () => {
   function setup() {
     const doc = { activeElement: null as unknown };
     vi.stubGlobal('document', doc);
-    const button = (shown: boolean) => {
-      const b = { disabled: false, getClientRects: () => (shown ? [{}] : []), focus: () => (doc.activeElement = b) };
+    const button = (shown: boolean, tabIndex = 0) => {
+      const b = { disabled: false, tabIndex, getClientRects: () => (shown ? [{}] : []), focus: () => (doc.activeElement = b) };
       return b;
     };
     const buttons = [button(true), button(false), button(true)];
@@ -95,6 +116,18 @@ describe('Tab in a layer', () => {
     expect(doc.activeElement).toBe(buttons[0]);
     expect(press(true)).toBe(true);
     expect(doc.activeElement).toBe(buttons[2]);
+  });
+
+  it("skips what Tab never stops at (the window's buttons in a layer, tabindex -1) when it wraps", () => {
+    const { doc, buttons, press } = setup();
+    // The profile picker's Minimize, Maximize and Close come first in it, mouse only.
+    const minimize = { disabled: false, tabIndex: -1, getClientRects: () => [{}], focus: () => (doc.activeElement = minimize) };
+    buttons.unshift(minimize as never);
+    buttons[1]!.focus();
+    expect(press(true), 'Shift+Tab from the first tile wraps').toBe(true);
+    expect(doc.activeElement).toBe(buttons[3]);
+    expect(press()).toBe(true);
+    expect(doc.activeElement, 'not onto Minimize').toBe(buttons[1]);
   });
 
   it('leaves Tab between controls to the browser', () => {
@@ -119,5 +152,15 @@ describe('Tab in a layer', () => {
     doc.activeElement = { tagName: 'BODY' };
     expect(press(true)).toBe(true);
     expect(doc.activeElement).toBe(buttons[2]);
+  });
+  it('keeps Tab inside a layer with no controls (an empty alerts panel) instead of letting focus fall onto the page', () => {
+    const doc = { activeElement: null as unknown };
+    vi.stubGlobal('document', doc);
+    const layer = { querySelectorAll: () => [], contains: (el: unknown) => el === layer, focus: () => (doc.activeElement = layer) };
+    doc.activeElement = layer;
+    const event = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Tab', shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+    wrapTab(layer as unknown as HTMLElement, event as unknown as KeyboardEvent);
+    expect(event.defaultPrevented).toBe(true);
+    expect(doc.activeElement).toBe(layer);
   });
 });

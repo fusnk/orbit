@@ -9,6 +9,7 @@ import * as v from 'valibot';
 import type { Title } from '../catalog/titles';
 import { toast } from '../components/toast';
 import { t } from '../i18n';
+import { cutText } from '../lib/cut-text';
 import { settings } from '../lib/ipc';
 import { profileSetting } from './profiles';
 import { fromSnapshot, snapshot, SnapshotSchema } from './snapshot';
@@ -147,8 +148,11 @@ export function onQueueChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Applies a change once loaded, then saves it (in order); undoes it if saving fails. */
-async function update<R>(change: (current: readonly QueueItem[]) => { items: readonly QueueItem[]; result: R }): Promise<R> {
+/**
+ * Applies a change once loaded, then saves it (in order); undoes it if saving
+ * fails, says so, and answers `failed` (so callers don't also say it worked).
+ */
+async function update<R>(change: (current: readonly QueueItem[]) => { items: readonly QueueItem[]; result: R }): Promise<R | 'failed'> {
   await loadQueue();
   const before = items;
   const { items: next, result } = change(items);
@@ -169,12 +173,13 @@ async function update<R>(change: (current: readonly QueueItem[]) => { items: rea
       changed();
     }
     toast(t('watching.queue.save-failed'));
+    return 'failed';
   }
   return result;
 }
 
 export const enqueue = (title: Title, episode: QueueEpisode | null, where: Placement) =>
-  update((current) => placed(current, { id: newId(), title, episode: episode ? { ...episode, name: episode.name.slice(0, EPISODE_NAME_CHARS) } : null, addedAt: Date.now() }, where));
+  update((current) => placed(current, { id: newId(), title, episode: episode ? { ...episode, name: cutText(episode.name, EPISODE_NAME_CHARS) } : null, addedAt: Date.now() }, where));
 export const dequeue = (id: string) => update((current) => ({ items: current.some((i) => i.id === id) ? current.filter((i) => i.id !== id) : current, result: undefined }));
 /** Removes every queued item of `titleId` (the title menu's "Remove from queue"). */
 export const dequeueTitle = (titleId: string) => update((current) => ({ items: current.some((i) => i.title.id === titleId) ? current.filter((i) => i.title.id !== titleId) : current, result: undefined }));

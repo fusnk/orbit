@@ -4,6 +4,7 @@
  */
 import type { Title } from '../../catalog/titles';
 import { releasedAt } from '../../lib/air-date';
+import { finales } from '../detail/finales';
 import type { Segment } from './skip';
 
 /** Settings → Playback → When a film ends: 'next' (default) shows what's next, 'stop' lets the credits play out. */
@@ -39,6 +40,20 @@ export const END_PICKS = 5;
 /** Whether what plays is a film from an addon or server (not an episode, channel, catch-up, trailer, file from this PC or pasted link). */
 export function isFilm(playing: { title: Pick<Title, 'type'>; episode?: unknown; live?: boolean | undefined; replay?: boolean | undefined; trailer?: boolean | undefined; local?: boolean | undefined; link?: boolean | undefined }): boolean {
   return playing.title.type === 'movie' && !playing.episode && !playing.live && !playing.replay && !playing.trailer && !playing.local && !playing.link;
+}
+
+/**
+ * Whether what plays ends on the end screen: a film (see `isFilm`), or a show's series finale, which has
+ * no next episode (the show has ended: detail/finales.ts), so the show gets the rating and the picks.
+ */
+export function endsOnScreen(playing: { title: Pick<Title, 'type' | 'seasons' | 'status' | 'year'>; episode?: { season: number; episode: { number: number } } | undefined; live?: boolean | undefined; replay?: boolean | undefined; trailer?: boolean | undefined; local?: boolean | undefined; link?: boolean | undefined }): boolean {
+  if (isFilm(playing)) return true;
+  const { episode } = playing;
+  if (!episode || playing.live || playing.replay || playing.trailer || playing.local || playing.link) return false;
+  const finale = finales(playing.title).get(`${episode.season}:${episode.episode.number}`);
+  // A one-season show that ended calls its last episode the season's finale: it's the show's too.
+  const lastSeason = Math.max(0, ...(playing.title.seasons ?? []).map((s) => s.number));
+  return finale === 'series' || (finale === 'season' && episode.season === lastSeason);
 }
 
 /**

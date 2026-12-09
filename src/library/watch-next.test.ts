@@ -28,9 +28,17 @@ describe('home-screen Continue Watching', () => {
     expect(item).toMatchObject({ kind: 'series', season: 1, episode: 3, art: 'https://img/p.jpg', wide: false, next: false });
   });
 
+  it('resumes the episode part way, not a later one only ticked watched', () => {
+    // E3 stopped at 10:00, then E5 ticked watched from the title page: Continue Watching still resumes E3.
+    const show = title({ id: 'tt2', type: 'series', poster: 'https://img/p.jpg' });
+    const rows = [row({ titleId: 'tt2', videoId: 'e3', season: 1, episode: 3, updatedAt: 5 }), row({ titleId: 'tt2', videoId: 'e5', season: 1, episode: 5, position: 0, watched: true, updatedAt: 9 })];
+    const [item] = watchNextItems([{ title: show, progress: 0.1, sub: '' }], () => record(show, rows));
+    expect(item).toMatchObject({ season: 1, episode: 3, positionMs: 600_000, durationMs: 6_000_000, next: false });
+  });
+
   it('never uses a still, and leaves out pictures that aren’t https', () => {
     const show = title({ id: 'tt3', type: 'series', background: 'jellyfin-art://x', poster: 'http://img/p.jpg' });
-    const entry: ContinueEntry = { title: show, progress: 0, sub: '', still: 'https://img/spoiler.jpg', spoiler: true };
+    const entry: ContinueEntry = { title: show, progress: 0, sub: '', still: 'https://img/spoiler.jpg' };
     const [item] = watchNextItems([entry], () => undefined);
     expect(item).toMatchObject({ art: null, next: true, positionMs: 0, season: null, lastWatched: 0 });
   });

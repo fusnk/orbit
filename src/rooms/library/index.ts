@@ -1,13 +1,14 @@
 import { VIEW_DISCARDED, VIEW_HIDDEN, VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
 import { loadCatalog, usableAddons } from '../../catalog/service';
 import { browsableCatalogs, showKind, type Title } from '../../catalog/titles';
-import { continueCard, gridSkeletons, rail, titleMeta } from '../../components/cards';
+import { scrollFade } from '../../components/scroll-fade';
+import { asyncRail, continueCard, rail } from '../../components/cards';
 import { icon } from '../../components/icons';
 import { openMenuFrom, withContextMenu, type MenuItem } from '../../components/menu';
 import { createTextField, editingAt, resumeEditing } from '../../components/text-field';
 import { toast } from '../../components/toast';
-import { verdictFor, verdictNow } from '../../catalog/parental';
 import { locale, t, tn } from '../../i18n';
+import { shownNow } from '../../catalog/parental';
 import { h } from '../../lib/dom';
 import { settings } from '../../lib/ipc';
 import { filtersActive, filtersOn, genresOf, gridState, matchesFilters, nameOrder, NO_FILTERS, parseSavedFilters, ratingOf, releaseYear, restoreFilters, SAVED_FILTERS_PREFIX, savedFilters, type LibraryFilters, type RatedFilter, type SavedFilters, type WatchStatus } from '../../library/filters';
@@ -19,34 +20,35 @@ import type { StatsRange } from '../../library/stats';
 import { customLists, listsLoadError, loadLists, onListsChange } from '../../library/lists';
 import { clearQueue, dequeue, moveQueued, onQueueChange, queueItems } from '../../library/queue';
 import { fillContinueWatching, fillLibraryGenres, genresKnown } from '../../library/genre-fill';
-import { continueWatching, isWatched, lastWatchedAt, newEpisodeCount, onWatchChange, readWatch, watchedTitles, watchLoadError, type ContinueEntry } from '../../library/watch';
-import { spotlight } from '../../library/spotlight';
+import { continueWatching, hasStarted, isWatched, lastWatchedAt, newEpisodeCount, onWatchChange, readWatch, watchedTitles, watchLoadError } from '../../library/watch';
 import { askStremioAccount, STREMIO_SYNC_CHANGED, stremioSyncState } from '../../library/stremio-sync';
 import { titleHandlers } from '../detail/open';
 import { titleCard } from '../title-card';
 import { playQueued } from '../detail/queue-actions';
 import { playTitle } from '../detail/streams';
-import { continueMenu, primaryLabel } from '../detail/title-actions';
+import { continueMenu } from '../detail/title-actions';
+import { withShowHidden } from '../home/continue-row';
 import { openSettingsTo } from '../settings';
-import { fillFeatured } from '../discover/featured';
 import { openSurprise } from '../discover/surprise';
-import { ageRatingSlot } from '../../components/age-rating';
 import { createListPage, importListButton, listTile } from '../lists/lists';
 import { shownTabs } from './tabs';
 import { CLOUD_CHANGED, cloudAccounts } from '../../library/cloud';
-import { calendarCount, calendarSources, createCalendar } from './calendar';
+import { calendarCount, calendarSources, countCalendar, createCalendar } from './calendar';
 import { createCloudView } from './cloud';
 import { createCollectionsPage } from '../collections/overview';
 import { createHistoryView, historyCount } from './history';
 import { favouritesCount, favouritesSection } from './favourites';
+import { momentsCount, momentsSection } from './moments';
 import { onFavouriteEpisodesChange } from '../../library/favourite-episodes';
+import { loadMoments, onMomentsChange } from '../../library/moments';
 import { createStats } from './stats';
 import '../discover/discover.css';
 import './library.css';
+import { arm, confirmed } from '../../lib/confirm-press';
 
-const SUGGESTION_COUNT = 6;
+const SUGGESTION_COUNT = 12;
 
-type TabId = 'all' | 'continue' | 'queue' | 'watched' | 'favourites' | 'history' | 'lists' | 'calendar' | 'stats' | 'cloud';
+type TabId = 'all' | 'continue' | 'queue' | 'watched' | 'favourites' | 'moments' | 'history' | 'lists' | 'calendar' | 'stats' | 'cloud';
 /** The tabs that are filtered, sorted title grids. */
 const GRID_TABS: readonly TabId[] = ['all', 'continue', 'watched'];
 type Kind = 'movie' | 'series';
@@ -58,6 +60,7 @@ const TABS: { id: TabId; label: string; grid: string }[] = [
   { id: 'queue', label: t('watching.queue.title'), grid: t('watching.queue.title') },
   { id: 'watched', label: t('titles.common.watched'), grid: t('titles.common.watched') },
   { id: 'favourites', label: t('favourites.tab'), grid: t('favourites.tab') },
+  { id: 'moments', label: t('watching.moments.tab'), grid: t('watching.moments.tab') },
   { id: 'history', label: t('insights.history.tab'), grid: t('insights.history.tab') },
   { id: 'lists', label: t('titles.library.lists'), grid: t('titles.library.lists') },
   { id: 'calendar', label: t('titles.library.calendar'), grid: t('titles.library.calendar') },
@@ -120,11 +123,11 @@ const TYPES: { id: Kind | null; label: string }[] = [
   { id: 'series', label: t('titles.library.series') },
 ];
 
-const statusOf = (title: Title): WatchStatus => (isWatched(title) ? 'watched' : lastWatchedAt(title.id) > 0 ? 'started' : 'unstarted');
+const statusOf = (title: Title): WatchStatus => (isWatched(title) ? 'watched' : hasStarted(title.id) ? 'started' : 'unstarted');
 
 /** My Library: saved titles by type, what's in progress, and what's been watched. */
 /** The views another page can ask for (Settings' profile tiles). */
-export type LibraryTab = 'all' | 'continue' | 'watched' | 'stats';
+export type LibraryTab = 'all' | 'continue' | 'watched' | 'stats' | 'history';
 /** A tab asked for before the page was drawn, shown when it is. */
 let requestedTab: LibraryTab | undefined;
 let showTab: ((id: LibraryTab) => void) | undefined;
@@ -146,9 +149,10 @@ export const libraryRoom: Room = {
 
 /**
  * The page follows Movies / TV Shows (discover.css): the title row with
- * "Pick for me" at its end, a featured banner, then the floating filter
- * strip (the views, then a line of filter dropdowns, sort and the name) that
- * sticks while the view under it scrolls.
+ * "Pick for me" at its end, then the floating filter strip (the views, then a
+ * line of filter dropdowns, sort and the name) that sticks while the view under
+ * it scrolls. No banner: it showed what you'd most likely resume, the first
+ * card of Continue Watching right under it, so the page opens on the library.
  */
 function libraryPage(ctx: RoomContext): HTMLElement {
   const { openDetail, play, withMenu } = titleHandlers(ctx);
@@ -188,10 +192,6 @@ function libraryPage(ctx: RoomContext): HTMLElement {
   let switched: { from: number; stuck: number } | undefined;
   /** Where the page scrolls to when next shown, after a view was chosen from another page (see `showTab`). */
   let topOnShow: number | undefined;
-  /** What the banner shows, so a redraw for an unrelated change doesn't reload its art. */
-  let featuredKey = '';
-  /** Titles whose rating the banner has waited for once (waited for again, one still unrated would redraw for ever). */
-  const awaitedRatings = new Set<string>();
 
   const count = h('span', { class: 'count' });
   const collections = h('button', { class: 'button' }, t('collections.overview.title'));
@@ -199,7 +199,6 @@ function libraryPage(ctx: RoomContext): HTMLElement {
   // "Pick for me": Surprise Me's drawer over the library's own titles.
   const pickButton = h('button', { class: 'button glass', hidden: true }, t('librarylook.pick.open'));
   pickButton.addEventListener('click', () => openSurprise(pickKind(), { play, openDetail }, () => libraryEntries().map((e) => e.title)));
-  const featured = h('section', { class: 'featured', hidden: true, 'data-nav-banner': true });
   const welcome = h('section', { class: 'featured library-welcome', hidden: true });
   /** Where the strip sits when it isn't stuck (see `switchTab`). */
   const anchor = h('div', { class: 'library-bar-anchor', 'aria-hidden': 'true' });
@@ -220,7 +219,6 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     { class: 'library' },
     h('div', { class: 'discover-head' }, h('h1', { class: 'page-title discover-title' }, t('titles.common.my-library'), count), h('div', { class: 'library-head-actions' }, collections, pickButton)),
     welcome,
-    featured,
     anchor,
     bar,
     body,
@@ -236,14 +234,21 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     return saved.filter((e) => showKind(e.title.type) === 'series').length > saved.filter((e) => e.title.type === 'movie').length ? 'series' : 'movie';
   }
 
+  // What the profile's content limit lets it see (catalog/parental.ts `shownNow`), as History and Favourites do: the
+  // cards hide themselves (`guardCard`), so counting or heading the rest showed "Continue Watching 7" over no card.
+  // One function, so a wait isn't queued again on every draw.
+  const redrawShown = () => page.isConnected && render();
+  const shownContinue = () => shownNow(continueWatching(), (e) => e.title, redrawShown);
+  const shownSaved = () => shownNow(libraryEntries(), (e) => e.title, redrawShown);
+
   function itemsFor(id: TabId): Item[] {
     switch (id) {
       case 'continue':
-        return continueWatching().map((e) => ({ title: e.title, at: lastWatchedAt(e.title.id), progress: e.progress, plays: true }));
+        return shownContinue().map((e) => ({ title: e.title, at: lastWatchedAt(e.title.id), progress: e.progress, plays: true }));
       case 'watched':
-        return watchedTitles().map((w) => ({ title: w.title, at: w.updatedAt, watched: true }));
+        return shownNow(watchedTitles(), (w) => w.title, redrawShown).map((w) => ({ title: w.title, at: w.updatedAt, watched: true }));
       case 'all':
-        return libraryEntries().map((e) => ({ title: e.title, at: e.addedAt }));
+        return shownSaved().map((e) => ({ title: e.title, at: e.addedAt }));
       // The queue, lists, the calendar and stats aren't filtered title grids (see draw).
       default:
         return [];
@@ -270,6 +275,10 @@ function libraryPage(ctx: RoomContext): HTMLElement {
   }
 
   function card(item: Item): HTMLElement {
+    // Continue Watching draws its cards as All's row and Home do (the episode still, Next episode, the time left),
+    // not as a second, different card for the same thing.
+    const entry = tabId === 'continue' ? shownContinue().find((e) => e.title.id === item.title.id) : undefined;
+    if (entry) return withMenu(continueCard(entry, () => play(item.title)), item.title, continueMenu(item.title));
     const fresh = newEpisodeCount(item.title.id);
     const stars = ownRating(item.title);
     const options = { ...(item.watched ? { watched: true } : {}), ...(item.progress ? { progress: item.progress } : {}), ...(fresh ? { badge: tn('titles.library.new', fresh) } : {}), ...(stars ? { ownRating: stars } : {}) };
@@ -279,13 +288,14 @@ function libraryPage(ctx: RoomContext): HTMLElement {
   // Once ratings the content limit waited for are in (catalog/parental.ts `shownNow`): one function each, so a wait isn't queued again on every draw.
   const redrawStats = () => tabId === 'stats' && render();
   const redrawFavourites = () => tabId === 'favourites' && render();
+  const redrawMoments = () => tabId === 'moments' && render();
 
   /** Redraws, keeping keyboard focus on the same card or control (e.g. after "Mark as watched" from a card's menu). */
   function render(): void {
     const active = document.activeElement;
     const focusId = active instanceof HTMLElement && page.contains(active) ? active.closest<HTMLElement>('[data-focus-id]')?.dataset.focusId : undefined;
     // Cards in the queue, favourite episodes (each a card and its heart), a grid's cards and a row's (Continue Watching).
-    const LISTED = '.library-queue > [data-focus-id], .fav-episode-item, .library-results [data-focus-id^="poster:"], .rail-track > [data-focus-id]';
+    const LISTED = '.library-queue > [data-focus-id], .fav-episode-item, .library-results :is([data-focus-id^="poster:"], [data-focus-id^="continue:"]), .rail-track > [data-focus-id]';
     const listed = () => [...page.querySelectorAll<HTMLElement>(LISTED)];
     const listItem = active instanceof HTMLElement ? active.closest<HTMLElement>(LISTED) : null;
     const listIndex = listItem ? listed().indexOf(listItem) : -1;
@@ -342,16 +352,15 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     const counts = new Map(
       TABS.map((t) => [
         t.id,
-        t.id === 'lists' ? customLists().length : t.id === 'calendar' ? calendarSources() : t.id === 'queue' ? queueItems().length : t.id === 'cloud' ? Number(cloudOn) : t.id === 'history' ? historyCount() : t.id === 'favourites' ? favouritesCount() : itemsFor(t.id).length,
+        t.id === 'lists' ? customLists().length : t.id === 'calendar' ? calendarSources() : t.id === 'queue' ? queueItems().length : t.id === 'cloud' ? Number(cloudOn) : t.id === 'history' ? historyCount() : t.id === 'favourites' ? favouritesCount() : t.id === 'moments' ? momentsCount() : itemsFor(t.id).length,
       ]),
     );
-    const tabs = shownTabs(TABS, counts, tabId);
-    const saved = libraryEntries();
+    // All with nothing in it or in progress (a library of only lists, say) isn't offered: it opened blank under its filters.
+    const tabs = shownTabs(TABS, counts, tabId).filter((t) => t.id !== 'all' || !!counts.get('all') || counts.get('continue')! > 0);
+    const saved = shownSaved();
     count.textContent = saved.length ? tn('browse.discover.titles', saved.length) : '';
     pickButton.hidden = saved.filter((e) => showKind(e.title.type) !== null).length < 2;
     if (!tabs.length) {
-      featured.hidden = true;
-      featuredKey = '';
       anchor.hidden = true;
       bar.hidden = true;
       // Saved titles or history that couldn't be read aren't an empty library: say so, with Try again.
@@ -361,6 +370,8 @@ function libraryPage(ctx: RoomContext): HTMLElement {
         return;
       }
       drawWelcome();
+      // One that came back empty (or with every title hidden by the content limit) is asked for again.
+      if (suggestions?.hidden) suggestions = undefined;
       suggestions ??= loadSuggestions();
       body.replaceChildren(suggestions);
       return;
@@ -368,22 +379,23 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     welcome.hidden = true;
     anchor.hidden = false;
     bar.hidden = false;
-    drawFeatured();
     if (!tabs.some((t) => t.id === tabId)) tabId = tabs[0]!.id;
     const tab = TABS.find((t) => t.id === tabId)!;
     const grid = isGrid(tabId);
     drawBar(tabs, tab, counts);
-    const listTiles = tabId === 'lists' ? customLists().map((list) => listTile(list, () => ctx.open(createListPage(list.id, ctx)))) : [];
+    // Release Radar's number, from the first look rather than only once the Radar has been opened.
+    if (tabs.some((t) => t.id === 'calendar')) countCalendar(showCalendarCount);
+    const listTiles = tabId === 'lists' ? customLists().map((list) => listTile(list, () => ctx.open(createListPage(list.id, ctx)), redrawShown)) : [];
 
     // On All, what's in progress leads, as on Home (unless filtering).
-    const cw = tabId === 'all' && !filtersActive(filters) ? continueWatching().filter((entry) => ofKind(entry.title)) : [];
+    const cw = tabId === 'all' && !filtersActive(filters) ? shownContinue().filter((entry) => ofKind(entry.title)) : [];
     void fillContinueWatching(cw.map((entry) => entry.title));
     // The rail is drawn anew, which would put it back at its start: it keeps how far it was scrolled.
     const CW_TRACK = '.rail-track.continue';
     const cwScroll = body.querySelector(CW_TRACK)?.scrollLeft ?? 0;
     body.replaceChildren(
       loadFailures().length ? loadFailed() : '',
-      cw.length ? rail({ title: t('titles.common.continue-watching'), cards: cw.map((entry) => withMenu(continueCard(entry, () => play(entry.title)), entry.title, continueMenu(entry.title))), variant: 'continue' }) : '',
+      cw.length ? withShowHidden(rail({ title: t('titles.common.continue-watching'), cards: cw.map((entry) => withMenu(continueCard(entry, () => play(entry.title)), entry.title, continueMenu(entry.title))), variant: 'continue' })) : '',
       grid ? results : '',
       // Lists keep their own order; the calendar is by date.
       tabId === 'lists'
@@ -410,10 +422,7 @@ function libraryPage(ctx: RoomContext): HTMLElement {
               focusId: calendarFocus,
               go: ctx.go,
               // Only the number changes: the strip isn't drawn again under the Radar.
-              onCount: () => {
-                const count = bar.querySelector(`[data-focus-id="${CSS.escape(`${t('titles.library.show')}:calendar`)}"] .segment-count`);
-                if (count) count.textContent = tabCount('calendar', new Map());
-              },
+              onCount: showCalendarCount,
             }),
           )
         : '',
@@ -421,6 +430,7 @@ function libraryPage(ctx: RoomContext): HTMLElement {
       tabId === 'cloud' ? cloudSection() : '',
       tabId === 'history' ? historySection() : '',
       tabId === 'favourites' ? favouritesSection(ctx, { openDetail, redraw: redrawFavourites }) : '',
+      tabId === 'moments' ? momentsSection(ctx, { openDetail, redraw: redrawMoments }) : '',
       tabId === 'stats'
         ? createStats({
             range: statsRange,
@@ -440,40 +450,6 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     if (grid) drawResults();
   }
 
-  /** The banner: what you'd most likely resume, else the latest addition. */
-  function drawFeatured(): void {
-    // A title whose rating is still being looked up is passed over for now; once it's known the banner may change.
-    const pending: Title[] = [];
-    const pick = spotlight(continueWatching(), libraryEntries(), (title) => {
-      const verdict = verdictNow(title);
-      if (verdict === 'pending' && !awaitedRatings.has(title.id)) pending.push(title);
-      return verdict === 'allowed';
-    });
-    if (pending.length) {
-      for (const title of pending) awaitedRatings.add(title.id);
-      void Promise.all(pending.map((title) => verdictFor(title))).then(redraw, () => {});
-    }
-    const entry: ContinueEntry | undefined = pick?.kind === 'resume' ? pick.entry : undefined;
-    const label = pick ? primaryLabel(pick.title) : '';
-    const key = pick ? [pick.title.id, label, entry?.sub, entry?.left, entry?.badge, Math.round((entry?.progress ?? 0) * 100)].join('|') : '';
-    if (key === featuredKey) return;
-    featuredKey = key;
-    if (!pick) return fillFeatured(featured, page, undefined);
-    const title = pick.title;
-    // A resumable title says where you are in it (spoiler-safe, as its Continue Watching card does).
-    const where = entry ? [entry.badge, entry.sub, entry.left].filter((part): part is string => Boolean(part)) : [];
-    const meta = where.length ? where.flatMap((part, i) => [...(i ? [h('span', { class: 'meta-dot', 'aria-hidden': 'true' }, '·')] : []), h('span', { dir: 'auto' }, part)]) : [...titleMeta(title), ageRatingSlot(title, { dot: true })];
-    const progress = entry && entry.progress > 0 ? h('span', { class: 'featured-progress', 'aria-hidden': 'true' }, h('span', { class: 'progress-fill' })) : undefined;
-    if (entry && progress) progress.style.setProperty('--progress', String(entry.progress));
-    fillFeatured(featured, page, title, {
-      playLabel: label,
-      play: () => play(title),
-      openDetail: () => openDetail(title),
-      meta,
-      ...(progress ? { extra: progress } : {}),
-    });
-  }
-
   /** The views; on grid tabs one line of dropdowns, sort and the name under them. */
   function drawBar(tabs: typeof TABS, tab: (typeof TABS)[number], counts: Map<TabId, number>): void {
     // Redrawn each time: the scrolling line of views keeps how far it was scrolled.
@@ -489,6 +465,8 @@ function libraryPage(ctx: RoomContext): HTMLElement {
       (t) => h('span', { class: 'segment-count' }, tabCount(t.id, counts)),
     );
     views.classList.add('library-tabs');
+    // Faded where more views are scrolled out of it (a narrow window), rather than cut on a hard line.
+    scrollFade(views);
     const grid = isGrid(tabId);
     bar.replaceChildren(h('div', { class: 'discover-bar-row' }, views), grid ? filterRow() : '');
     if (tabsScroll) views.scrollLeft = tabsScroll;
@@ -497,6 +475,12 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     const strip = views.getBoundingClientRect();
     const at = chosen?.getBoundingClientRect();
     if (chosen && at && strip.top >= 0 && strip.bottom <= innerHeight && (at.left < strip.left || at.right > strip.right)) chosen.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }
+
+  /** Release Radar's number on its button, once known: only the number changes, the strip isn't drawn again. */
+  function showCalendarCount(): void {
+    const count = bar.querySelector(`[data-focus-id="${CSS.escape(`${t('titles.library.show')}:calendar`)}"] .segment-count`);
+    if (count) count.textContent = tabCount('calendar', new Map());
   }
 
   /**
@@ -638,10 +622,12 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     const clear = h('button', { class: 'button glass', 'data-focus-id': 'queue-clear' }, clearLabel);
     clear.addEventListener('click', () => {
       if (!clear.dataset.armed) {
-        clear.dataset.armed = 'true';
+        arm(clear);
         clear.textContent = t('watching.queue.clear-confirm');
         return;
       }
+      // The second press of a double-click isn't a second look.
+      if (!confirmed(clear)) return;
       // A save that fails puts the queue back and says so itself (queue.ts): "cleared" only when it was.
       void clearQueue().then(
         () => {
@@ -656,10 +642,10 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     });
     const cards = items.map((item, i) => {
       const badge = item.episode ? t('titles.common.episode-code', { season: item.episode.season, episode: item.episode.number }) : undefined;
-      const menu: MenuItem[] = [{ label: t('watching.queue.play-now'), action: () => playQueued(item, ctx) }];
-      if (i > 0) menu.push({ label: t('watching.queue.move-earlier'), action: () => void moveQueued(item.id, -1) });
-      if (i < items.length - 1) menu.push({ label: t('watching.queue.move-later'), action: () => void moveQueued(item.id, 1) });
-      menu.push({ label: t('watching.queue.remove'), action: () => void dequeue(item.id) }, { label: t('titles.actions.view-details'), action: () => openDetail(item.title) });
+      const menu: MenuItem[] = [{ label: t('watching.queue.play-now'), action: () => playQueued(item, ctx), icon: 'play' }];
+      if (i > 0) menu.push({ label: t('watching.queue.move-earlier'), action: () => void moveQueued(item.id, -1), icon: 'chevronUp', divider: true });
+      if (i < items.length - 1) menu.push({ label: t('watching.queue.move-later'), action: () => void moveQueued(item.id, 1), icon: 'chevronDown', divider: i === 0 });
+      menu.push({ label: t('watching.queue.remove'), action: () => void dequeue(item.id), icon: 'close', divider: items.length === 1 }, { label: t('titles.actions.view-details'), action: () => openDetail(item.title), icon: 'info', divider: true });
       return titleCard(item.title, () => playQueued(item, ctx), badge ? { badge } : {}, (card) => {
         card.dataset.focusId = `queue:${item.id}`;
         return withContextMenu(card, () => menu);
@@ -781,31 +767,26 @@ function libraryPage(ctx: RoomContext): HTMLElement {
     return errorState({ title: first.title, err: first.err, retry: () => void Promise.allSettled(failures.map((failure) => failure.retry())) });
   }
 
-  /** "Popular to start with": the top of the first movie catalog. */
+  /**
+   * "Popular to start with": the top of the first movie catalog, as a row. A grid of a fixed count left one card
+   * alone on a second line at most window widths.
+   */
   function loadSuggestions(): HTMLElement {
-    const grid = h('div', { class: 'title-grid' }, ...gridSkeletons(SUGGESTION_COUNT));
-    const section = h('section', { class: 'library-section' }, h('h2', { class: 'library-heading' }, t('titles.library.popular')), grid);
-    void usableAddons()
-      .then((addons) => {
-        const refs = browsableCatalogs(addons);
-        const ref = refs.find((r) => r.catalog.type === 'movie') ?? refs[0];
-        return ref ? loadCatalog(ref) : [];
-      })
-      .then((titles) => {
-        if (!titles.length) {
-          // Not kept either, or the next redraw would put back a heading with nothing under it.
-          section.remove();
-          suggestions = undefined;
-          return;
-        }
-        grid.replaceChildren(...titles.slice(0, SUGGESTION_COUNT).map((title) => titleCard(title, () => openDetail(title), {}, (card) => withMenu(card, title))));
-      })
-      .catch(() => {
-        // Suggestions are optional; the page stays usable offline.
-        section.remove();
-        suggestions = undefined;
-      });
-    return section;
+    // A row like the page's others (skeletons shaped like its cards, hidden when it comes back empty). Suggestions
+    // are optional: a failure leaves no row rather than an error box, and the next redraw asks again.
+    return asyncRail({
+      title: t('titles.library.popular'),
+      load: async () => {
+        const titles = await usableAddons()
+          .then((addons) => {
+            const refs = browsableCatalogs(addons);
+            const ref = refs.find((r) => r.catalog.type === 'movie') ?? refs[0];
+            return ref ? loadCatalog(ref) : [];
+          })
+          .catch(() => []);
+        return titles.slice(0, SUGGESTION_COUNT).map((title) => titleCard(title, () => openDetail(title), {}, (card) => withMenu(card, title)));
+      },
+    });
   }
 
   // While another page is up (e.g. the player, saving progress every few
@@ -880,6 +861,9 @@ function libraryPage(ctx: RoomContext): HTMLElement {
   onQueueChange(redraw);
   onRatingsChange(redraw);
   onFavouriteEpisodesChange(redraw);
+  onMomentsChange(redraw);
+  // Read when first needed: the Moments tab shows once they're in.
+  void loadMoments().then(redraw);
   // Signing in to or out of Stremio changes what the empty page offers.
   document.addEventListener(STREMIO_SYNC_CHANGED, () => {
     if (!welcome.hidden) redraw();

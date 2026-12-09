@@ -3,8 +3,9 @@
  * in that direction, so keyboard (and later gamepad) users can reach
  * everything on screen. Focus only moves; Enter/Space activates.
  *
- * Elements inside `[inert]` (e.g. the page behind an open drawer) or
- * `[data-nav-skip]` (mouse-only affordances like window controls) are ignored.
+ * Elements inside `[inert]` (e.g. the page behind an open drawer), behind a popover (a menu), a page kept
+ * hidden behind the one shown (router.ts `keep`) or `[data-nav-skip]`
+ * (mouse-only affordances like window controls) are ignored.
  * Inside a `[data-nav-region]` (a panel beside the page, like Theme Studio),
  * focus stays in the region while anything in it lies that way. From outside
  * every region, up and down likewise keep out of them while anything else lies
@@ -17,6 +18,8 @@
  */
 import { reducedMotion } from '../theme/appearance';
 import { glide } from './glide';
+import { KEPT_VIEW_SELECTOR, SHOWN_VIEW } from '../lib/shown';
+import { coveringPopover } from '../components/layers';
 
 export type Direction = 'left' | 'right' | 'up' | 'down';
 
@@ -44,6 +47,17 @@ export function isEditing(el: EventTarget | null): boolean {
   return el instanceof HTMLElement && el.isContentEditable;
 }
 
+const LINE_FIELDS = ['text', 'search', 'email', 'url', 'tel', 'password'];
+/**
+ * Whether Up/Down leave a field being typed in. A one-line field (the search box) has no line to move to,
+ * so they go on to what's above or below it, as Tab would, instead of trapping the keys until Escape.
+ * Not a text area, a number field (they step it), a field with a suggestion list, or an input method's choice.
+ */
+export function arrowLeavesField(el: EventTarget, direction: Direction, composing: boolean): boolean {
+  if (composing || (direction !== 'up' && direction !== 'down')) return false;
+  return el instanceof HTMLInputElement && LINE_FIELDS.includes(el.type) && !el.list;
+}
+
 /**
  * Whether `el` has a box that shows. `drawn`: and isn't in a part of the page the browser skips drawing
  * (`content-visibility: auto`, Home's rows off screen). Measuring an element in such a part makes the
@@ -58,10 +72,12 @@ function shows(el: HTMLElement, drawn: boolean): boolean {
 
 /** What can take focus, before asking what shows: kept between key presses until the page's structure changes. */
 let structural: HTMLElement[] | null = null;
+/** The page shown when `structural` was made. */
+let structuralFor: Element | null = null;
 let structureWatch: MutationObserver | null = null;
 
 /**
- * The page's focusable elements outside `[inert]`, `[data-nav-skip]` and `[hidden]`. Finding them is most
+ * The page's focusable elements outside `[inert]`, `[data-nav-skip]`, `[hidden]` and pages kept hidden. Finding them is most
  * of a key press's work on a Home of thousands of elements, and holding a key asks again every 80–110 ms
  * while nothing but the scroll position changes, so the list is kept until something is added, removed,
  * hidden, disabled or made (un)focusable.
@@ -78,12 +94,19 @@ function focusables(): HTMLElement[] {
   }
   // Changes made earlier in this same task haven't been reported yet.
   if (structureWatch.takeRecords().length) structural = null;
-  structural ??= [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest('[inert], [data-nav-skip], [hidden]'));
+  // A page kept hidden behind the one shown (router.ts `keep`) is left out too; the router is all that changes which
+  // that is, so the list is made again when the page shown changes.
+  const shown = document.querySelector(`.outlet > .${SHOWN_VIEW}`);
+  if (shown !== structuralFor) structural = null;
+  structuralFor = shown;
+  structural ??= [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest(`[inert], [data-nav-skip], [hidden], ${KEPT_VIEW_SELECTOR}`));
   return structural;
 }
 
 function candidates(drawn = true): HTMLElement[] {
-  return focusables().filter((el) => el.isConnected && !(el as HTMLButtonElement).disabled && shows(el, drawn));
+  // Under a popover the app isn't `inert` (components/layers.ts), but only the popover is in reach.
+  const popover = coveringPopover();
+  return focusables().filter((el) => el.isConnected && !(el as HTMLButtonElement).disabled && (!popover || popover.contains(el)) && shows(el, drawn));
 }
 
 interface Measure {
@@ -246,7 +269,11 @@ function behindBar(el: HTMLElement, rect: DOMRect, bar: DOMRect | undefined): bo
   return !!bar && !el.closest('.titlebar') && (rect.top + rect.bottom) / 2 < bar.bottom;
 }
 
-function nearestIn(pool: readonly HTMLElement[], from: HTMLElement, direction: Direction): HTMLElement | null {
+function nearestIn(all: readonly HTMLElement[], from: HTMLElement, direction: Direction): HTMLElement | null {
+  // An open panel over the player (`data-nav-trap`) or a modal dialog: arrows stay inside it. Down past the player
+  // panel's last row went on to the seek bar under it, Left to the player's Back, so OK pressed something hidden.
+  const trap = from.closest<HTMLElement>('[data-nav-trap], [aria-modal="true"]');
+  const pool = trap ? all.filter((el) => trap.contains(el)) : all;
   const boxes = new Map<HTMLElement, DOMRect>();
   const bar = inTitlebar(from) ? document.querySelector<HTMLElement>('#app > .titlebar')?.getBoundingClientRect() : undefined;
   const options = pool
@@ -255,7 +282,12 @@ function nearestIn(pool: readonly HTMLElement[], from: HTMLElement, direction: D
     .filter(({ el, rect }) => !scrolledAway(el, rect, from, boxes) && !behindBar(el, rect, bar))
     .map(({ el, rect }) => ({ item: el, rect, horizontalOnly: el.dataset.navAxis === 'horizontal', region: el.closest('[data-nav-region]'), titlebar: inTitlebar(el) }));
   const origin = from.getBoundingClientRect();
-  const picked = chooseNext({ rect: origin, region: from.closest('[data-nav-region]'), titlebar: inTitlebar(from) }, options, direction);
+  const fromInfo = { rect: origin, region: from.closest('[data-nav-region]'), titlebar: inTitlebar(from) };
+  // Along a banner, its own controls first (its picks' dots after its last button): Right from Orbit Arc's last hero
+  // button went down-right to the row of mood chips under the banner, so its dots could never be reached.
+  const home = direction === 'left' || direction === 'right' ? from.closest<HTMLElement>('[data-nav-banner]') : null;
+  const alongBanner = home ? chooseNext(fromInfo, options.filter((o) => home.contains(o.item)), direction) : null;
+  const picked = alongBanner ?? chooseNext(fromInfo, options, direction);
   const banner = picked?.closest<HTMLElement>('[data-nav-banner]');
   if (!picked || !banner) return picked;
   const usable = (el: HTMLElement) => options.some((o) => o.item === el && !!measure(origin, o.rect, direction));
@@ -457,13 +489,44 @@ export function installSpatialNav(): void {
     const rect = event.target.getBoundingClientRect();
     last = { el: event.target, x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
   });
+  // One highlight at a time: the keys had a card ringed while the mouse lit another (its lift, its details
+  // panel). Moving the mouse onto a card on the same page now hands it focus, without a ring, so only the
+  // pointed card shows and the next arrow press carries on from it. Only a real move counts: a row gliding
+  // under a still pointer (the keys scrolling it) fires pointer events too, and mustn't take focus back.
+  let pointerX = NaN;
+  let pointerY = NaN;
+  let pointed: HTMLElement | null = null;
+  document.addEventListener(
+    'pointermove',
+    (event) => {
+      if (!event.isTrusted || event.pointerType !== 'mouse') return;
+      const moved = event.screenX !== pointerX || event.screenY !== pointerY;
+      pointerX = event.screenX;
+      pointerY = event.screenY;
+      if (!moved || !(event.target instanceof Element)) return;
+      const card = event.target.closest<HTMLElement>('.card');
+      const active = document.activeElement;
+      if (!card || card.contains(active) || card.tabIndex < 0 || !(active instanceof HTMLElement)) return;
+      // Only from a card: a ringed Play button, filter or switch keeps focus, so Enter does what it shows.
+      if (!active.matches('.card') || !card.closest('.outlet')?.contains(active)) return;
+      // Then it keeps following the mouse along the cards, so the next press starts from the one pointed at.
+      if (active !== pointed && !active.matches(":focus-visible, :root[data-input='keys'] :focus")) return;
+      // The mouse is driving now: a pad's or the phone remote's always-on ring (gamepad.ts) stops too.
+      delete document.documentElement.dataset.input;
+      card.focus({ preventScroll: true, focusVisible: false });
+      pointed = card;
+    },
+    { passive: true },
+  );
+  // A key press or a click starts afresh: focus a click or the keys put on that card doesn't follow the mouse.
+  for (const type of ['keydown', 'pointerdown'] as const) document.addEventListener(type, () => (pointed = null), { capture: true, passive: true });
   let lastMove = 0;
   document.addEventListener('keydown', (event) => {
     const direction = DIRECTIONS[event.key];
     if (!direction || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     // `data-nav-arrows` marks a field with no use for arrow keys (the PIN dots), which would otherwise trap them.
-    if (active && isEditing(active) && !active.hasAttribute('data-nav-arrows')) return;
+    if (active && isEditing(active) && !active.hasAttribute('data-nav-arrows') && !arrowLeavesField(active, direction, event.isComposing)) return;
 
     event.preventDefault();
     const interval = direction === 'left' || direction === 'right' ? REPEAT_INTERVAL.horizontal : REPEAT_INTERVAL.vertical;

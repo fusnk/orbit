@@ -79,6 +79,24 @@ describe('Glass theme contrast over the worst backdrop', () => {
     });
   }
 
+  /**
+   * The citrus lights behind every page: text sits straight on them (headings, card names, years), so each light at
+   * its strongest, plus the grain, still leaves faint text 4.5:1. The strengths and colours are read from glass.css.
+   */
+  it('page text holds 4.5:1 on the brightest spot of each citrus light', () => {
+    const field = /--glass-field:([^;]*);/.exec(material)![1]!;
+    const lights = [...field.matchAll(/var\(--([\w-]+)\) (\d+)%/g)];
+    expect(lights.length).toBe(4);
+    const colour = (name: string) => (name === 'color-accent' ? c.accent : /#[0-9a-f]{6}/i.exec(new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(material)![1]!)![0]);
+    for (const [, name, strength] of lights) {
+      const bg = mix(mix(c.bg, colour(name!), Number(strength) / 100), WHITE, GRAIN);
+      for (const [which, fg] of [['text', c.text], ['muted', c.muted], ['faint', c.faint]] as const) {
+        const ratio = Math.round(contrastRatio(fg, bg) * 100) / 100;
+        expect([name, which, ratio >= 4.5, ratio]).toEqual([name, which, true, ratio]);
+      }
+    }
+  });
+
   it('player plates keep white text readable over a white frame of video (no blur to dim it)', () => {
     const [, r, g, b, a] = plate.map(Number) as [number, number, number, number, number];
     const bg = mix(mix(WHITE, hex(r, g, b), a), WHITE, 0.08);
@@ -87,5 +105,14 @@ describe('Glass theme contrast over the worst backdrop', () => {
 
   it('keeps faint quieter than muted', () => {
     expect(contrastRatio(c.faint, c.bg)).toBeLessThan(contrastRatio(c.muted, c.bg));
+  });
+});
+
+describe('wheelPixels', () => {
+  it('turns lines and pages into pixels, and keeps pixels as they are', async () => {
+    const { wheelPixels } = await import('./glass');
+    expect(wheelPixels({ deltaY: 120, deltaMode: 0 }, 16, 800)).toBe(120);
+    expect(wheelPixels({ deltaY: 3, deltaMode: 1 }, 16, 800)).toBe(48);
+    expect(wheelPixels({ deltaY: -1, deltaMode: 2 }, 16, 800)).toBe(-800);
   });
 });

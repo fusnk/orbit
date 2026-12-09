@@ -70,6 +70,9 @@ export const parsePassthrough = (value: unknown): Passthrough => PASSTHROUGH_CHO
 /** Settings → Audio & Subtitles → Sync subtitles automatically (off unless turned on). */
 export const AUTO_SYNC_KEY = 'player.auto-sync';
 
+/** Settings → Subtitles → Preferred subtitle addon: its manifest id, or '' for any addon (the default). */
+export const SUBTITLE_ADDON_KEY = 'player.subtitle-addon';
+
 /**
  * Settings → Audio & Subtitles → Remove hearing-impaired text (off unless
  * turned on), and whether song lyrics stay when it's on (they do unless

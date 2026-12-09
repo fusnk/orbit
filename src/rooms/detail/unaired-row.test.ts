@@ -9,8 +9,9 @@ const rule = (selector: string) => new RegExp(`${selector.replace(/[.()*:]/g, '\
 
 describe('an unaired episode row', () => {
   it('does not fade the whole row', () => {
-    expect(rule('.episode-row.unaired')).toBeDefined();
-    expect(rule('.episode-row.unaired')).not.toContain('opacity');
+    // No rule of its own any more (it plays like any other row), and none may fade it.
+    expect(rule('.episode-row.unaired') ?? '').not.toContain('opacity');
+    expect(css).not.toMatch(/\.episode-row\.unaired\s*\{[^}]*opacity/);
   });
 
   it('fades only its still, and keeps its text at the muted colour', () => {

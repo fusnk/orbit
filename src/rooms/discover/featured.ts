@@ -1,11 +1,12 @@
 /**
- * The featured banner at the top of Movies / TV Shows / Anime and My Library:
+ * The featured banner at the top of Movies / TV Shows / Anime:
  * the title's backdrop, its name (or logo), a meta line and Play / Details.
  * Its artwork also tints the page's ambient glow.
  */
 import { fallbackHue, type Title } from '../../catalog/titles';
 import { artImage } from '../../components/cards';
 import { icon } from '../../components/icons';
+import { preferPlainBackdrop } from '../../components/plain-backdrop';
 import { titleHeading } from '../../components/title-logo';
 import { t } from '../../i18n';
 import { artHue } from '../../lib/art-hue';
@@ -20,8 +21,6 @@ export interface FeaturedOptions {
   openDetail(): void;
   /** The line under the name. */
   meta: (Node | string)[];
-  /** Drawn under the meta line (e.g. how far in a resumable title is). */
-  extra?: Node;
 }
 
 /** Draws `title` into `featured` (hidden when there's none); `page` carries the ambient hue. */
@@ -32,15 +31,16 @@ export function fillFeatured(featured: HTMLElement, page: HTMLElement, title: Ti
   playButton.addEventListener('click', () => options.play());
   const details = h('button', { class: 'button large glass', 'data-focus-id': 'featured:details' }, t('browse.hero.details'));
   details.addEventListener('click', () => options.openDetail());
+  const art = title.background ? artImage(title.background, 'featured-art', true) : '';
+  if (art) preferPlainBackdrop(art, title, false, () => featured.dataset.titleId === title.id && art.isConnected);
   featured.replaceChildren(
-    title.background ? artImage(title.background, 'featured-art', true) : '',
+    art,
     h('div', { class: 'featured-shade', 'aria-hidden': 'true' }),
     h(
       'div',
       { class: 'featured-content' },
       titleHeading('h2', 'featured-title', title),
       h('div', { class: 'hero-meta' }, ...options.meta),
-      options.extra ?? '',
       h('div', { class: 'hero-actions' }, playButton, details),
     ),
   );

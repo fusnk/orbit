@@ -38,6 +38,7 @@ export const settingshome: Record<keyof typeof source, string> = {
   'settingshome.updates.idle-manual-auto': 'Orbit kijkt alleen als jij het vraagt, en installeert een update wanneer je Orbit afsluit.',
   'settingshome.updates.checking': 'Zoeken naar updates…',
   'settingshome.updates.up-to-date': 'Orbit is up-to-date.',
+  'settingshome.updates.no-build': 'Er is nog geen update voor deze computer. Orbit kijkt later opnieuw.',
   'settingshome.updates.downloading': 'Orbit {version} downloaden…',
   'settingshome.updates.failed': 'Kon niet zoeken naar updates. Probeer het later opnieuw.',
   'settingshome.updates.download-failed': 'Kon Orbit {version} niet downloaden. Orbit probeert het later opnieuw.',

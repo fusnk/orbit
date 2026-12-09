@@ -38,6 +38,7 @@ export const settingshome: Record<keyof typeof source, string> = {
   'settingshome.updates.idle-manual-auto': 'Orbit vérifie seulement quand vous le demandez, et installe la mise à jour quand vous le quittez.',
   'settingshome.updates.checking': 'Recherche de mises à jour…',
   'settingshome.updates.up-to-date': 'Orbit est à jour.',
+  'settingshome.updates.no-build': 'Pas encore de mise à jour pour cet ordinateur. Orbit vérifiera de nouveau plus tard.',
   'settingshome.updates.downloading': 'Téléchargement d’Orbit {version}…',
   'settingshome.updates.failed': 'Impossible de rechercher des mises à jour. Réessayez plus tard.',
   'settingshome.updates.download-failed': 'Impossible de télécharger Orbit {version}. Orbit réessaiera plus tard.',

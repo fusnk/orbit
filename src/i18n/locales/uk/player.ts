@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} з {duration}',
   'player.controls.time-toggle': 'Показувати час, що залишився, або час, що минув',
   'player.controls.episodes': 'Серії',
-  'player.controls.speed': 'Відтворення й зображення',
-  'player.controls.speed-value': 'Відтворення й зображення ({speed}×)',
+  'player.controls.speed': 'Швидкість',
+  'player.controls.speed-value': 'Швидкість ({speed}×)',
   'player.controls.switch-source': 'Змінити джерело',
-  'player.controls.source': 'Джерело:',
   'player.controls.info': 'Про потік',
 
   // Loading screen, title line
   'player.loading.episode': 'Сезон {season}, серія {episode}',
   'player.loading.from': 'Завантаження з {addon}…',
+  'player.loading.last-time': 'Минулого разу · {episode}',
   'player.badge.live': 'Ефір',
   'player.badge.catch-up': 'Архів',
   'player.badge.trailer': 'Трейлер',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'Не вдалося відтворити це джерело',
   'player.error.back': 'Назад',
   'player.error.another': 'Спробувати інше джерело',
+  'player.misnumbered': 'Цей файл триває {minutes} хв, довше за цей епізод: можливо, він інакше пронумерований.',
   'player.error.seek': 'Не вдалося перемотати',
   'player.error.skip': 'Не вдалося пропустити',
   'player.error.pause': 'Не вдалося поставити на паузу',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'Фільм',
   'player.presence.something': 'щось',
   'player.presence.paused-plain': 'На паузі',
+  'player.presence.imdb': 'Відкрити на IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'Це джерело не відтворюється. Пробуємо {addon} ({place} з {total})…',
   'player.failover.slow': 'Це джерело занадто довго запускалося. Пробуємо {addon} ({place} з {total})…',
   'player.failover.stalled': 'Це джерело перестало завантажуватися. Пробуємо {addon} ({place} з {total})…',
   'player.failover.placeholder': 'Це джерело надіслало заглушку замість відео. Пробуємо {addon} ({place} з {total})…',
+  'player.failover.too-long': 'Цей файл завдовжки приблизно у дві серії. Пробуємо {addon} ({place} з {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'Таймінг субтитрів {delay}',
@@ -206,6 +209,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'Не відтворюється · задовгий запуск',
   'player.source.failure.stalled': 'Не відтворюється · завантаження зупинилося',
   'player.source.failure.placeholder': 'Не відтворюється · заглушка',
+  'player.source.failure.too-long': 'Пропущено · приблизно дві серії',
   'player.episodes.season-group': 'Сезон',
   'player.episodes.specials': 'Спецвипуски',
   'player.episodes.season': 'Сезон {number}',
@@ -215,7 +219,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': 'Ви дивитеся',
-  'player.pause.episode': 'Сезон {season}, серія {episode} · {title}',
   'player.pause.left': 'Залишилося {minutes} хв',
 
   // Resume prompt
@@ -236,6 +239,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'Далі · пошук джерела…',
   'player.next-up.countdown': 'Далі · {seconds} с',
   'player.next-up.label': 'Далі',
+  'player.next-up.new-season': 'Початок {season}-го сезону',
+  'player.next-up.new-season-countdown': 'Початок {season}-го сезону · {seconds} с',
+  'player.next-up.finale-countdown': '{finale} · {seconds} с',
 
   // Torrents
   'player.torrent.looking': 'Пошук тих, хто роздає цей торент…',
@@ -300,6 +306,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'частоту кадрів виправлено',
   'player.sync.split': 'скориговано частинами',
   'player.sync.in-sync': 'Уже збігається з відео',
+  'player.sync.check.in-sync': 'Синхронізовані з цим відео',
+  'player.sync.check.fits': 'Пасують до цього відео · зсув {delay}',
+  'player.sync.check.mismatch': 'Синхронізовані під іншу версію',
+  'player.sync.check.switched': 'Перемкнено на субтитри, що пасують до цього відео',
   'player.sync.auto-done': 'Синхронізовано автоматично · {result}',
   'player.sync.label': 'Синхронізовано',
   'player.sync.error.no-subtitle': 'Спершу виберіть додані субтитри.',
@@ -364,4 +374,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': 'Скасувати',
   'player.copy-link.copied': 'Посилання на потік скопійовано',
   'player.copy-link.failed': 'Не вдалося скопіювати посилання',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Попередження про вміст",
+  'player.advisory.nudity': "Оголеність",
+  'player.advisory.violence': "Насильство",
+  'player.advisory.profanity': "Нецензурна лексика",
+  'player.advisory.alcohol': "Алкоголь/наркотики",
+  'player.advisory.frightening': "Страшні сцени",
+  'player.advisory.severe': "Сильно",
+  'player.advisory.moderate': "Помірно",
+  'player.advisory.mild': "Слабко",
+
 };

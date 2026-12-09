@@ -6,7 +6,10 @@
  * Without a TMDB token it says how to connect one, and shows the sections
  * that don't need it.
  */
-import { VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
+import { invoke } from '@tauri-apps/api/core';
+import { reportError } from '../../app/errors';
+import { nearObserver } from '../../lib/near-view';
+import { VIEW_HIDDEN, VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
 import { EXPLORE_CHANGED, exploreLayout, listSectionId, SECTIONS } from '../../catalog/explore';
 import { pickedServices, STREAMING_CHANGED, streamingRegion } from '../../catalog/streaming';
 import { favouriteGenres, interleave, seedsFrom, taste, updateTaste } from '../../catalog/taste';
@@ -27,6 +30,12 @@ import { letterboxdRow, SECTION_BUILDERS, type SectionDeps } from './sections';
 import { exploreMenu, hiddenClears, loadHidden, notHidden, removeHiddenCards } from './state';
 import '../home/home.css';
 import './explore.css';
+import { claimer } from '../home/picks';
+
+/** "We think you'll love this": how many titles its row holds. */
+const FOR_YOU_SIZE = 20;
+/** The recommendations the banner shows first, which "We think you'll love this" starts after. */
+const FOR_YOU_SKIP = 10;
 
 /** Titles whose recommendations feed the banner and the queue. */
 const SEEDS = 4;
@@ -35,9 +44,9 @@ const QUEUE_SIZE = 40;
 /** History and saved titles read for favourite genres. */
 const TASTE_SAMPLE = 60;
 /** Sections whose titles depend on the streaming country or the picked services. */
-const REGION_SECTIONS = ['services', 'in-cinemas', 'new-to-stream', 'airing-week', 'upcoming'];
+const REGION_SECTIONS = ['services', 'platforms', 'in-cinemas', 'new-to-stream', 'airing-week', 'upcoming'];
 /** Sections whose titles depend on today's date (`SectionDeps.now`). */
-const DATE_SECTIONS = ['in-cinemas', 'new-to-stream', 'airing-week', 'upcoming', 'country', 'genre-mix', 'critics', 'seasonal'];
+const DATE_SECTIONS = ['in-cinemas', 'new-to-stream', 'airing-week', 'upcoming', 'country', 'genre-mix', 'critics', 'seasonal', 'themes-1', 'themes-2', 'themes-3', 'themes-4', 'talked-about'];
 
 export const exploreRoom: Room = {
   id: 'explore',
@@ -50,6 +59,12 @@ function explorePage(ctx: RoomContext): HTMLElement {
   const { openDetail, play, withMenu } = titleHandlers(ctx);
   const heroSlot = h('div', { class: 'hero-slot' }, heroSkeleton());
   const hintSlot = h('div', { class: 'explore-hint-slot' });
+  /**
+   * The thumbs tip is said once (it sat between the head and the first row on every visit until dismissed): unseen
+   * until a draw first shows it, showing until Got it or leaving Discover (a title opened from it included), then
+   * done for good. It only moves forward, so a draw still running when Discover was left can't bring it back.
+   */
+  let hint: 'unseen' | 'showing' | 'done' = 'unseen';
   const notice = h('div', { class: 'explore-notice-slot' });
   const sections = h('div', { class: 'explore-sections' });
   const customize = h('button', { class: 'button glass' }, icon('sliders'), t('explore.customize'));
@@ -71,7 +86,10 @@ function explorePage(ctx: RoomContext): HTMLElement {
   let clears = hiddenClears();
   const wrappers = new Map<string, HTMLElement>();
   const builders = new Map<Element, () => void>();
-  const observer = new IntersectionObserver(
+  // A screen ahead, in the outlet the page scrolls in (lib/near-view.ts). Watching the window, which the outlet clips,
+  // a section only started once it was on screen: one with nothing to show then collapsed in front of the person,
+  // and at the bottom of the page each one pulled it back up a row.
+  const observer = nearObserver(
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
@@ -80,7 +98,8 @@ function explorePage(ctx: RoomContext): HTMLElement {
         builders.delete(entry.target);
       }
     },
-    { rootMargin: '400px 0px' },
+    // (In pixels: a percentage margin isn't measured against the height everywhere.)
+    `${Math.max(600, Math.round(globalThis.innerHeight || 0))}px 0px`,
   );
 
   // Recommendations from thumbs-up seeds and recent history, asked for once per visit.
@@ -112,6 +131,9 @@ function explorePage(ctx: RoomContext): HTMLElement {
       }))),
     // Not yet saved, started or marked Not interested.
     queue: () => (queue ??= recommendations().then((lists) => interleave(lists, (title) => inLibrary(title.id) || lastWatchedAt(title.id) > 0 || !notHidden(title), QUEUE_SIZE))),
+    // After the ones the banner leads with (its ten picks come from the same lists), so the row isn't the banner again.
+    forYou: () => recommendations().then((lists) => interleave(lists, (title) => inLibrary(title.id) || lastWatchedAt(title.id) > 0 || !notHidden(title), FOR_YOU_SKIP + FOR_YOU_SIZE).slice(FOR_YOU_SKIP)),
+    claim: claimer(),
     now: Date.now(),
   };
 
@@ -123,10 +145,15 @@ function explorePage(ctx: RoomContext): HTMLElement {
         .then(build)
         .then((element) => {
           if (element) slot.replaceChildren(element);
-          else slot.hidden = true;
+          else {
+            slot.hidden = true;
+            // In the log file too: a section that drops out leaves no trace on the page (Discover once ended at
+            // Languages for one person, with every section below it gone, and nothing said why).
+            void invoke('diagnostics_log', { level: 'warn', message: `Discover: the ${id} section had nothing to show` }).catch(() => {});
+          }
         })
         .catch((err: unknown) => {
-          console.warn(`Discover's ${id} section could not load`, err);
+          reportError(`Discover's ${id} section could not load`, err, 'warn');
           slot.hidden = true;
         });
     });
@@ -175,13 +202,15 @@ function explorePage(ctx: RoomContext): HTMLElement {
     if (seedKey !== null && seeds !== seedKey) {
       recLists = queue = null;
       featuredDrawn = false;
-      forget(['queue']);
+      forget(['queue', 'for-you']);
     }
     seedKey = seeds;
     // The page is kept for the whole session: on a new day, what's in cinemas, the country of the day and the like are looked up again.
     const now = Date.now();
     if (new Date(now).toDateString() !== new Date(deps.now).toDateString()) {
       deps.now = now;
+      // Today's themes share today's titles out afresh: yesterday's rows no longer hold any.
+      deps.claim = claimer();
       forget(DATE_SECTIONS);
     }
     // Titles shown again (Customize) were taken out of every built section: all are built again.
@@ -189,6 +218,7 @@ function explorePage(ctx: RoomContext): HTMLElement {
       clears = hiddenClears();
       recLists = queue = null;
       featuredDrawn = false;
+      deps.claim = claimer();
       forget([...wrappers.keys()]);
     }
 
@@ -205,7 +235,12 @@ function explorePage(ctx: RoomContext): HTMLElement {
         heroSlot.replaceChildren();
       });
     }
-    drawHint(featuredOn && !saved.hintDone);
+    if (hint === 'unseen' && saved.hintDone) hint = 'done';
+    if (hint === 'unseen' && featuredOn) {
+      hint = 'showing';
+      void updateTaste((current) => (current.hintDone ? current : { ...current, hintDone: true })).catch((err: unknown) => console.warn('Could not save the hint', err));
+    }
+    drawHint(featuredOn && hint === 'showing');
     notice.replaceChildren(tmdb ? '' : noTmdbNotice());
 
     const lists = new Map(saved.lists.map((list) => [listSectionId(list), list]));
@@ -232,9 +267,9 @@ function explorePage(ctx: RoomContext): HTMLElement {
     if (!show) return void hintSlot.replaceChildren();
     const dismiss = h('button', { class: 'button' }, t('explore.hint.dismiss'));
     dismiss.addEventListener('click', () => {
+      hint = 'done';
       hintSlot.replaceChildren();
       customize.focus({ preventScroll: true });
-      void updateTaste((current) => ({ ...current, hintDone: true })).catch((err: unknown) => console.warn('Could not save the hint', err));
     });
     hintSlot.replaceChildren(
       h(
@@ -253,13 +288,20 @@ function explorePage(ctx: RoomContext): HTMLElement {
       openSettingsTo('integrations', '.tmdb-row');
       ctx.go('settings');
     });
-    return h('div', { class: 'home-message explore-notice' }, h('span', { class: 'home-message-title' }, t('explore.no-tmdb.title')), h('p', { class: 'muted' }, t('explore.no-tmdb.body')), open);
+    // A card like Surprise me and the hint beside it, not a bare block set apart (it read as a banner that hadn't loaded).
+    return h('div', { class: 'explore-strip explore-notice' }, h('div', { class: 'explore-strip-text' }, h('h2', { class: 'rail-heading' }, t('explore.no-tmdb.title')), h('p', { class: 'muted' }, t('explore.no-tmdb.body'))), open);
   }
 
   const redraw = () => void draw().catch((err: unknown) => console.warn('Could not draw Discover', err));
   document.addEventListener(EXPLORE_CHANGED, redraw);
   // A TMDB token saved (or removed) in Settings shows up when Discover is next shown.
   page.addEventListener(VIEW_SHOWN, redraw);
+  // Gone at once (not on the next draw), so coming back doesn't show it a beat and then pull the rows up.
+  page.addEventListener(VIEW_HIDDEN, () => {
+    if (hint !== 'showing') return;
+    hint = 'done';
+    hintSlot.replaceChildren();
+  });
   redraw();
   return page;
 }

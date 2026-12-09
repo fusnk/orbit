@@ -18,7 +18,7 @@ export const calendar: Catalog<typeof source> = {
   'calendar.films.error': 'تعذّر تحميل تواريخ إصدار الأفلام.',
   // My Library → Release Radar.
   'radar.eyebrow': 'رادار الإصدارات',
-  'radar.heading': 'هوسك القادم يصل خلال',
+  'radar.heading': 'هوسك القادم يصل قريبًا',
   'radar.subtitle': 'حلقات وأفلام جديدة يومًا بيوم: من المسلسلات التي تتابعها إلى ما سيتحدث عنه الجميع.',
   'radar.scope.label': 'الإصدارات المعروضة',
   'radar.scope.for-you': 'لك',

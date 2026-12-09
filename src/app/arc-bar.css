@@ -1,0 +1,459 @@
+/* ── The Orbit Arc Look's top bar (arc-bar.ts) ─────────────────────────
+   the "Orbit Arc · floating bar home" design: one quiet capsule, centred
+   and floating 13px from the top, 56px tall and up to 1398px wide, in the
+   page's own background with a faint 1px inset line. Inside: the ring mark, a
+   thin divider, the pages as words (the current one in a soft pill, bold),
+   a set gap, then a round Switch profile button, a bare Search icon, the
+   profile chip and the window's own buttons. No glow, no gradient. The
+   colours are the theme's (--color-bg, --color-text, --color-text-muted and
+   washes of the text colour), so a light theme gets a light capsule. The px
+   values are the design file's. Back floats before the capsule. */
+
+:root[data-nav='arc'] {
+  /* The bar's row: 13px above the capsule, 15px below it to the page (the design's 84px to the banner). */
+  --header-height: 84px;
+}
+
+.titlebar.arc-bar {
+  --ab-bg: var(--color-bg);
+  --ab-text: var(--color-text);
+  --ab-muted: var(--color-text-muted);
+  --ab-accent: var(--color-accent);
+  /* Washes of the text colour: the capsule's line 16%, the divider 18%, the current page 14%, the round buttons 8% with a 14% line. */
+  --ab-line: color-mix(in srgb, var(--color-text) 16%, transparent);
+  --ab-divider: color-mix(in srgb, var(--color-text) 18%, transparent);
+  --ab-pill: color-mix(in srgb, var(--color-text) 14%, transparent);
+  --ab-round-bg: color-mix(in srgb, var(--color-text) 8%, transparent);
+  --ab-round-line: color-mix(in srgb, var(--color-text) 14%, transparent);
+  --ab-hover: color-mix(in srgb, var(--color-text) 5%, transparent);
+
+  --ab-h: 56px;
+  --ab-round: 38px;
+  /* Back's room before the capsule, kept on both sides so the capsule stays centred. */
+  --ab-start: calc(var(--space-4) + var(--ab-round) + var(--space-2));
+
+  display: grid;
+  grid-template-columns: minmax(var(--space-4), 1fr) minmax(0, 1398px) minmax(var(--space-4), 1fr);
+  align-items: start;
+  height: var(--header-height);
+  padding: 0;
+  color: var(--ab-text);
+}
+
+/* Back is showing: its room is kept on both sides (the capsule stays in the middle). */
+.titlebar.arc-bar:not(:has(.ab-back[hidden])) {
+  grid-template-columns: minmax(var(--ab-start), 1fr) minmax(0, 1398px) minmax(var(--ab-start), 1fr);
+}
+
+/* The page sits below the bar, never under it: nothing to fade as it scrolls. */
+:root[data-nav='arc'] .outlet.scrolled {
+  mask-image: none;
+}
+
+.arc-bar :where(button) {
+  font: inherit;
+  cursor: pointer;
+}
+
+.arc-bar :is(button, .ab-brand):focus-visible,
+:root[data-input='keys'] .arc-bar button:focus {
+  outline: 2px solid var(--ab-accent);
+  outline-offset: 2px;
+}
+
+.arc-bar [hidden] {
+  display: none !important;
+}
+
+/* ── Sides ── */
+
+.ab-start {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  height: var(--ab-h);
+  margin-block-start: 13px;
+  padding-inline-start: var(--space-4);
+}
+
+.ab-end {
+  height: 100%;
+}
+
+/* ── The capsule ── */
+
+.ab-capsule {
+  display: flex;
+  align-items: center;
+  /* As wide as what's in it (never an empty run in the middle), centred, at most the column's 1398px. */
+  justify-self: center;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  height: var(--ab-h);
+  margin-block-start: 13px;
+  padding-inline: 18px 14px;
+  border-radius: var(--radius-full);
+  background: var(--ab-bg);
+  box-shadow: inset 0 0 0 1px var(--ab-line);
+  white-space: nowrap;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The ring mark in a 30px box. */
+.ab-brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--ab-text);
+}
+
+.ab-ring {
+  width: 20px;
+  height: 20px;
+  border: 4px solid currentColor;
+  border-radius: 50%;
+}
+
+.ab-divider {
+  flex: none;
+  width: 1px;
+  height: 26px;
+  margin-inline: 12px 10px;
+  background: var(--ab-divider);
+}
+
+/* The room between the pages and the buttons: a set 32px, and it drags the window. In a narrow
+   window it gives way first (down to 8px), before the pages have to tighten. */
+.ab-gap {
+  flex: 0 1000 auto;
+  align-self: stretch;
+  width: var(--space-8);
+  min-width: var(--space-2);
+}
+
+/* ── Pages ── */
+
+.ab-links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ab-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ab-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    color var(--duration-fast) var(--ease),
+    background var(--duration-fast) var(--ease);
+}
+
+.ab-tab:hover {
+  background: var(--ab-hover);
+  color: var(--ab-text);
+}
+
+/* The current page: a soft pill, the word in the text colour and bold. */
+.ab-tab.active {
+  background: var(--ab-pill);
+  color: var(--ab-text);
+  font-weight: 700;
+}
+
+/* A title page pushed over it: its page stays marked, softer. */
+.arc-bar.pushed .ab-tab.active {
+  background: var(--ab-round-bg);
+}
+
+/* ── Buttons ── */
+
+.ab-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.ab-round,
+.ab-icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--ab-round);
+  height: var(--ab-round);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ab-text);
+  transition: background var(--duration-fast) var(--ease);
+}
+
+/* Switch profile (and Back): a filled circle with a faint line. */
+.ab-round {
+  background: var(--ab-round-bg);
+  box-shadow: inset 0 0 0 1px var(--ab-round-line);
+}
+
+/* Search and the bell: the bare icon. */
+.ab-icon {
+  margin-inline: 4px;
+  background: none;
+}
+
+.ab-round:hover,
+.ab-icon:hover {
+  background: var(--ab-pill);
+}
+
+/* Search's page is showing: its icon sits in the current page's pill. */
+.ab-icon.active {
+  background: var(--ab-pill);
+}
+
+.ab-glyph {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ab-round > .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* New episodes: a dot on the bell's shoulder (the count is in its label). */
+.ab-dot {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ab-accent);
+  box-shadow: 0 0 0 2px var(--ab-bg);
+  font-size: 0;
+}
+
+/* Back: the same circle, before the capsule, on the page's background. */
+.ab-back {
+  background: var(--ab-bg);
+  box-shadow: inset 0 0 0 1px var(--ab-line);
+}
+
+/* ── Profile chip: avatar and initial ── */
+
+.ab-profile {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: var(--ab-round);
+  /* 4px round the avatar; the initial, when there is one, keeps its own 14px to the chip's end (below). */
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--ab-round-bg);
+  box-shadow: inset 0 0 0 1px var(--ab-round-line);
+  color: var(--ab-text);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background var(--duration-fast) var(--ease);
+}
+
+.ab-profile:hover {
+  background: var(--ab-pill);
+}
+
+/* Settings is showing: the chip that leads there wears the current page's pill. */
+.ab-profile.active {
+  background: var(--ab-pill);
+  box-shadow: inset 0 0 0 1px var(--ab-line);
+}
+
+.ab-profile .ab-avatar {
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* No profile to show: a plain disc. */
+.ab-profile .ab-avatar:not(.picture):not([style]) {
+  background: var(--ab-pill);
+}
+
+.ab-profile .ab-avatar > .ab-glyph {
+  width: 15px;
+  height: 15px;
+}
+
+.ab-profile .ab-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ab-initial {
+  margin-inline-end: 10px;
+  line-height: 1;
+  unicode-bidi: plaintext;
+}
+
+/* A profile without a picture: its avatar already is its letter, so the chip doesn't say it twice ("M M"). */
+.ab-profile .ab-avatar:not(.picture) + .ab-initial {
+  display: none;
+}
+
+/* ── The window's buttons, at the capsule's end: three muted glyphs 38px apart (the design's render) ── */
+
+.ab-capsule > .caption {
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: auto;
+  padding-inline: 18px 2px;
+}
+
+.ab-capsule .caption-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--ab-muted);
+}
+
+.ab-capsule .caption-button:hover {
+  background: var(--ab-pill);
+  color: var(--ab-text);
+}
+
+.ab-capsule .caption-button.close:hover {
+  background: var(--color-caption-close);
+  color: #fff;
+}
+
+/* ── A drawer's own window buttons (drawer.ts), wherever this bar is on screen (Arc, and Glass's bar in clear glass,
+   glass.css) ── They go exactly where the capsule's are, so they cover them. They were the plain title bar's 46×36
+   boxes over the capsule's round 28px ones, so two sets showed side by side ("Choose a source"). Same shape, gap
+   and end padding as the capsule's (above). */
+:root[data-nav='arc'] .drawer-caption,
+:root[data-nav='dock'][data-nav][data-nav-place^='top'][data-nav-place='top'][data-tint='on']:not([data-effects='reduced']) .drawer-caption {
+  align-items: center;
+  /* The bar's own gap and room before the buttons (drawer.ts reads them): a narrow window tightens both. */
+  gap: var(--bar-caption-gap, 10px);
+  height: auto;
+  padding-inline: var(--bar-caption-pad, 18px) 2px;
+}
+
+:root[data-nav='arc'] .drawer-caption .caption-button,
+:root[data-nav='dock'][data-nav][data-nav-place^='top'][data-nav-place='top'][data-tint='on']:not([data-effects='reduced']) .drawer-caption .caption-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+:root[data-nav='arc'] .drawer-caption .caption-button:hover,
+:root[data-nav='dock'][data-nav][data-nav-place^='top'][data-nav-place='top'][data-tint='on']:not([data-effects='reduced']) .drawer-caption .caption-button:hover {
+  background: var(--ab-pill, color-mix(in srgb, var(--color-text) 14%, transparent));
+  color: var(--color-text);
+}
+
+:root[data-nav='arc'] .drawer-caption .caption-button.close:hover,
+:root[data-nav='dock'][data-nav][data-nav-place^='top'][data-nav-place='top'][data-tint='on']:not([data-effects='reduced']) .drawer-caption .caption-button.close:hover {
+  background: var(--color-caption-close);
+  color: #fff;
+}
+
+/* ── Narrow windows (arc-bar.ts measures) ── */
+
+/* First the chip's initial goes and the pages tighten… */
+.arc-bar:is([data-fit='short'], [data-fit='scroll']) .ab-initial {
+  display: none;
+}
+
+.arc-bar:is([data-fit='short'], [data-fit='scroll']) .ab-tab {
+  padding-inline: var(--space-2);
+}
+
+.arc-bar:is([data-fit='short'], [data-fit='scroll']) .ab-capsule > .caption {
+  gap: var(--space-1);
+  padding-inline-start: var(--space-2);
+}
+
+/* …then the pages scroll inside the capsule, fading at its edges, the current one kept in view. */
+.arc-bar[data-fit='scroll'] .ab-links {
+  overflow-x: auto;
+  scrollbar-width: none;
+  --ab-fade-left: 0px;
+  --ab-fade-right: 0px;
+  /* The current page is scrolled clear of the fades, so it's never the one fading out. */
+  scroll-padding-inline: var(--space-12);
+  mask-image: linear-gradient(to right, transparent, #000 var(--ab-fade-left), #000 calc(100% - var(--ab-fade-right)), transparent);
+}
+
+.arc-bar[data-fit='scroll'][data-more-left] .ab-links {
+  --ab-fade-left: var(--space-12);
+}
+
+.arc-bar[data-fit='scroll'][data-more-right] .ab-links {
+  --ab-fade-right: var(--space-12);
+}
+
+.arc-bar[data-fit='scroll'] .ab-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-bar * {
+    transition: none !important;
+  }
+}
+
+/* ── Focus and hover across the Orbit Arc Look ──────────────────────────
+   Quiet, as in Harbor: the keyboard's focus ring is thin and in the text's colour, not the accent (2px gap, 1.5px
+   line); a card under the mouse keeps its small lift and light rim (styles.css) but its art doesn't grow, and
+   Continue Watching's art dims behind its Play button. */
+:root[data-nav='arc'] {
+  --focus-ring: 0 0 0 2px var(--color-bg), 0 0 0 3.5px color-mix(in srgb, var(--color-text) 88%, transparent);
+  --focus-ring-color: color-mix(in srgb, var(--color-text) 88%, transparent);
+  --focus-ring-width: 1.5px;
+  /* Search's field while typing (search.css): its red ring and glow read as an error here. */
+  --search-editing-ring: var(--focus-ring-color);
+  --search-editing-glow: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+
+:root[data-nav='arc'] .card:is(:hover, :focus-visible) .art:not(.art-blurred, .still-poster) {
+  transform: none;
+}
+
+:root[data-nav='arc'] .continue-card .art {
+  transition:
+    opacity var(--duration-enter) var(--ease),
+    filter var(--duration-hover) var(--ease);
+}
+
+:root[data-nav='arc'] .continue-card:is(:hover, :focus-visible) .art {
+  filter: brightness(0.72);
+}

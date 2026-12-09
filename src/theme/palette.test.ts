@@ -27,7 +27,7 @@ describe('theme presets', () => {
     expect(isTrueBlack(crimson.colors)).toBe(true);
     expect(contrastRatio(crimson.colors.accent, '#ffffff')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(crimson.colors.accent, crimson.colors.bg)).toBeGreaterThanOrEqual(3);
-    expect(PRESETS.filter((p) => p.style).map((p) => p.id)).toEqual(['crimson', 'afterglow', 'glass']);
+    expect(PRESETS.filter((p) => p.style).map((p) => p.id)).toEqual(['midnight', 'crimson', 'afterglow', 'glass']);
   });
 
   it('give Afterglow its style, ivory text and dark text on its copper', () => {
@@ -146,7 +146,7 @@ describe('saved themes', () => {
     // Saved before the top bar's alignment existed: centred.
     expect(parseMyThemes([{ ...good, layout: { position: 'top', side: 'start', items: [] } }])).toEqual([{ ...good, layout: { position: 'top', side: 'start', align: 'center', place: 'bottom', items: [] } }]);
     expect(parseMyThemes([{ ...good, appearance: { glow: 'subtle', heroStyle: 'nope' } }])).toEqual([{ ...good, layout: { ...good.layout, place: 'bottom' }, appearance: { glow: 'subtle' } }]);
-    expect(parseMyThemes([{ ...good, layout: 'junk', seekbar: { style: 'neon' } }])).toEqual([{ ...good, layout: { position: 'top', side: 'start', align: 'center', place: 'bottom', items: [] }, seekbar: DEFAULT_SEEK_BAR }]);
+    expect(parseMyThemes([{ ...good, layout: 'junk', seekbar: { style: 'neon' } }])).toEqual([{ ...good, layout: { position: 'arc', side: 'start', align: 'center', place: 'bottom', items: [] }, seekbar: DEFAULT_SEEK_BAR }]);
   });
 
   it('keep a known style and drop others', () => {

@@ -21,9 +21,10 @@ pub struct Entry {
     pub referrer: Option<String>,
     /// Replay from the channel's archive (see catchup.rs), if it has one.
     pub catchup: Option<Catchup>,
-    /// The name and group as Orbit read them before it read Latin-1 lines (with
-    /// replacement characters), when that differs: what its favourites were kept under.
-    pub before_latin1: Option<(String, Option<String>)>,
+    /// The name and group as older versions read them, when that differs: what its
+    /// favourites were kept under. They read Latin-1 lines with replacement characters,
+    /// and let an unquoted attribute run on into the title.
+    pub read_before: Option<(String, Option<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -100,18 +101,29 @@ fn catchup(line: &str, url: &str, defaults: Option<&(Option<String>, Option<Stri
     (days > 0).then(|| Catchup { kind, source, days: days.min(MAX_ARCHIVE_DAYS) })
 }
 
-/// The title: everything after the first comma that isn't inside an
-/// attribute's quotes (the title itself may hold commas and quotes).
-fn title(line: &str) -> String {
+/// Where the title starts: the first comma that isn't inside an attribute's
+/// quotes (the title itself may hold commas and quotes).
+fn title_comma(line: &str) -> Option<usize> {
     let mut quoted = false;
     for (i, c) in line.char_indices() {
         match c {
             '"' => quoted = !quoted,
-            ',' if !quoted => return line[i + 1..].to_string(),
+            ',' if !quoted => return Some(i),
             _ => {}
         }
     }
-    String::new()
+    None
+}
+
+/// The title: everything after the title's comma.
+fn title(line: &str) -> String {
+    title_comma(line).map(|i| line[i + 1..].to_string()).unwrap_or_default()
+}
+
+/// The attributes: everything before the title's comma, so an unquoted value
+/// ends there (`group-title=Sports,ESPN` is the group "Sports").
+fn attributes(line: &str) -> &str {
+    &line[..title_comma(line).unwrap_or(line.len())]
 }
 
 /// Lines like "═══ USA ═══" or "##### SPORTS #####" are dividers, not channels.
@@ -120,14 +132,14 @@ fn is_divider(name: &str) -> bool {
     letters == 0 || name.starts_with("###") || name.starts_with("===") || name.starts_with('═') || name.starts_with("---")
 }
 
-/// The name an `#EXTINF` line gives: its title, else its `tvg-name`.
-fn entry_name(info: &str) -> String {
+/// The name an `#EXTINF` line gives: its title, else its `tvg-name` (looked up in `attrs`).
+fn entry_name(info: &str, attrs: &str) -> String {
     let shown = clip(&title(info), MAX_TEXT);
-    if shown.is_empty() { clip(&attribute(info, "tvg-name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| title(info)), MAX_TEXT) } else { shown }
+    if shown.is_empty() { clip(&attribute(attrs, "tvg-name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| title(info)), MAX_TEXT) } else { shown }
 }
 
-fn entry_group(info: &str) -> Option<String> {
-    attribute(info, "group-title").or_else(|| attribute(info, "group")).map(|g| clip(&g, MAX_TEXT)).filter(|g| !g.is_empty())
+fn entry_group(attrs: &str) -> Option<String> {
+    attribute(attrs, "group-title").or_else(|| attribute(attrs, "group")).map(|g| clip(&g, MAX_TEXT)).filter(|g| !g.is_empty())
 }
 
 fn ext_group(g: &str) -> Option<String> {
@@ -175,15 +187,18 @@ pub fn parse(reader: impl BufRead) -> Playlist {
                 playlist.epg = tvg.map(|t| t.split(',').filter_map(web_url).take(super::MAX_GUIDES).collect()).unwrap_or_default();
             }
         } else if let Some(info) = line.strip_prefix("#EXTINF:") {
-            info.clone_into(&mut info_line);
+            let attrs = attributes(info);
+            attrs.clone_into(&mut info_line);
             pending = Some(Entry {
-                name: entry_name(info),
-                logo: attribute(info, "tvg-logo").or_else(|| attribute(info, "logo")).and_then(|l| web_url(&l)),
-                group: entry_group(info),
-                tvg_id: attribute(info, "tvg-id").map(|t| clip(&t, MAX_TEXT)).filter(|t| !t.is_empty()),
+                name: entry_name(info, attrs),
+                logo: attribute(attrs, "tvg-logo").or_else(|| attribute(attrs, "logo")).and_then(|l| web_url(&l)),
+                group: entry_group(attrs),
+                tvg_id: attribute(attrs, "tvg-id").map(|t| clip(&t, MAX_TEXT)).filter(|t| !t.is_empty()),
                 ..Default::default()
             });
-            pending_before = lossy.and_then(|l| l.strip_prefix("#EXTINF:")).map(|old| (entry_name(old), entry_group(old)));
+            // Older versions looked attributes up in the whole line, title included.
+            let old = lossy.and_then(|l| l.strip_prefix("#EXTINF:")).unwrap_or(info);
+            pending_before = Some((entry_name(old, old), entry_group(old)));
         } else if let Some(g) = line.strip_prefix("#EXTGRP:") {
             group = ext_group(g);
             group_before = lossy.and_then(|l| l.strip_prefix("#EXTGRP:")).map_or_else(|| group.clone(), ext_group);
@@ -210,12 +225,12 @@ pub fn parse(reader: impl BufRead) -> Playlist {
             entry.catchup = catchup(&info_line, &url, defaults.as_ref());
             entry.url = url;
             let (old_name, old_group) = pending_before.take().unwrap_or_else(|| (entry.name.clone(), entry.group.clone()));
-            let old_group = if entry.group.is_none() { group_before.clone() } else { old_group };
+            let old_group = old_group.or_else(|| group_before.clone());
             if entry.group.is_none() {
                 entry.group.clone_from(&group);
             }
             if (&old_name, &old_group) != (&entry.name, &entry.group) {
-                entry.before_latin1 = Some((old_name, old_group));
+                entry.read_before = Some((old_name, old_group));
             }
             if is_divider(&entry.name) {
                 continue;
@@ -319,6 +334,33 @@ http://s.example/z
     }
 
     #[test]
+    fn an_unquoted_attribute_stops_at_the_title() {
+        let p = parse(
+            "#EXTM3U\n\
+            #EXTINF:-1 tvg-id=espn.us group-title=Sports,ESPN HD\nhttp://s.example/1\n\
+            #EXTINF:-1 tvg-logo=https://l.example/a.png,X\nhttp://s.example/2\n\
+            #EXTINF:-1 tvg-id=y.us,Y\nhttp://s.example/3\n\
+            #EXTINF:-1 tvg-name=Fallback,\nhttp://s.example/4\n\
+            #EXTINF:-1 catchup=default catchup-source=https://c.example/{utc},Z\nhttp://s.example/5\n"
+                .as_bytes(),
+        );
+        let a = &p.entries[0];
+        assert_eq!((a.name.as_str(), a.group.as_deref(), a.tvg_id.as_deref()), ("ESPN HD", Some("Sports"), Some("espn.us")));
+        assert_eq!(p.entries[1].logo.as_deref(), Some("https://l.example/a.png"));
+        assert_eq!(p.entries[2].tvg_id.as_deref(), Some("y.us"));
+        assert_eq!(p.entries[3].name, "Fallback");
+        assert_eq!(p.entries[4].catchup.as_ref().and_then(|c| c.source.as_deref()), Some("https://c.example/{utc}"));
+        // Favourites were kept under the name and group as older versions read them: they move over.
+        assert_eq!(a.read_before, Some(("ESPN HD".into(), Some("Sports,ESPN".into()))));
+        assert_eq!(p.entries[3].read_before, Some(("Fallback,".into(), None)));
+        assert_eq!(p.entries[1].read_before, None);
+        // Words in the title aren't attributes; a header's unquoted guide list keeps its commas.
+        let p = parse("#EXTM3U url-tvg=https://a.example/g.xml,https://b.example/g.xml\n#EXTINF:-1,News group-title=Sports\nhttp://s.example/1\n".as_bytes());
+        assert_eq!(p.epg, ["https://a.example/g.xml", "https://b.example/g.xml"]);
+        assert_eq!((p.entries[0].name.as_str(), p.entries[0].group.as_deref()), ("News group-title=Sports", None));
+    }
+
+    #[test]
     fn byte_order_mark_keeps_the_header() {
         let p = parse("\u{feff}#EXTM3U url-tvg=\"https://e.example/g.xml\" catchup=\"shift\"\r\n#EXTINF:-1,A\r\nhttp://s.example/1\r\n".as_bytes());
         assert_eq!(p.entries.len(), 1);
@@ -336,12 +378,15 @@ http://s.example/z
         assert_eq!((p.entries[0].name.as_str(), p.entries[0].group.as_deref()), ("Chaîne", Some("Télé")));
         assert_eq!(p.entries[1].name, "Chaîne");
         // What older versions read, for carrying favourites over.
-        assert_eq!(p.entries[0].before_latin1, Some(("Cha\u{fffd}ne".into(), Some("T\u{fffd}l\u{fffd}".into()))));
-        assert_eq!(p.entries[1].before_latin1, Some(("Cha\u{fffd}ne".into(), None)));
+        assert_eq!(p.entries[0].read_before, Some(("Cha\u{fffd}ne".into(), Some("T\u{fffd}l\u{fffd}".into()))));
+        assert_eq!(p.entries[1].read_before, Some(("Cha\u{fffd}ne".into(), None)));
         // A Latin-1 #EXTGRP group too; a UTF-8 entry has nothing to carry over.
         let p = parse(&b"#EXTM3U\n#EXTGRP:Fran\xe7ais\n#EXTINF:-1,Une\nhttp://s.example/1\n#EXTINF:-1,Deux\nhttp://s.example/2\n"[..]);
         assert_eq!(p.entries[0].group.as_deref(), Some("Français"));
-        assert_eq!(p.entries[0].before_latin1, Some(("Une".into(), Some("Fran\u{fffd}ais".into()))));
-        assert_eq!(parse("#EXTM3U\n#EXTINF:-1 group-title=\"Télé\",Chaîne\nhttp://s.example/1\n".as_bytes()).entries[0].before_latin1, None);
+        assert_eq!(p.entries[0].read_before, Some(("Une".into(), Some("Fran\u{fffd}ais".into()))));
+        assert_eq!(parse("#EXTM3U\n#EXTINF:-1 group-title=\"Télé\",Chaîne\nhttp://s.example/1\n".as_bytes()).entries[0].read_before, None);
     }
 }
+
+#[cfg(test)]
+mod coverage_tests;

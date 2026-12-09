@@ -4,20 +4,22 @@
  * whether that movie or episode is downloading (with its progress) or saved.
  */
 import type { RoomContext } from '../../app/router';
-import { isShowType, type Title } from '../../catalog/titles';
+import { episodeKey, isShowType, type Title } from '../../catalog/titles';
 import { icon } from '../../components/icons';
 import { openMenuFrom, type MenuItem } from '../../components/menu';
-import { locale, t, tn } from '../../i18n';
+import { t, tn } from '../../i18n';
 import { h } from '../../lib/dom';
-import { blockReason, downloadOf, failureText, fraction, isLiveType, onDownloadProgress, removeDownload, type DownloadItem } from '../../library/downloads';
+import { blockReason, downloadOf, failureText, isLiveType, onDownloadProgress, removeDownload, type DownloadItem } from '../../library/downloads';
+import { percent, progressText } from './progress-text';
 import type { EpisodeRef } from '../detail/title-actions';
 import { toast } from '../../components/toast';
 import { keepNextOf } from '../../library/auto-downloads';
 import { downloadChoices } from './actions';
 import { downloadSeason, seasonEpisodes, setKeepNextFor } from './auto';
 import './title-downloads.css';
+import { arm, confirmed } from '../../lib/confirm-press';
 
-const percent = (item: DownloadItem) => new Intl.NumberFormat(locale(), { style: 'percent' }).format(fraction(item) ?? 0);
+/** How far it's got: a percent, or (a download that never said its size) how much has come so far; `short` (a small badge): "…" then. */
 
 const updaters = new WeakMap<Element, (item: DownloadItem) => void>();
 let following = false;
@@ -46,9 +48,6 @@ const activeDownload = (videoId: string) => {
   return item && item.state !== 'failed' ? item : undefined;
 };
 
-/** "Downloading 40%" while it can move; otherwise what it's doing ("Paused", "Link expired"). */
-const progressText = (item: DownloadItem) =>
-  item.state === 'running' || item.state === 'queued' ? t('downloads.action.downloading', { percent: percent(item) }) : t(`downloads.state.${item.state}`);
 
 /**
  * The movie's Download button: downloads, shows progress, or says it's saved.
@@ -76,7 +75,7 @@ export function heroDownloadButton(title: Title, ctx: RoomContext, compact = fal
 /** An episode's download button, a sibling of its row (its own focus stop; pressing it never plays). */
 export function episodeDownloadButton(title: Title, ref: EpisodeRef, ctx: RoomContext): HTMLElement {
   const item = activeDownload(videoIdOf(title, ref));
-  const focusId = `download-${ref.season}-${ref.episode.number}`;
+  const focusId = `download-${episodeKey(title.seasons, ref.season, ref.episode)}`;
   if (!item) {
     const label = t('downloads.detail.download-episode', { number: ref.episode.number, title: ref.episode.title });
     const button = h('button', { class: 'episode-download', title: label, 'aria-label': label, 'aria-haspopup': 'menu', 'data-focus-id': focusId }, icon('download'));
@@ -85,17 +84,18 @@ export function episodeDownloadButton(title: Title, ref: EpisodeRef, ctx: RoomCo
   }
   const done = item.state === 'done';
   const label = done ? t('downloads.detail.episode-downloaded', { number: ref.episode.number }) : t('downloads.detail.episode-downloading', { number: ref.episode.number });
-  const button = h('button', { class: `episode-download${done ? ' on' : ''}`, title: label, 'aria-label': label, 'data-focus-id': focusId }, done ? icon('check') : h('span', { class: 'download-percent' }, percent(item)));
+  const button = h('button', { class: `episode-download${done ? ' on' : ''}`, title: label, 'aria-label': label, 'data-focus-id': focusId }, done ? icon('check') : h('span', { class: 'download-percent' }, percent(item, true)));
   button.addEventListener('click', () => ctx.go('downloads'));
-  if (!done) followProgress(button, item.id, (i) => button.firstElementChild && (button.firstElementChild.textContent = percent(i)));
+  if (!done) followProgress(button, item.id, (i) => button.firstElementChild && (button.firstElementChild.textContent = percent(i, true)));
   return button;
 }
 
 /** The ⋯ menu's download items, for the movie or the episode Play would start, and a series' "Keep next episodes downloaded". */
 export function downloadMenuItems(title: Title, episode: EpisodeRef | undefined, ctx: RoomContext): MenuItem[] {
   if (isLiveType(title.type)) return [];
-  if (isShowType(title.type)) return [...(episode ? episodeMenuItems(title, episode, ctx) : []), ...keepNextItems(title)];
-  return episodeMenuItems(title, undefined, ctx);
+  const items = isShowType(title.type) ? [...(episode ? episodeMenuItems(title, episode, ctx) : []), ...keepNextItems(title)] : episodeMenuItems(title, undefined, ctx);
+  // Their own section of a title's ⋯ menu, with the download arrow unless an item has its own (Delete's bin).
+  return items.map((item, i): MenuItem => ({ icon: 'download', ...item, divider: i === 0 }));
 }
 
 /** "Keep next episodes downloaded" on or off, and while on, whether watched episodes are deleted. */
@@ -129,10 +129,12 @@ export function seasonDownloadButton(title: Title, season: number): HTMLElement 
   const button = h('button', { class: 'see-all', 'data-focus-id': 'download-season' }, label);
   button.addEventListener('click', () => {
     if (!button.dataset.armed) {
-      button.dataset.armed = 'true';
+      arm(button);
       button.textContent = tn('downloads.season.confirm', seasonEpisodes(title, season).length);
       return;
     }
+    // The second press of a double-click isn't a second look.
+    if (!confirmed(button)) return;
     delete button.dataset.armed;
     button.textContent = label;
     void downloadSeason(title, season);
@@ -149,7 +151,16 @@ function episodeMenuItems(title: Title, episode: EpisodeRef | undefined, ctx: Ro
   if (item) {
     return [
       { label: t('downloads.action.open-page'), action: () => ctx.go('downloads') },
-      { label: t('downloads.menu.delete'), action: () => void removeDownload(item.id).catch(() => undefined) },
+      {
+        label: t('downloads.menu.delete'),
+        // Says why when it can't (the file in use, no permission), as the Downloads page's Delete does.
+        action: () =>
+          void removeDownload(item.id).catch((err: unknown) => {
+            console.error('Download action failed', err);
+            toast(failureText(err));
+          }),
+        icon: 'trash',
+      },
     ];
   }
   const [best, choose] = downloadChoices(title, episode, ctx);

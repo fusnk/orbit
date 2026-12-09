@@ -83,14 +83,26 @@ pub(crate) fn is_private_host(url: &Url) -> bool {
 /// playlist, a guide, a media server): those may be on this machine or the LAN.
 static OWN_HOSTS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
+/// The same, with the port: for an address on this machine or the LAN written
+/// out (`127.0.0.1`, `192.168.1.5`, `localhost`), only the service the person
+/// gave is reached, not every port of that machine (see `check_reachable`).
+static OWN_ORIGINS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
 fn host_key(host: &str) -> String {
     host.trim_end_matches('.').to_ascii_lowercase()
+}
+
+fn origin_key(url: &Url) -> Option<String> {
+    Some(format!("{}:{}", host_key(url.host_str()?), url.port_or_known_default()?))
 }
 
 /// Marks `url`'s host as one the person chose (see `GuardedDns`).
 pub(crate) fn trust_host(url: &Url) {
     if let (Some(host), Ok(mut own)) = (url.host_str(), OWN_HOSTS.lock()) {
         own.insert(host_key(host));
+    }
+    if let (Some(origin), Ok(mut own)) = (origin_key(url), OWN_ORIGINS.lock()) {
+        own.insert(origin);
     }
 }
 
@@ -122,7 +134,7 @@ impl reqwest::dns::Resolve for GuardedDns {
             if !own && addrs.iter().any(|a| is_private_ip(a.ip())) {
                 return Err("that name leads into the local network".into());
             }
-            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+            Ok(Box::new(one_family(addrs).into_iter()) as reqwest::dns::Addrs)
         })
     }
 }
@@ -144,7 +156,35 @@ async fn lookup(host: &str) -> std::io::Result<Vec<SocketAddr>> {
     if host == tests::LAN_NAME {
         return Ok(vec![SocketAddr::from(([127, 0, 0, 1], 0))]);
     }
+    // And a name with both kinds of address, IPv6 listed first as Windows lists them.
+    #[cfg(test)]
+    if host == tests::DUAL_STACK_NAME {
+        return Ok(vec![SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)), SocketAddr::from(([127, 0, 0, 1], 0))]);
+    }
     Ok(tokio::net::lookup_host((host, 0)).await?.collect())
+}
+
+/// Only the IPv4 addresses when a name has any, otherwise all of them.
+///
+/// Some stream links only play on the connection that asked for them
+/// (ElfHosted's "Opened on a different connection"). On a home network with
+/// both IPv4 and IPv6, Orbit's request and the player's each race the two
+/// and can land on different ones, so the server sees two addresses. Keeping
+/// to one kind, the same one for Orbit's requests and the player's (see
+/// `player::same_route`), makes both arrive from the same address.
+pub(crate) fn one_family(addrs: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    if addrs.iter().any(SocketAddr::is_ipv4) { addrs.into_iter().filter(SocketAddr::is_ipv4).collect() } else { addrs }
+}
+
+/// Looks `host` up for a connection that must leave from the same address as
+/// Orbit's own requests (`one_family`). Unguarded: the player may reach any
+/// address it's given, as it always could.
+pub(crate) async fn lookup_one_family(host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+    let mut addrs = one_family(lookup(&host_key(host)).await?);
+    for addr in &mut addrs {
+        addr.set_port(port);
+    }
+    Ok(addrs)
 }
 
 /// Redirect policy. Addons may redirect across hosts (Cinemeta's catalogs
@@ -158,12 +198,15 @@ async fn lookup(host: &str) -> std::io::Result<Vec<SocketAddr>> {
 /// `GuardedDns` never sees it. It's refused (`Blocked { reason: "local" }`)
 /// unless the person gave that host, as a name leading there would be:
 /// addons hand Orbit addresses (subtitles, posters) that must not reach a
-/// router or a local service.
+/// router or a local service. Given one such address (a Jellyfin server or a
+/// local addon at `127.0.0.1:7000`), only that port is: an addon's
+/// `http://127.0.0.1:631/` (a printer) is still refused.
 fn check_reachable(url: &Url) -> Result<(), AddonError> {
-    let Some(host) = url.host_str() else { return Ok(()) };
-    let Ok(ip) = host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>() else { return Ok(()) };
-    let own = || OWN_HOSTS.lock().is_ok_and(|own| own.contains(&host_key(host)));
-    if is_private_ip(ip) && !own() { Err(AddonError::Blocked { reason: "local" }) } else { Ok(()) }
+    if !is_private_host(url) {
+        return Ok(());
+    }
+    let own = origin_key(url).is_some_and(|origin| OWN_ORIGINS.lock().is_ok_and(|own| own.contains(&origin)));
+    if own { Ok(()) } else { Err(AddonError::Blocked { reason: "local" }) }
 }
 
 pub(crate) fn redirect_allowed(from: &Url, to: &Url) -> bool {
@@ -478,6 +521,8 @@ pub(crate) mod tests {
         });
         let authorized = |path: &str| {
             let url = Url::parse(&format!("http://127.0.0.1:{port}{path}")).unwrap();
+            // A local test server: reached only as one the person gave (see `check_reachable`).
+            trust_host(&url);
             tauri::async_runtime::block_on(fetch_text_authorized(url, "token", 1024, Duration::from_secs(5)))
         };
         assert!(matches!(authorized("/wait"), Err(AddonError::RateLimited { retry_after_secs: Some(2) })));
@@ -531,9 +576,17 @@ pub(crate) mod tests {
         for url in ["https://10.255.255.1/sub.srt", "https://127.0.0.2:1/sub.srt", "https://[fd00::1]/a.jpg", "https://[::ffff:192.168.1.1]/a.jpg"] {
             assert!(matches!(get(url), Err(AddonError::Blocked { reason: "local" })), "{url}");
         }
-        // One the person gave (a LAN addon, say) is reached.
+        // One the person gave (a LAN addon, say) is reached: it fails only for want of a server
+        // there. How depends on the system (macOS has no 127.0.0.3 to connect to), never "local".
         trust_host(&Url::parse("https://127.0.0.3:1/manifest.json").unwrap());
-        assert!(matches!(get("https://127.0.0.3:1/sub.srt"), Err(AddonError::Network { .. })));
+        let reached = get("https://127.0.0.3:1/sub.srt");
+        assert!(reached.is_err() && !matches!(reached, Err(AddonError::Blocked { .. })), "{reached:?}");
+        // But not another service on that machine: an addon's subtitle link can't reach any port there.
+        for url in ["https://127.0.0.3:2/sub.srt", "https://127.0.0.3/sub.srt"] {
+            assert!(matches!(get(url), Err(AddonError::Blocked { reason: "local" })), "{url}");
+        }
+        // Nor `localhost` written as a name, on a port nobody gave.
+        assert!(matches!(get("https://localhost:9/sub.srt"), Err(AddonError::Blocked { reason: "local" })));
     }
 
     #[test]
@@ -613,6 +666,54 @@ pub(crate) mod tests {
     }
 
     pub(crate) const LAN_NAME: &str = "lan-addon.test";
+    pub(crate) const DUAL_STACK_NAME: &str = "dual-stack.test";
+
+    #[test]
+    fn a_name_with_both_kinds_of_address_is_reached_over_ipv4_only() {
+        let v4 = SocketAddr::from(([93, 184, 215, 14], 0));
+        let v6: SocketAddr = "[2606:2800:220:1::1]:0".parse().unwrap();
+        assert_eq!(one_family(vec![v6, v4, v6]), vec![v4]);
+        // An IPv6-only name keeps its addresses.
+        assert_eq!(one_family(vec![v6]), vec![v6]);
+        let found = tauri::async_runtime::block_on(lookup_one_family(DUAL_STACK_NAME, 443)).unwrap();
+        assert_eq!(found, vec![SocketAddr::from(([127, 0, 0, 1], 443))]);
+        // And what Orbit's own requests connect to (the addon's stream list).
+        use reqwest::dns::Resolve;
+        trust_host(&Url::parse(&format!("https://{DUAL_STACK_NAME}/")).unwrap());
+        let addrs: Vec<SocketAddr> = tauri::async_runtime::block_on(GuardedDns.resolve(DUAL_STACK_NAME.parse().unwrap())).unwrap().collect();
+        assert_eq!(addrs, vec![SocketAddr::from(([127, 0, 0, 1], 0))]);
+    }
+
+    /// The symptom: the addon was asked for streams over IPv6 while the player then
+    /// fetched the stream over IPv4. Orbit's requests to a name with both now
+    /// arrive over IPv4, even with a server listening on the IPv6 address too.
+    #[test]
+    fn addon_requests_to_a_dual_stack_name_arrive_over_ipv4() {
+        tauri::async_runtime::block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let v4 = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let port = v4.local_addr().unwrap().port();
+            // The same port on IPv6, where it's free. Without IPv6 at all (some build machines) this only
+            // checks the request still arrives; `a_name_with_both_kinds_of_address_is_reached_over_ipv4_only` checks the rule.
+            let v6 = tokio::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, port)).await.ok();
+            let answer = |listener: tokio::net::TcpListener, family: &'static str| async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = socket.read(&mut buf).await;
+                let body = family;
+                let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = socket.write_all(reply.as_bytes()).await;
+            };
+            tokio::spawn(answer(v4, "ipv4"));
+            if let Some(v6) = v6 {
+                tokio::spawn(answer(v6, "ipv6"));
+            }
+            trust_host(&Url::parse(&format!("http://{DUAL_STACK_NAME}/")).unwrap());
+            let client = guard_lan(Client::builder()).build().unwrap();
+            let got = client.get(format!("http://{DUAL_STACK_NAME}:{port}/stream/movie/tt1.json")).send().await.unwrap().text().await.unwrap();
+            assert_eq!(got, "ipv4");
+        });
+    }
 
     #[test]
     fn addon_requests_refuse_names_that_lead_into_the_lan() {

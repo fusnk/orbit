@@ -5,7 +5,7 @@
 export const SHOWN_VIEW = 'view-shown';
 
 /** A view kept in the outlet, hidden (styles.css). */
-const KEPT_VIEW_SELECTOR = `.outlet > :not(.${SHOWN_VIEW})`;
+export const KEPT_VIEW_SELECTOR = `.outlet > :not(.${SHOWN_VIEW})`;
 
 /**
  * Whether `el` is in the view showing now: in the page and not in a page's main view kept

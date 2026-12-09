@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': "Boş arama alanı örnek aramalar arasında döner.",
   'fun.settings.seasonal': "Mevsimlik dokunuşlar",
   'fun.settings.seasonal-hint': "Cadılar Bayramı, Şükran Günü ve Noel zamanı: logonun yanında küçük bir simge, Ana sayfada ve içerik sayfalarında daha sıcak bir ışıltı, Ana sayfada bayramın filmleri ve yüklenirken birkaç mevsimlik söz. Görsel efektleri azalt açıkken simge ve ışıltı gizlenir.",
+  'fun.settings.snow': "Noel karı",
+  'fun.settings.snow-hint': "Noel döneminde sayfaların üzerine yavaşça kar yağar ve afişlerin üstünde biraz kar birikir. Oynatıcıda asla görünmez. Mevsimlik dokunuşlar açık olmalı. Hareketi azalt açıkken kar durur; Görsel efektleri azalt açıkken ikisi de gizlenir.",
   'fun.seasonal.halloween': "Mutlu Cadılar Bayramı",
   'fun.seasonal.winter': "İyi tatiller",
   'fun.seasonal.thanksgiving': "Mutlu Şükran Günleri",

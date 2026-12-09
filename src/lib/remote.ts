@@ -3,12 +3,14 @@
  * reading the commands Rust hands over, what search results the phone gets,
  * the phone page's strings, and drawing the pairing QR code.
  */
+import { displayYear } from '../catalog/titles';
 import * as v from 'valibot';
 
 const NavKey = v.picklist(['up', 'down', 'left', 'right', 'ok', 'back']);
 const Seconds = v.pipe(v.number(), v.finite());
 const Id = v.pipe(v.number(), v.integer(), v.minValue(0));
-const Shelf = v.picklist(['home', 'mood', 'surprise']);
+const Shelf = v.picklist(['home', 'mood', 'surprise', 'search']);
+const EpisodeNumber = v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0)));
 
 /** A command from a paired phone, already checked by Rust (`remote://command`); read again here all the same. */
 const CommandSchema = v.variant('kind', [
@@ -30,6 +32,9 @@ const CommandSchema = v.variant('kind', [
   v.object({ kind: v.literal('surprise'), id: Id, media: v.picklist(['movie', 'series']) }),
   v.object({ kind: v.literal('details'), id: Id, from: Shelf, shelf: Id, row: Id, index: Id }),
   v.object({ kind: v.literal('pick'), from: Shelf, shelf: Id, row: Id, index: Id, action: v.picklist(['play', 'add']) }),
+  // Watching on the phone (see src-tauri/src/remote/phone_stream.rs): a search for the picker's search shelf, and a title's sources.
+  v.object({ kind: v.literal('find'), id: Id, query: v.pipe(v.string(), v.minLength(1), v.maxLength(200)) }),
+  v.object({ kind: v.literal('sources'), id: Id, from: Shelf, shelf: Id, row: Id, index: Id, season: EpisodeNumber, episode: EpisodeNumber }),
 ]);
 
 export type RemoteCommand = v.InferOutput<typeof CommandSchema>;
@@ -56,7 +61,7 @@ export interface FoundTitle {
 }
 
 export function foundTitles(titles: readonly { name: string; year?: string | undefined; type: string; poster?: string | undefined }[]): FoundTitle[] {
-  return titles.slice(0, MAX_REMOTE_RESULTS).map((title) => ({ name: title.name, year: title.year ?? null, kind: title.type, poster: title.poster ?? null }));
+  return titles.slice(0, MAX_REMOTE_RESULTS).map((title) => ({ name: title.name, year: displayYear(title.year) ?? null, kind: title.type, poster: title.poster ?? null }));
 }
 
 /** The picker's limits (Rust refuses more; src-tauri/src/remote/picker.rs). */

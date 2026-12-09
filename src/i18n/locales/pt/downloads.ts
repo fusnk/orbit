@@ -81,6 +81,7 @@ export const downloads: Record<keyof typeof source, string> = {
   'downloads.error.vault': 'O chaveiro do sistema está bloqueado, então o link salvo não pode ser aberto.',
   'downloads.error.storage': 'O Orbit não conseguiu salvar os dados do download.',
   'downloads.error.not-found': 'Este download não existe mais.',
+  'downloads.error.cloud-gone': 'Este arquivo não está mais na sua conta debrid.',
   'downloads.error.missing': 'O arquivo foi movido ou excluído. Tente de novo para baixá-lo outra vez.',
   'downloads.error.invalid': 'Este título não pode ser baixado.',
   'downloads.error.unknown': 'O download parou de forma inesperada. Tente de novo.',

@@ -130,7 +130,7 @@ export const collections: Record<keyof typeof source, string> = {
   'collections.import.paste': 'Een collectiebestand plakken',
   'collections.import.read': 'Lezen',
   'collections.import.choose': 'Kies een bestand…',
-  'collections.import.too-large': 'Dat bestand is te groot (collectiebestanden zijn kleiner dan 2 MB).',
+  'collections.import.too-large': 'Dat bestand is te groot (collectiebestanden zijn kleiner dan 8 MB).',
   'collections.import.not-json': 'Dat is geen collectiebestand dat Orbit kan lezen.',
   'collections.import.not-collections': 'Er staan geen collecties in dat bestand.',
   'collections.import.found.one': '{count} collectie in dit bestand. Kies welke je wilt toevoegen.',

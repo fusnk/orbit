@@ -14,6 +14,19 @@
   align-self: flex-start;
 }
 
+/* Home's mood chips are sized for a row across the page; here, under Time's choices, they're Time's
+   height, so the two read as one form and the five moods fit on one line. */
+.tonight-moods .mood-chip {
+  height: var(--control-segment);
+  padding-inline: 14px;
+  font-size: var(--font-size-sm);
+}
+
+.tonight-moods .mood-chip .icon {
+  width: 15px;
+  height: 15px;
+}
+
 .tonight-picks {
   display: flex;
   flex-direction: column;

@@ -10,6 +10,9 @@ import { locale, t } from '../i18n';
 const ALIASES: Record<string, string> = {
   pob: 'pt-BR',
   pb: 'pt-BR',
+  // Latin American Spanish ("Spanish (LA)"): "ea" now, "spl" in the older API.
+  ea: 'es-419',
+  spl: 'es-419',
   zht: 'zh-Hant',
   zhs: 'zh-Hans',
   zhe: 'zh',
@@ -32,7 +35,9 @@ export function languageKey(code: string | null | undefined): string {
   if (!raw) return UNKNOWN_LANGUAGE;
   const aliased = ALIASES[raw] ?? raw;
   try {
-    return Intl.getCanonicalLocales(aliased)[0] ?? UNKNOWN_LANGUAGE;
+    const key = Intl.getCanonicalLocales(aliased)[0] ?? UNKNOWN_LANGUAGE;
+    // "es-LA" (Crunchyroll's tag, and some subtitle addons') is Latin American Spanish, not Spanish of Laos.
+    return key === 'es-LA' ? 'es-419' : key;
   } catch {
     return UNKNOWN_LANGUAGE;
   }

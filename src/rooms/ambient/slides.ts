@@ -3,7 +3,7 @@
  * watching and has saved ("For you"), from what's popular ("Trending"), or
  * both taking turns. Pure, so the order is easy to test.
  */
-import type { Title } from '../../catalog/titles';
+import { displayYear, isShowType, type Title } from '../../catalog/titles';
 import type { ContinueEntry } from '../../library/watch';
 import { t } from '../../i18n';
 
@@ -36,8 +36,9 @@ const hasBackdrop = (title: Title) => typeof title.background === 'string' && ti
 export function continueNote(entry: ContinueEntry): string {
   // A next episode: "Next episode · S2 · E5 · Title".
   if (!entry.left) return [entry.badge, entry.sub].filter(Boolean).join(' · ');
-  // In progress: a series' `sub` is its episode code; a movie's is its year and runtime, which the slide shows anyway.
-  const resume = entry.title.type === 'series' && entry.sub ? t('ambient.slide.resume-episode', { episode: entry.sub }) : t('ambient.slide.resume');
+  // In progress: a show's `sub` is its episode code (an anime addon's show too); a movie's is its year and runtime,
+  // which the slide shows anyway.
+  const resume = isShowType(entry.title.type) && entry.sub ? t('ambient.slide.resume-episode', { episode: entry.sub }) : t('ambient.slide.resume');
   return `${resume} · ${entry.left}`;
 }
 
@@ -48,7 +49,7 @@ export function slideMeta(title: Title): string {
     .filter(Boolean)
     .slice(0, 2)
     .join(', ');
-  return [title.year?.trim(), genres].filter(Boolean).join(' · ');
+  return [displayYear(title.year?.trim()), genres].filter(Boolean).join(' · ');
 }
 
 /**

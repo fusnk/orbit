@@ -27,10 +27,11 @@ import { createInstallPanel } from '../../rooms/addons/install';
 import { onBack } from '../back';
 import { forgetFocus } from '../spatial';
 import { reportError } from '../errors';
-import { brandMark } from '../titlebar';
+import { brandMark, windowCaption } from '../titlebar';
 import { setSetupOpen } from './gate';
 import { closesAfterSaving, shouldOnboard } from './rules';
 import { markOnboarded, nameFirstProfile, ONBOARDING_CLOSED, rememberResume, setupSignals, startChecklist, takeResume, type SetupMode } from './state';
+import { seedSubtitleDefaults } from './subtitle-defaults';
 import './onboarding.css';
 
 
@@ -89,7 +90,7 @@ export function openOnboarding(mode: SetupMode): void {
     'div',
     { class: 'onboard', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'onboard-title' },
     // The window has no frame of its own: this bar still moves it.
-    h('header', { class: 'onboard-top', 'data-tauri-drag-region': true }, progress, count, skipAll),
+    h('header', { class: 'onboard-top', 'data-tauri-drag-region': true }, progress, count, skipAll, windowCaption()),
     scroller,
     h('footer', { class: 'onboard-foot' }, back, next),
   );
@@ -245,7 +246,7 @@ export function openOnboarding(mode: SetupMode): void {
   function finish(): void {
     if (closed) return;
     if (mode === 'first') {
-      void markOnboarded()
+      void Promise.all([markOnboarded(), seedSubtitleDefaults()])
         .then(startChecklist)
         .catch((err: unknown) => reportError('Could not save that setup is done', err, 'warn'))
         .finally(() => document.dispatchEvent(new Event(ONBOARDING_CLOSED)));
@@ -303,7 +304,7 @@ function tmdbBlock(): HTMLElement {
   return h(
     'div',
     { class: 'onboard-section onboard-tmdb' },
-    h('h2', { class: 'onboard-subhead' }, 'TMDB'),
+    h('h2', { class: 'settings-subheading' }, 'TMDB'),
     h('p', { class: 'onboard-note' }, t('onboard.extras.tmdb-lede')),
     h('ul', { class: 'onboard-perks' }, ...perks.map((key) => h('li', {}, icon('check'), h('span', {}, t(key))))),
     h('div', { class: 'onboard-get' }, get, h('span', { class: 'onboard-note' }, t('onboard.extras.tmdb-steps'))),

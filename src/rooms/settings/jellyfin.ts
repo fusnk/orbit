@@ -48,20 +48,27 @@ export function jellyfinSection(): HTMLElement {
     password.type = 'password';
     const button = h('button', { class: 'button primary' }, t('jellyfin.settings.connect'));
     button.addEventListener('click', () => void connect());
+    // A flag rather than `disabled` while the server is asked: disabling the focused button would drop focus to the page.
+    let connecting = false;
 
     async function connect(): Promise<void> {
-      if (!server.value.trim() || !username.value.trim() || button.disabled) return;
-      button.disabled = true;
+      if (!server.value.trim() || !username.value.trim() || connecting) return;
+      connecting = true;
+      button.setAttribute('aria-busy', 'true');
       message.textContent = t('jellyfin.settings.connecting');
       try {
         const { status, first } = await connectJellyfin(server.value, username.value, password.value);
         password.value = '';
         if (first) await addServerLatestRow('jellyfin').catch((err: unknown) => console.warn('Could not add the Jellyfin row to Home', err));
         message.textContent = first ? t('jellyfin.settings.connected-first', { server: status.serverName }) : t('jellyfin.settings.connected', { server: status.serverName });
+        const hadFocus = body.contains(document.activeElement);
         showConnected(status);
+        // The form is gone: focus goes to Disconnect rather than the page.
+        if (hadFocus) body.querySelector<HTMLElement>('button')?.focus();
       } catch (err) {
         message.textContent = errorText(err, { service: 'jellyfin', action: true });
-        button.disabled = false;
+        connecting = false;
+        button.removeAttribute('aria-busy');
       }
     }
 

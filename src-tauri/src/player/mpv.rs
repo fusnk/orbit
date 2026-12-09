@@ -42,6 +42,15 @@ pub struct EventEndFile {
     pub playlist_entry_id: i64,
 }
 
+/// `mpv_event_log_message` from client.h.
+#[repr(C)]
+pub struct EventLogMessage {
+    pub prefix: *const c_char,
+    pub level: *const c_char,
+    pub text: *const c_char,
+    pub log_level: c_int,
+}
+
 /// `mpv_event_start_file` from client.h.
 #[repr(C)]
 pub struct EventStartFile {
@@ -51,6 +60,7 @@ pub struct EventStartFile {
 pub mod event {
     pub const NONE: i32 = 0;
     pub const SHUTDOWN: i32 = 1;
+    pub const LOG_MESSAGE: i32 = 2;
     pub const SET_PROPERTY_REPLY: i32 = 4;
     pub const START_FILE: i32 = 6;
     pub const END_FILE: i32 = 7;
@@ -136,6 +146,10 @@ pub mod end_reason {
 
 /// The client API major version this binding is written against.
 const API_MAJOR: c_ulong = 2;
+/// `MPV_ERROR_OPTION_NOT_FOUND`: this mpv was built without the option.
+const OPTION_NOT_FOUND: c_int = -5;
+/// `MPV_ERROR_PROPERTY_NOT_FOUND`: this mpv is older than the property.
+const PROPERTY_NOT_FOUND: c_int = -8;
 
 struct Api {
     client_api_version: unsafe extern "C" fn() -> c_ulong,
@@ -150,6 +164,7 @@ struct Api {
     wait_event: unsafe extern "C" fn(*mut Handle, c_double) -> *mut Event,
     wakeup: unsafe extern "C" fn(*mut Handle),
     error_string: unsafe extern "C" fn(c_int) -> *const c_char,
+    request_log_messages: unsafe extern "C" fn(*mut Handle, *const c_char) -> c_int,
     get_property_string: unsafe extern "C" fn(*mut Handle, *const c_char) -> *mut c_char,
     free: unsafe extern "C" fn(*mut c_void),
 }
@@ -175,9 +190,19 @@ fn cstring(s: &str) -> Result<CString, String> {
 }
 
 impl Mpv {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn handle(&self) -> *mut Handle {
         self.handle.as_ptr()
+    }
+
+    /// Another function of the same libmpv (the Mac's render API, surface/macos.rs).
+    ///
+    /// # Safety
+    /// `T` must be the function pointer type of `name` (NUL-terminated) as libmpv declares it.
+    #[cfg(target_os = "macos")]
+    pub(super) unsafe fn symbol<T: Copy>(&self, name: &[u8]) -> Result<T, String> {
+        // SAFETY: forwarded to the caller; the library stays mapped as long as `self`.
+        unsafe { self._lib.get::<T>(name) }.map(|symbol| *symbol).map_err(|e| e.to_string())
     }
 
     /// Loads libmpv from `path` and creates an (uninitialized) instance.
@@ -190,7 +215,7 @@ impl Mpv {
             Path::new(env!("ORBIT_SYSTEM_LIBMPV"))
         };
         // SAFETY: loading runs the DLL's initializers; the file is Orbit's own pinned copy.
-        let lib = unsafe { load_library(path) }.map_err(|e| format!("couldn't load libmpv: {e}"))?;
+        let lib = unsafe { load_library(path) }.map_err(|e| format!("couldn't load libmpv: {}", with_cause(&e)))?;
         // SAFETY: the symbol types match client.h for API version 2.x, checked below.
         let api = unsafe {
             Api {
@@ -206,6 +231,7 @@ impl Mpv {
                 wait_event: *lib.get(b"mpv_wait_event\0").map_err(|e| e.to_string())?,
                 wakeup: *lib.get(b"mpv_wakeup\0").map_err(|e| e.to_string())?,
                 error_string: *lib.get(b"mpv_error_string\0").map_err(|e| e.to_string())?,
+                request_log_messages: *lib.get(b"mpv_request_log_messages\0").map_err(|e| e.to_string())?,
                 get_property_string: *lib.get(b"mpv_get_property_string\0").map_err(|e| e.to_string())?,
                 free: *lib.get(b"mpv_free\0").map_err(|e| e.to_string())?,
             }
@@ -213,7 +239,7 @@ impl Mpv {
         // SAFETY: takes no arguments.
         let version = unsafe { (api.client_api_version)() };
         if version >> 16 != API_MAJOR {
-            eprintln!("unsupported libmpv client API {}.{}", version >> 16, version & 0xffff);
+            crate::diagnostics::warn(&format!("player: unsupported libmpv client API {}.{}", version >> 16, version & 0xffff));
             return Err("err.player.libmpv".into());
         }
         // SAFETY: returns a new handle or null.
@@ -243,6 +269,18 @@ impl Mpv {
         self.check(unsafe { (self.api.set_option_string)(self.handle.as_ptr(), name.as_ptr(), value.as_ptr()) })
     }
 
+    /// Like `set_option`, but an option this mpv was built without isn't an error.
+    /// Returns whether it was set.
+    pub fn set_option_if_built(&self, name: &str, value: &str) -> Result<bool, String> {
+        let (name, value) = (cstring(name)?, cstring(value)?);
+        // SAFETY: as in `set_option`.
+        let code = unsafe { (self.api.set_option_string)(self.handle.as_ptr(), name.as_ptr(), value.as_ptr()) };
+        if code == OPTION_NOT_FOUND {
+            return Ok(false);
+        }
+        self.check(code).map(|()| true)
+    }
+
     pub fn initialize(&self) -> Result<(), String> {
         // SAFETY: valid handle.
         self.check(unsafe { (self.api.initialize)(self.handle.as_ptr()) })
@@ -252,6 +290,18 @@ impl Mpv {
         let (name, value) = (cstring(name)?, cstring(value)?);
         // SAFETY: as in `set_option`.
         self.check(unsafe { (self.api.set_property_string)(self.handle.as_ptr(), name.as_ptr(), value.as_ptr()) })
+    }
+
+    /// Sets a property this mpv may be too old to have (the Mac's libmpv is 0.36):
+    /// `Ok(false)` when it has none, any other failure as `set_property`.
+    pub fn set_property_if_built(&self, name: &str, value: &str) -> Result<bool, String> {
+        let (name, value) = (cstring(name)?, cstring(value)?);
+        // SAFETY: as in `set_option`.
+        let code = unsafe { (self.api.set_property_string)(self.handle.as_ptr(), name.as_ptr(), value.as_ptr()) };
+        if code == PROPERTY_NOT_FOUND {
+            return Ok(false);
+        }
+        self.check(code).map(|()| true)
     }
 
     /// Sets a property without waiting for mpv to apply it; the result comes back
@@ -278,6 +328,13 @@ impl Mpv {
         let name = cstring(name)?;
         // SAFETY: valid handle and string.
         self.check(unsafe { (self.api.observe_property)(self.handle.as_ptr(), id, name.as_ptr(), format) })
+    }
+
+    /// Asks for mpv's log messages at `level` and above, as LOG_MESSAGE events.
+    pub fn request_log_messages(&self, level: &str) -> Result<(), String> {
+        let level = cstring(level)?;
+        // SAFETY: valid handle and string; mpv copies the level.
+        self.check(unsafe { (self.api.request_log_messages)(self.handle.as_ptr(), level.as_ptr()) })
     }
 
     /// Waits for the next event (`timeout` < 0 waits forever). Only one
@@ -320,6 +377,15 @@ impl Drop for Mpv {
     }
 }
 
+/// An error with what caused it: libloading keeps the system's reason (dyld's or
+/// Windows') as the source, and its own text alone ("dlopen failed") says nothing.
+fn with_cause(error: &dyn std::error::Error) -> String {
+    match error.source() {
+        Some(cause) => format!("{error}: {cause}"),
+        None => error.to_string(),
+    }
+}
+
 #[cfg(windows)]
 unsafe fn load_library(path: &Path) -> Result<Library, libloading::Error> {
     use libloading::os::windows::{LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, Library as WinLibrary};
@@ -352,5 +418,22 @@ mod loadfile_tests {
         assert_eq!(loadfile_args("u", "replace", "start=5", true), ["loadfile", "u", "replace", "-1", "start=5"]);
         // mpv 0.37 and older: `loadfile <url> [<flags> [<options>]]`.
         assert_eq!(loadfile_args("u", "replace", "start=5", false), ["loadfile", "u", "replace", "start=5"]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_cause;
+    use std::error::Error as _;
+
+    #[test]
+    fn a_library_that_wont_load_says_why() {
+        // A Mac build showed only "dlopen failed": the reason dyld gave was dropped.
+        // SAFETY: the file doesn't exist, so nothing is loaded or run.
+        let error = unsafe { libloading::Library::new("/nonexistent/orbit-libmpv-test.dylib") }.unwrap_err();
+        let text = with_cause(&error);
+        // dlopen names the file; Windows gives the reason as the error's source.
+        let reason = error.source().map_or_else(|| "orbit-libmpv-test".to_owned(), ToString::to_string);
+        assert!(text.contains(&reason), "{text}");
     }
 }

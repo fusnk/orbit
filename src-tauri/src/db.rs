@@ -420,6 +420,28 @@ pub(crate) const MIGRATIONS: &[&str] = &[
         WHERE shared.key = 'live.last' AND json_valid(shared.value) AND json_type(shared.value) = 'object'
           AND entry.type = 'object' AND entry.key IN (SELECT id FROM profiles);
      DELETE FROM settings WHERE key = 'live.last';",
+    // v31 — the IMDb id of each title TMDB has listed, by TMDB id. Every poster row
+    // from TMDB needs one lookup per title for these; they never change, so they're
+    // kept between runs rather than looked up again at every start (see tmdb.rs).
+    "CREATE TABLE tmdb_imdb_ids (
+        tv INTEGER NOT NULL,
+        tmdb_id INTEGER NOT NULL,
+        imdb_id TEXT NOT NULL,
+        seen_at INTEGER NOT NULL,
+        PRIMARY KEY (tv, tmdb_id)
+    ) STRICT, WITHOUT ROWID;",
+    // v32 — TMDB's last answer for Discover's banner and picks (recommendations,
+    // trending), shown at once on the next start while a fresh one is fetched.
+    "CREATE TABLE tmdb_answers (
+        key TEXT PRIMARY KEY NOT NULL,
+        body TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL
+    ) STRICT;",
+    // v33 — the kept IMDb ids by when each was last seen, so the launch-time trim to
+    // the newest `KEPT_IMDB_IDS` (tmdb.rs) walks this instead of sorting the table
+    // while the database is held: ~0.5 s at every launch once past the cap. Only adds
+    // an index; no row changes.
+    "CREATE INDEX tmdb_imdb_ids_seen ON tmdb_imdb_ids (seen_at);",
 ];
 
 /// Settings are small preferences; the cap stops a runaway caller from bloating the DB.
@@ -429,20 +451,44 @@ const MAX_SETTING_BYTES: usize = 64 * 1024;
 /// could add keys until the disk fills, since each value alone is capped.
 const MAX_SETTINGS: i64 = 4096;
 
-pub struct Db(Mutex<Connection>);
+/// The one connection that writes, plus read-only connections for the page's
+/// reads. With WAL a reader sees every committed write and never waits for a
+/// writer (nor a writer for it), so Continue Watching, the Library or a
+/// setting doesn't queue behind a Live TV guide being written, an import or a
+/// launch-time clean-up holding the writer.
+pub struct Db {
+    writer: Mutex<Connection>,
+    /// Idle read-only connections, taken by `read` and given back when done.
+    /// None for an in-memory database, which only its own connection can see.
+    readers: Option<Mutex<Vec<Connection>>>,
+    path: std::path::PathBuf,
+}
+
+/// Read-only connections kept open between reads; more are opened while the
+/// page reads in parallel and closed when they come back beyond this.
+const IDLE_READERS: usize = 4;
+
+/// An Orbit still closing (e.g. "Restart to update") can hold the write lock
+/// for a moment; wait for it rather than failing to start.
+const BUSY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let mut conn = Connection::open(path)?;
-        // An Orbit still closing (e.g. "Restart to update") can hold the write
-        // lock for a moment; wait for it rather than failing to start.
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_WAIT)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         // With WAL, NORMAL can't corrupt the database; at worst a power cut loses the last transaction.
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        // After a big write the log file is cut back to this at each checkpoint,
+        // rather than staying on disk as large as the biggest write ever made.
+        conn.pragma_update(None, "journal_size_limit", 32 * 1024 * 1024)?;
+        // A copy first when a newer Orbit is about to update the schema (see `snapshots`).
+        let from: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        crate::snapshots::before_migration(&conn, usize::try_from(from).unwrap_or(0), MIGRATIONS.len());
         migrate(&mut conn)?;
-        Ok(Self(Mutex::new(conn)))
+        let in_memory = path.as_os_str().is_empty() || path == Path::new(":memory:");
+        Ok(Self { writer: Mutex::new(conn), readers: (!in_memory).then(|| Mutex::new(Vec::new())), path: path.to_path_buf() })
     }
 
     /// Never fails: a panic while the lock was held only poisons the mutex, and
@@ -450,18 +496,40 @@ impl Db {
     /// it's dropped), so the guard is taken back rather than leaving the
     /// database unusable until restart.
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>, String> {
-        Ok(self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+        Ok(self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    /// A connection for reading only (writing through it fails): one of the
+    /// idle read-only connections, a new one, or (an in-memory database, or a
+    /// read-only one that can't be opened) the writer's.
+    pub(crate) fn read(&self) -> Result<Reader<'_>, String> {
+        let Some(readers) = &self.readers else { return self.lock().map(Reader::Writer) };
+        let idle = readers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pop();
+        match idle.map_or_else(|| self.open_reader(), Ok) {
+            Ok(conn) => Ok(Reader::Pooled { conn: Some(conn), db: self }),
+            Err(e) => {
+                crate::diagnostics::warn(&format!("database: reading through the main connection, as a read-only one didn't open: {e}"));
+                self.lock().map(Reader::Writer)
+            }
+        }
+    }
+
+    fn open_reader(&self) -> rusqlite::Result<Connection> {
+        use rusqlite::OpenFlags;
+        let conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        conn.busy_timeout(BUSY_WAIT)?;
+        Ok(conn)
     }
 
     /// Whether nothing holds the database now (tests).
     #[cfg(test)]
     pub(crate) fn is_free(&self) -> bool {
-        self.0.try_lock().is_ok()
+        self.writer.try_lock().is_ok()
     }
 
     /// A saved setting, for the shell's own decisions (e.g. what closing the window does).
     pub(crate) fn setting(&self, key: &str) -> Option<Value> {
-        let raw: String = self.lock().ok()?.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| row.get(0)).ok()?;
+        let raw: String = self.read().ok()?.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| row.get(0)).ok()?;
         serde_json::from_str(&raw).ok()
     }
 
@@ -472,6 +540,36 @@ impl Db {
             .execute("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value.to_string()])
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+}
+
+/// A connection from `Db::read`, given back to the idle ones when dropped.
+pub(crate) enum Reader<'a> {
+    Pooled { conn: Option<Connection>, db: &'a Db },
+    Writer(MutexGuard<'a, Connection>),
+}
+
+impl std::ops::Deref for Reader<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        match self {
+            // Only `drop` takes it out.
+            Self::Pooled { conn, .. } => conn.as_ref().expect("reader taken"),
+            Self::Writer(guard) => guard,
+        }
+    }
+}
+
+impl Drop for Reader<'_> {
+    fn drop(&mut self) {
+        if let Self::Pooled { conn, db } = self
+            && let (Some(conn), Some(readers)) = (conn.take(), &db.readers)
+        {
+            let mut idle = readers.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if idle.len() < IDLE_READERS {
+                idle.push(conn);
+            }
+        }
     }
 }
 
@@ -554,7 +652,7 @@ pub async fn settings_get(db: State<'_, Db>, active: State<'_, ActiveProfile>, k
     check_owner(&key, &active)?;
     // Cached: the page asks for dozens of settings as it starts.
     let raw: Option<String> = db
-        .lock()?
+        .read()?
         .prepare_cached("SELECT value FROM settings WHERE key = ?1")
         .and_then(|mut stmt| stmt.query_row([&key], |row| row.get(0)).optional())
         .map_err(|e| e.to_string())?;
@@ -600,7 +698,7 @@ mod tests {
 
     #[test]
     fn a_panic_holding_the_database_doesnt_disable_it() {
-        let db = std::sync::Arc::new(super::Db(std::sync::Mutex::new(rusqlite::Connection::open_in_memory().unwrap())));
+        let db = std::sync::Arc::new(Db::open(std::path::Path::new(":memory:")).unwrap());
         let holder = std::sync::Arc::clone(&db);
         let panicked = std::thread::spawn(move || {
             let _conn = holder.lock().unwrap();
@@ -802,6 +900,81 @@ mod tests {
         migrate(&mut conn).unwrap();
         let owner: String = conn.query_row("SELECT profile_id FROM library", [], |r| r.get(0)).unwrap();
         assert_eq!(owner, "main");
+    }
+
+    /// A database in its own new folder, removed when dropped.
+    struct OnDisk(std::path::PathBuf);
+
+    impl Drop for OnDisk {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn on_disk() -> (OnDisk, Db) {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!("orbit-db-readers-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("orbit.db")).unwrap();
+        (OnDisk(dir), db)
+    }
+
+    #[test]
+    fn a_read_doesnt_wait_for_a_write_and_sees_it_once_committed() {
+        let (_dir, db) = on_disk();
+        assert!(matches!(db.read().unwrap(), super::Reader::Pooled { .. }), "a database on disk reads through its own connections");
+        let mut writer = db.lock().unwrap();
+        let tx = writer.transaction().unwrap();
+        tx.execute("INSERT INTO settings (key, value) VALUES ('a', '1')", []).unwrap();
+        // The writer is held, mid-transaction: a read still goes ahead, and doesn't see the uncommitted row.
+        let read = |db: &Db| db.read().unwrap().query_row("SELECT COUNT(*) FROM settings WHERE key = 'a'", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(std::thread::scope(|s| s.spawn(|| read(&db)).join().unwrap()), 0);
+        tx.commit().unwrap();
+        drop(writer);
+        assert_eq!(read(&db), 1);
+    }
+
+    #[test]
+    fn a_read_connection_cant_write() {
+        let (_dir, db) = on_disk();
+        assert!(db.read().unwrap().execute("INSERT INTO settings (key, value) VALUES ('a', '1')", []).is_err());
+        assert_eq!(db.lock().unwrap().query_row("SELECT COUNT(*) FROM settings", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn read_connections_are_reused_and_only_a_few_kept() {
+        let (_dir, db) = on_disk();
+        let idle = |db: &Db| db.readers.as_ref().unwrap().lock().unwrap().len();
+        drop(db.read().unwrap());
+        drop(db.read().unwrap());
+        assert_eq!(idle(&db), 1, "the second read took the first one's connection");
+        let many: Vec<_> = (0..super::IDLE_READERS + 3).map(|_| db.read().unwrap()).collect();
+        assert_eq!(idle(&db), 0);
+        drop(many);
+        assert_eq!(idle(&db), super::IDLE_READERS);
+    }
+
+    #[test]
+    fn an_in_memory_database_reads_through_its_one_connection() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.lock().unwrap().execute("INSERT INTO settings (key, value) VALUES ('a', '1')", []).unwrap();
+        let read = db.read().unwrap();
+        assert!(matches!(read, super::Reader::Writer(_)));
+        assert_eq!(read.query_row("SELECT value FROM settings", [], |r| r.get::<_, String>(0)).unwrap(), "1");
+    }
+
+    #[test]
+    fn the_kept_imdb_ids_trim_uses_its_index() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let plan: Vec<String> = conn
+            .prepare("EXPLAIN QUERY PLAN SELECT tv, tmdb_id FROM tmdb_imdb_ids ORDER BY seen_at DESC LIMIT -1 OFFSET 10")
+            .unwrap()
+            .query_map([], |r| r.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(plan.iter().any(|p| p.contains("tmdb_imdb_ids_seen")) && !plan.iter().any(|p| p.contains("TEMP B-TREE")), "{plan:?}");
     }
 
     #[test]

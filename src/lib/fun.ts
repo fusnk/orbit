@@ -7,15 +7,28 @@
 
 export type Season = 'halloween' | 'thanksgiving' | 'christmas';
 
+/** Thanksgiving's day of November in `year`: the fourth Thursday (the first falls on day 1 to 7). */
+export function thanksgivingDay(year: number): number {
+  const firstWeekday = new Date(year, 10, 1).getDay();
+  return 1 + ((4 - firstWeekday + 7) % 7) + 21;
+}
+
+/** Whether `date` is past Thanksgiving Day, when the Christmas season starts (Black Friday, as shops and streaming apps have it). */
+export function pastThanksgiving(date: Date): boolean {
+  return date.getMonth() === 10 && date.getDate() > thanksgivingDay(date.getFullYear());
+}
+
 /**
- * Halloween from 15 to 31 October, Thanksgiving through November, Christmas
- * through December (local dates).
+ * Halloween from 15 to 31 October, Thanksgiving from 1 November to the day
+ * itself, then Christmas through December (local dates). Christmas took over
+ * only on 1 December, so the days after Thanksgiving (Sunday 29 November 2026)
+ * still showed Thanksgiving.
  */
 export function seasonOn(date: Date): Season | null {
   const month = date.getMonth();
   const day = date.getDate();
   if (month === 9 && day >= 15) return 'halloween';
-  if (month === 10) return 'thanksgiving';
+  if (month === 10) return pastThanksgiving(date) ? 'christmas' : 'thanksgiving';
   if (month === 11) return 'christmas';
   return null;
 }
@@ -28,10 +41,7 @@ export function holidayOn(date: Date): Holiday | null {
   const day = date.getDate();
   if (month === 11 && (day === 24 || day === 25)) return 'christmas';
   if (month !== 10) return null;
-  // The first Thursday falls on day 1 to 7; the fourth is three weeks on.
-  const firstWeekday = new Date(date.getFullYear(), 10, 1).getDay();
-  const fourthThursday = 1 + ((4 - firstWeekday + 7) % 7) + 21;
-  return day === fourthThursday ? 'thanksgiving' : null;
+  return day === thanksgivingDay(date.getFullYear()) ? 'thanksgiving' : null;
 }
 
 export interface FunPrefs {
@@ -45,6 +55,8 @@ export interface FunPrefs {
   hints: boolean;
   /** Holiday touches: a glyph by the logo, a warmer glow, a holiday row on Home and a few holiday quips. */
   seasonal: boolean;
+  /** Through the Christmas season (with `seasonal` on): slow snow falling over the pages and a little snow on top of the cards. */
+  snow: boolean;
   /** Joke languages (Pirate, UwU, runes, upside down) offered in the language picker. */
   languages: boolean;
 }
@@ -52,13 +64,13 @@ export interface FunPrefs {
 /** The setting that holds the switches. */
 export const FUN_KEY = 'fun';
 
-export const FUN_DEFAULTS: FunPrefs = { intro: true, roulette: true, quips: true, hints: true, seasonal: true, languages: false };
+export const FUN_DEFAULTS: FunPrefs = { intro: true, roulette: true, quips: true, hints: true, seasonal: true, snow: true, languages: false };
 
 /** Every switch is at its default unless saved as a boolean (a hand-edited backup can hold anything). */
 export function parseFun(value: unknown): FunPrefs {
   const saved = typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   const on = (key: keyof FunPrefs) => (typeof saved[key] === 'boolean' ? (saved[key] as boolean) : FUN_DEFAULTS[key]);
-  return { intro: on('intro'), roulette: on('roulette'), quips: on('quips'), hints: on('hints'), seasonal: on('seasonal'), languages: on('languages') };
+  return { intro: on('intro'), roulette: on('roulette'), quips: on('quips'), hints: on('hints'), seasonal: on('seasonal'), snow: on('snow'), languages: on('languages') };
 }
 
 /**

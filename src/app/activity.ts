@@ -1,7 +1,7 @@
 /**
  * Discord Rich Presence while browsing (Settings → Integrations, off by
- * default): "Watching Orbit" with what the person is doing, e.g. "Browsing
- * movies" or "Viewing details · Breaking Bad". The player shows "Watching"
+ * default): what the person is doing, e.g. "Browsing movies" or "Viewing
+ * details · Breaking Bad", under "Watching Orbit" on their profile. The player shows "Watching"
  * itself (see rooms/player/presence.ts). Search text and list names are
  * never shared.
  */
@@ -80,6 +80,6 @@ export function showActivity(room: string, view: HTMLElement): void {
   if (key === last) return;
   last = key;
   void invoke('discord_set_activity', {
-    presence: { browsing: true, title, state, image, start: options.time === 'off' ? null : since, end: null },
+    presence: { title, state, image, start: options.time === 'off' ? null : since, end: null },
   }).catch(() => {});
 }

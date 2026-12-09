@@ -19,7 +19,8 @@ export interface AddonReview {
   /** Untrusted text from the addon: render it as text only. */
   description: string | undefined;
   source: AddonSource | null;
-  catalogs: { count: number; names: string[]; types: string[] };
+  /** `more`: names past the ones listed, each counted once (a movie and a series catalog often share one). */
+  catalogs: { count: number; names: string[]; more: number; types: string[] };
   addonCatalogs: number;
   meta: boolean;
   streams: boolean;
@@ -84,6 +85,7 @@ export function reviewManifest(manifest: Manifest, source: AddonSource | null): 
     else other.push(prefix);
   }
   const hints = manifest.behaviorHints;
+  const catalogNames = unique(manifest.catalogs.map((c) => c.name || c.id));
   return {
     name: manifest.name,
     version: manifest.version,
@@ -91,7 +93,8 @@ export function reviewManifest(manifest: Manifest, source: AddonSource | null): 
     source,
     catalogs: {
       count: manifest.catalogs.length,
-      names: unique(manifest.catalogs.map((c) => c.name || c.id)).slice(0, CATALOG_NAMES_SHOWN),
+      names: catalogNames.slice(0, CATALOG_NAMES_SHOWN),
+      more: Math.max(0, catalogNames.length - CATALOG_NAMES_SHOWN),
       types: unique(manifest.catalogs.map((c) => c.type)),
     },
     addonCatalogs: manifest.addonCatalogs.length,

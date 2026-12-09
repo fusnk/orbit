@@ -54,40 +54,53 @@ export function showDependents(parent: HTMLElement, rows: readonly HTMLElement[]
 /** Whether `el` is still part of a Settings page (one shown, or kept for later), not one drawn over since. */
 export const onSettingsPage = (el: Element): boolean => el.closest('.settings-category') !== null;
 
-/** Listeners on `document` kept by `whileOnPage`, with the control each belongs to. */
+/** Subscriptions kept by `whileOnPage` and `followWhileOnPage`, with the control each belongs to. */
 interface PageListener {
   owner: Element;
-  type: string;
-  listener: (event: Event) => void;
+  /** Ends the subscription. */
+  stop: () => void;
   /** Seen on its page once drawn. */
   placed: boolean;
 }
 const pageListeners = new Set<PageListener>();
 
 /**
- * Listens on `document` for `type` while `owner` is on a Settings page. The listener lets go the next time its
- * event comes after `owner` was drawn over, and also whenever another row starts listening: some events (an
- * update found, the seek bar changed) may not come all session, and until then the row and the page it was drawn
- * on stay in memory, one more each time a Look, theme or accent draws the page again.
+ * Runs `listener` for what `subscribe` follows (Connect, AniList, Simkl, the blocked list…) while `owner` is on a
+ * Settings page. It lets go the next time it's called after `owner` was drawn over, and also whenever another row
+ * starts following something: some changes (an update found, a service signed in) may not come all session, and
+ * until then the row and the page it was drawn on stay in memory, one more each time a Look, theme or accent draws
+ * the page again. Returns a function that lets go now; `stopped` is told whichever way it lets go.
  */
-export function whileOnPage(owner: Element, type: string, listener: (event: Event) => void): void {
+export function followWhileOnPage<A extends unknown[]>(owner: Element, subscribe: (listener: (...args: A) => void) => () => unknown, listener: (...args: A) => void, stopped?: () => void): () => void {
   // Only rows that were on a page: one still being built (its page is put in once drawn) isn't on one yet.
-  for (const entry of pageListeners) if (entry.placed && !onSettingsPage(entry.owner)) stop(entry);
+  for (const entry of pageListeners) if (entry.placed && !onSettingsPage(entry.owner)) entry.stop();
+  let unsubscribe: () => unknown = () => {};
   const entry: PageListener = {
     owner,
-    type,
     placed: false,
-    listener: (event: Event) => (onSettingsPage(owner) ? listener(event) : stop(entry)),
+    stop: () => {
+      unsubscribe();
+      pageListeners.delete(entry);
+      stopped?.();
+    },
   };
   pageListeners.add(entry);
-  document.addEventListener(type, entry.listener);
+  unsubscribe = subscribe((...args: A) => (onSettingsPage(owner) ? listener(...args) : entry.stop()));
   // A row is put on its page in the same task that draws it.
   queueMicrotask(() => (entry.placed = onSettingsPage(owner)));
+  return entry.stop;
 }
 
-function stop(entry: PageListener): void {
-  document.removeEventListener(entry.type, entry.listener);
-  pageListeners.delete(entry);
+/** Listens on `document` for `type` while `owner` is on a Settings page (see `followWhileOnPage`). */
+export function whileOnPage(owner: Element, type: string, listener: (event: Event) => void): void {
+  followWhileOnPage(
+    owner,
+    (run: (event: Event) => void) => {
+      document.addEventListener(type, run);
+      return () => document.removeEventListener(type, run);
+    },
+    listener,
+  );
 }
 
 /**
@@ -98,13 +111,11 @@ function stop(entry: PageListener): void {
  * Settings page: the page was drawn again, with its own.
  */
 export function whenSaved(key: string, owner: HTMLElement, apply: (value: unknown) => void): void {
-  const listener = (event: Event) => {
+  whileOnPage(owner, SETTING_SAVED, (event) => {
     if ((event as CustomEvent<string>).detail !== key) return;
-    if (!onSettingsPage(owner)) return document.removeEventListener(SETTING_SAVED, listener);
     void settings
       .get(key)
       .then(apply)
       .catch(() => {});
-  };
-  document.addEventListener(SETTING_SAVED, listener);
+  });
 }

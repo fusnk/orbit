@@ -55,6 +55,8 @@ export function createInstallPanel(onInstalled: (addon: InstalledAddon) => Promi
    * `confirmed` it, such a link is fetched only from the internet (see `registry.fetchLinkedManifest`).
    */
   async function load(url: string, fromLink = false, confirmed = false): Promise<void> {
+    // Load with the field empty (it's left empty for an install link, see `load` below) keeps what's shown.
+    if (!url.trim() && !preview.hidden) return;
     const current = ++run;
     closePreview();
     if (!url.trim()) return setMessage('');
@@ -160,7 +162,8 @@ export function createInstallPanel(onInstalled: (addon: InstalledAddon) => Promi
   return {
     element: h('div', { class: 'install' }, h('div', { class: 'install-row' }, field, loadButton), message, preview),
     load: (url, fromLink) => {
-      field.value = url;
+      // A link's address can hold keys (a configured addon's): the review shows its host only, so the field doesn't show it whole.
+      field.value = fromLink ? '' : url;
       void load(url, fromLink);
     },
     expectLink: (name) => {

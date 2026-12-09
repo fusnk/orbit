@@ -14,6 +14,7 @@ import { h } from '../lib/dom';
 import { cardProgress, isWatched, newEpisodeCount, onWatchChange } from '../library/watch';
 import { showsWatchedMark } from '../library/watched-mark';
 import { appearance } from '../theme/appearance';
+import { cornerStack } from './corner-stack';
 import { icon } from './icons';
 
 const MARKED = '[data-watch-mark]';
@@ -72,8 +73,14 @@ function update(card: HTMLElement): void {
   if (card.classList.contains('is-watched') === on) return;
   card.classList.toggle('is-watched', on);
   const frame = card.querySelector('.frame');
-  if (on) frame?.append(h('span', { class: 'watched-mark', role: 'img', 'aria-label': t('browse.cards.watched'), title: t('browse.cards.watched') }, icon('check')));
-  else frame?.querySelector('.watched-mark')?.remove();
+  if (on && frame) cornerStack(frame).append(h('span', { class: 'watched-mark', role: 'img', 'aria-label': t('browse.cards.watched'), title: t('browse.cards.watched') }, icon('check')));
+  else {
+    const mark = frame?.querySelector('.watched-mark');
+    const stack = mark?.parentElement;
+    mark?.remove();
+    // Nothing else in the corner: no empty box left over the art.
+    if (stack?.classList.contains('corner-stack') && !stack.childElementCount) stack.remove();
+  }
   const label = labels.get(card);
   if (label) card.setAttribute('aria-label', on ? t('browse.cards.watched-label', { name: label }) : label);
 }

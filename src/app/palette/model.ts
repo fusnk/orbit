@@ -7,11 +7,12 @@ import * as v from 'valibot';
 import { fuzzyScore, prepare, type Prepared } from '../../lib/fuzzy';
 import { SnapshotSchema } from '../../library/snapshot';
 
-export const GROUPS = ['recent', 'suggested', 'yours', 'titles', 'settings', 'addons', 'actions'] as const;
+/** `context`: what the page behind the palette offers (a title page's Play, My Library…). */
+export const GROUPS = ['context', 'recent', 'suggested', 'yours', 'titles', 'settings', 'addons', 'actions'] as const;
 export type GroupId = (typeof GROUPS)[number];
 
 /** At most this many results per group, so one source can't push the others out of sight. */
-export const GROUP_LIMITS: Record<GroupId, number> = { recent: 6, suggested: 6, yours: 6, titles: 8, settings: 6, addons: 4, actions: 5 };
+export const GROUP_LIMITS: Record<GroupId, number> = { context: 6, recent: 6, suggested: 6, yours: 6, titles: 8, settings: 6, addons: 4, actions: 5 };
 
 /**
  * Where the titles group sits among the others: addon results arrive later,
@@ -81,6 +82,27 @@ export function rankGroups<T>(candidates: readonly Candidate<T>[], query: string
 export function orderGroups<G extends { id: GroupId; best: number }>(groups: readonly G[]): G[] {
   return [...groups].sort((a, b) => b.best - a.best || GROUPS.indexOf(a.id) - GROUPS.indexOf(b.id));
 }
+
+// ── Filters ──
+
+/** The chips under the field: each shows only some groups (`all`, every one). */
+export const FILTERS = ['all', 'titles', 'settings', 'actions'] as const;
+export type FilterId = (typeof FILTERS)[number];
+
+const FILTER_GROUPS: Record<Exclude<FilterId, 'all'>, readonly GroupId[]> = {
+  titles: ['yours', 'titles'],
+  settings: ['settings'],
+  actions: ['context', 'actions', 'addons'],
+};
+
+/** Whether `group` shows under `filter`. Recent and Suggested mix every kind, so only All shows them. */
+export const inFilter = (filter: FilterId, group: GroupId): boolean => filter === 'all' || FILTER_GROUPS[filter].includes(group);
+
+/** The groups a filter browses with nothing typed (Recent and Suggested only mean something under All). */
+export const filterGroups = (filter: Exclude<FilterId, 'all'>): readonly GroupId[] => FILTER_GROUPS[filter];
+
+/** The filter `step` chips away from `filter`, wrapping around. */
+export const nextFilter = (filter: FilterId, step: 1 | -1): FilterId => FILTERS[(FILTERS.indexOf(filter) + step + FILTERS.length) % FILTERS.length]!;
 
 // ── Recent picks ──
 

@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': 'Spela upp trailrar automatiskt',
   'quick.trailers-partly': 'På bara för titelsidor eller banners. Om du slår på det spelas trailrar i båda.',
   'quick.skip-intros': 'Hoppa över intron automatiskt',
+  'quick.holiday': "Högtidseffekter",
+  'quick.holiday-hint': "Snö, symbolen vid logotypen och högtidens filmer på Hem.",
   'quick.all-settings': 'Alla inställningar',
   'quick.chip': 'Historiken pausad',
   'quick.chip-label': 'Tittarhistoriken är pausad. Öppna Snabbinställningar',

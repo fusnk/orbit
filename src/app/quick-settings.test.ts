@@ -53,6 +53,10 @@ class FakeEl extends EventTarget {
   focus(): void {
     doc.activeElement = this;
   }
+  /** Only `:focus-visible` is asked (whether Quick settings was opened from the keyboard): never, here. */
+  matches(): boolean {
+    return false;
+  }
   click(): void {
     this.dispatchEvent(new Event('click'));
   }
@@ -77,7 +81,7 @@ vi.mock('./back', () => ({
 vi.mock('./errors', () => ({ reportError: () => {} }));
 vi.mock('../components/icons', () => ({ icon: () => new FakeEl('svg') }));
 vi.mock('../components/layers', () => ({ pushLayer: () => () => {} }));
-vi.mock('../components/menu', () => ({ placeMenu: () => ({ left: 10, top: 20 }) }));
+vi.mock('../components/menu', () => ({ placeMenu: () => ({ left: 10, top: 20 }), followWindow: () => () => undefined }));
 vi.mock('../components/toast', () => ({ toast: vi.fn() }));
 vi.mock('../components/state-message', () => ({ errorText: () => 'error' }));
 vi.mock('../i18n', () => ({ t: (key: string) => key, isRtl: () => false, locale: () => 'en' }));
@@ -120,6 +124,8 @@ vi.mock('../rooms/settings/looks', () => ({ lookMiniature: () => new FakeEl('spa
 vi.mock('../rooms/settings/playback', () => ({ choices: () => new FakeEl('div'), pressChoice: () => {}, save: async () => {} }));
 vi.mock('../theme/appearance', () => ({ appearance: () => ({ rowStyle: 'poster' }), effectsReduced: () => false, ROW_STYLE_CHANGED: 'row-style', setAppearance: async () => {} }));
 vi.mock('../theme/looks', () => ({ activeLook: () => undefined, applyLook: async () => {}, LOOKS: [] }));
+vi.mock('./seasonal', () => ({ seasonGlyph: () => new FakeEl('svg') }));
+vi.mock('./fun-settings', () => ({ funPrefs: () => ({ seasonal: true, snow: true }), setFun: async () => {} }));
 vi.mock('./connect-state', () => ({ connectState: () => ({ running: false }), startConnect: async () => {}, stopConnect: async () => {} }));
 vi.mock('./remote-status', () => ({ remoteStatus: async () => ({ running: false }), startRemote: async () => {}, stopRemote: async () => {} }));
 

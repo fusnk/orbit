@@ -13,7 +13,7 @@
  */
 import { GENRES, type GenreKey } from './explore';
 import { matchTier, normalize } from './search';
-import type { Title } from './titles';
+import { yearSpan, type Title } from './titles';
 
 export type IntentMedia = 'movie' | 'series' | 'both';
 export type IntentSort = 'popular' | 'top' | 'new';
@@ -261,7 +261,9 @@ const AFTER = new Set(words('after, depois de, después de, après, nach, dopo i
 const FROM = new Set(words('from, från, dari, من'));
 /** Before a year (that year excluded), and until one (included). */
 const BEFORE = alternation('before, antes de, avant, vor, prima del, prima, voor, przed, före, innan, sebelum, قبل, před, לפני');
-const UNTIL = alternation('until, till, hasta, até, jusqu en, bis, fino al, tot, fram till, sampai, hingga, حتى');
+const UNTIL = alternation('until, till, hasta, até, jusqu en, jusqu aux, bis, fino al, tot, fram till, sampai, hingga, حتى');
+/** The articles between those words and a decade or year ("avant les années 90", "vor den 90er Jahren"). */
+const ARTICLES = alternation('the, les, los, las, de los, de las, den, der, die, gli, degli, os, as, de');
 const RANGE_FROM = alternation('from, between, de, entre, von, zwischen, dal, tra, van, tussen, od, mellan, antara, с, от, від, з, من, بين');
 const RANGE_TO = alternation('to, and, until, till, a, au, et, e, y, bis, und, al, tot, en, do, och, sampai, hingga, dan, по, до, إلى, و');
 const DECADE_WORDS = alternation('años, années, anni, jaren, lat, lata, latach, década de, década de los, decennio, decennia, שנות ה, שנות, משנות ה, משנות');
@@ -315,7 +317,9 @@ const PHRASES: [RegExp, string | Replacer][] = [
   [phrase('k ?dramas?|drakor'), 'kdrama'],
   // Decades: "90s", "1990s", "80's" (normalized to "80 s"), "90er", "años 90", "the nineties".
   [phrase(`${DECADE} ?s`), (_, d) => `~dec${decadeOf(d!)}`],
-  [phrase(`${DECADE}er(?: jahre| jahren)?`), (_, d) => `~dec${decadeOf(d!)}`],
+  [phrase(`${DECADE}er(?:n| jahre| jahren)?`), (_, d) => `~dec${decadeOf(d!)}`],
+  // Spanish "de los 90", "desde los 90", "hasta los 90": only after those words, so "Los 10 mandamientos" stays a title.
+  [phrase(`(?<=(?:^| )(?:de|desde|hasta) )los ${DECADE}`), (_, d) => `~dec${decadeOf(d!)}`],
   [phrase(`${DECADE} ?tal(?:et|s)?`), (_, d) => `~dec${decadeOf(d!)}`],
   [phrase(`(?:tahun )?${DECADE} ?an`), (_, d) => `~dec${decadeOf(d!)}`],
   // Russian and Ukrainian: "90-х", "1990-е годы", "90-ті" (normalized to "90 х").
@@ -325,12 +329,13 @@ const PHRASES: [RegExp, string | Replacer][] = [
   // Year ranges: "from 2010 to 2015", "2010-2015", "since 2015", "after 2010", "before 2000", "since the 90s".
   [phrase(`(?:${RANGE_FROM}) ${YEAR} (?:${RANGE_TO}) ${YEAR}`), (_, a, b) => `~from${a} ~to${b}`],
   [phrase(`${YEAR} ${YEAR}`), (whole, a, b) => (Number(b) > Number(a) ? `~from${a} ~to${b}` : whole)],
+  // "After" a year starts with the next year, after a decade with the next decade.
   [
-    phrase(`(${SINCE}) (?:the )?(?:${YEAR}|~dec(\\d{4}))`),
-    (_, word, year, decade) => (decade && FROM.has(word!) ? `~dec${decade}` : `~from${Number(year ?? decade) + (year && AFTER.has(word!) ? 1 : 0)}`),
+    phrase(`(${SINCE}) (?:(?:${ARTICLES}) )?(?:${YEAR}|~dec(\\d{4}))`),
+    (_, word, year, decade) => (decade && FROM.has(word!) ? `~dec${decade}` : `~from${Number(year ?? decade) + (AFTER.has(word!) ? (year ? 1 : 10) : 0)}`),
   ],
-  [phrase(`(?:${BEFORE}) (?:the )?(?:${YEAR}|~dec(\\d{4}))`), (_, year, decade) => `~to${Number(year ?? decade) - 1}`],
-  [phrase(`(?:${UNTIL}) (?:the )?(?:${YEAR}|~dec(\\d{4}))`), (_, year, decade) => `~to${year ?? Number(decade) + 9}`],
+  [phrase(`(?:${BEFORE}) (?:(?:${ARTICLES}) )?(?:${YEAR}|~dec(\\d{4}))`), (_, year, decade) => `~to${Number(year ?? decade) - 1}`],
+  [phrase(`(?:${UNTIL}) (?:(?:${ARTICLES}) )?(?:${YEAR}|~dec(\\d{4}))`), (_, year, decade) => `~to${year ?? Number(decade) + 9}`],
   // Runtimes: "under 90 minutes", "less than 2 hours", "90 min or less", "under 90".
   [phrase(`(?:${UNDER}) (\\d{1,3}) ?(?:(${HOURS})|(${MINUTES}))?`), (whole, n, h, m) => runtimeToken(whole, n!, h ? 'h' : m ? 'm' : undefined)],
   [phrase(`(\\d{1,3}) ?(?:(${HOURS})|(${MINUTES})) (?:${OR_LESS})`), (whole, n, h, m) => runtimeToken(whole, n!, h ? 'h' : m ? 'm' : undefined)],
@@ -343,7 +348,7 @@ export interface ParseOptions {
 }
 
 /** Eastern Arabic digits as Western ones, so "٩٠" reads as 90. */
-const westernDigits = (text: string) => text.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) % 16));
+export const westernDigits = (text: string) => text.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) % 16));
 
 /** What a search asks for, or null for a plain title search. */
 export function parseSearchIntent(query: string, options: ParseOptions = {}): SearchIntent | null {
@@ -574,7 +579,7 @@ export function intentFilters(intent: IntentFilters, kind: 'movie' | 'series', t
 
 /** Whether a title's year ("1995", "2010–2015") falls in the intent's years. */
 export function inYears(title: Pick<Title, 'year'>, intent: Pick<IntentFilters, 'from' | 'to'>): boolean {
-  const year = Number(title.year?.slice(0, 4));
+  const year = yearSpan(title.year)?.from;
   if (!year) return intent.from === undefined && intent.to === undefined;
   return (intent.from === undefined || year >= intent.from) && (intent.to === undefined || year <= intent.to);
 }
@@ -599,4 +604,13 @@ export function genreNames(labels: (key: GenreKey) => readonly string[]): Record
  */
 export function intentStands(query: string, titles: readonly Pick<Title, 'name'>[]): boolean {
   return !titles.some((title) => matchTier(title.name, query) <= 1);
+}
+
+/**
+ * Whether a bare name read as a person ("dex", because someone is called Dex)
+ * should stand: not when a title starts with it ("Dexter"), since a title
+ * being typed out is far likelier than a person's exact one-word name.
+ */
+export function personGuessStands(query: string, titles: readonly Pick<Title, 'name'>[]): boolean {
+  return !titles.some((title) => matchTier(title.name, query) < 3);
 }

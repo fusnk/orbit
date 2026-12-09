@@ -1,8 +1,11 @@
+import { mediaBadge } from '../../components/media-badge';
+import { audioKey, type BadgeKey, badgePicture, codecKey, hdrKey } from '../../lib/badge-pack';
 import type { AddonError, AggregateEvent, Stream, UsableAddon } from '../../addons/types';
 import type { RoomContext } from '../../app/router';
 import { playAllowed } from '../profiles/parental';
 import { loadStreams, streamAddons, streamRequest, usableAddons, type StreamSubtitles } from '../../catalog/service';
-import type { Title } from '../../catalog/titles';
+import { checkOtherShows, knownOtherShow } from '../../catalog/other-shows';
+import { displayYear, runtimeLabel, type Title } from '../../catalog/titles';
 import { openDrawer } from '../../components/drawer';
 import { icon, type IconName } from '../../components/icons';
 import { classify, errorText, fixButton, isOffline, retryWhenOnline } from '../../components/state-message';
@@ -12,12 +15,14 @@ import { locale, t, tn, type MessageKey } from '../../i18n';
 import { h } from '../../lib/dom';
 import { blockReason, downloadBlock, downloadedCopy, downloadedSource } from '../../library/downloads';
 import { ownServerVersions } from '../../library/own-servers';
-import { autoCandidates, autoplayGate, collectForAutoplay, isTopQuality, type AutoplayGate } from '../../lib/autoplay';
+import { autoCandidates, autoplayGate, collectForAutoplay, firstStartable, isTopQuality, type AutoplayGate } from '../../lib/autoplay';
 import { unhealthyLast } from '../../lib/host-health';
 import { settings } from '../../lib/ipc';
 import { addonFilter, addonGroups, fromAddon, offerAddonFilter, type AddonGroup } from '../../lib/source-filter';
-import { breaksLimit, rankSources, type Ranked, type Signal, type SignalId, type SourceTraits } from '../../lib/ranking-fallback';
-import { otherFilmYear, streamLabels, type CopyKind } from '../../lib/stream-traits';
+import { breaksLimit, isUnplayable, rankSources, unplayableLast, type Ranked, type Signal, type SignalId, type SourceTraits } from '../../lib/ranking-fallback';
+import { doublesLast, episodeSpan, otherEpisodeTitle, otherShowName, withoutOtherShows, type NamedEpisode } from '../../lib/episode-span';
+import { loadMisnumbered, misnumberedLast } from '../player/misnumbered';
+import { filmYearOf, otherFilmYear, streamLabels, type CopyKind } from '../../lib/stream-traits';
 import { baseName, episodeHint, episodeOfFile, matchesHint, withFile, type TorrentFile } from '../../lib/torrent-files';
 import { openPlayer, resumeAfterPrompt, type PlayableSource } from '../player';
 import { alwaysExternal, canOpenExternally, externalConfigured, loadExternal, openExternally } from '../player/external';
@@ -35,6 +40,7 @@ import './streams.css';
 import type { EpisodeRef } from './title-actions';
 import { vodOrigin, vodSources, vodStream } from '../../live/vod';
 import { pageLeft } from './page-left';
+import { isMac } from '../../lib/platform';
 
 /** A source's audio trait as shown: "Stereo" is a word, the rest (Atmos, 5.1) are names. */
 const audioLabel = (audio: string | undefined) => (audio === 'Stereo' ? t('player.tracks.stereo') : audio);
@@ -133,20 +139,52 @@ function withOwn(own: readonly Ranked<Source>[], ranked: readonly Ranked<Source>
   const cloud = own.filter(isCloud);
   const servers = own.filter((s) => !isCloud(s));
   if (!cloud.length) return [...servers, ...ranked];
-  return [...servers, ...failedLast(healthLast(rankSources([...cloud, ...ranked], rankingPrefs(episode))), failed)];
+  return [...servers, ...unplayableLast(failedLast(healthLast(rankSources([...cloud, ...ranked], rankingPrefs(episode))), failed))];
 }
 
-/** For a movie: the year a source names when it's another film's (see `otherFilmYear`). */
-function otherFilm(title: Title, episode: EpisodeRef | undefined): (source: Source) => number | undefined {
-  const year = title.type === 'movie' && !episode ? Number.parseInt(title.year ?? '', 10) || undefined : undefined;
+/** For a movie: the year a source names when it's another film's (see `otherFilmYear`), checked against the year `sources` agree on (see `filmYearOf`). */
+function otherFilm(title: Title, episode: EpisodeRef | undefined, sources: readonly Source[]): (source: Source) => number | undefined {
+  const catalog = title.type === 'movie' && !episode ? Number.parseInt(title.year ?? '', 10) || undefined : undefined;
+  const year = filmYearOf(sources.map((s) => s.years), catalog);
   return (source) => otherFilmYear(source.years, year);
 }
 
-/** Another film's sources go after this one's, so Play and "best" never land on them while there's anything else. */
-function otherFilmsLast<T extends Source>(list: readonly T[], title: Title, episode: EpisodeRef | undefined): T[] {
-  const other = otherFilm(title, episode);
-  return failedLast(list, (s) => other(s) !== undefined);
+/**
+ * Another film's sources go after this one's, so Play and "best" never land on them while there's anything else;
+ * for an episode, so do files holding it and the next one too ("S05E14E15", see episode-span.ts), releases
+ * found numbered another way than the episode list for this show (see player/misnumbered.ts). Files named for
+ * another show that shares its name (Dexter: Resurrection's "S01E01" for Dexter's) are left out altogether.
+ */
+function mismatchesLast<T extends Source>(list: readonly T[], title: Title, episode: EpisodeRef | undefined): T[] {
+  const other = otherFilm(title, episode, list);
+  const films = failedLast(list, (s) => other(s) !== undefined);
+  if (!episode) return films;
+  return withoutOtherShows(doublesLast(misnumberedLast(films, title.id, (s) => s.stream), (s) => s.stream, named(title, episode)), (s) => s.stream, title, knownOtherShow(title));
 }
+
+/** The episode and its season as the catalog names them, for spotting files named for another episode. */
+function named(title: Title, episode: EpisodeRef): { episode: NamedEpisode; season: NamedEpisode[] } {
+  const season = title.seasons?.find((s) => s.number === episode.season)?.episodes ?? [];
+  return { episode: { number: episode.episode.number, title: episode.episode.title }, season: season.map((e) => ({ number: e.number, title: e.title })) };
+}
+
+/**
+ * What the file's name says is wrong with it for this episode, as the lists
+ * show it: another show's name, several episodes in one, or another episode's name (see episode-span.ts).
+ */
+function episodeNoteOf(source: Source, title: Title, episode: EpisodeRef | undefined): string | undefined {
+  if (!episode) return undefined;
+  const show = otherShowName(source.stream, title);
+  if (show && knownOtherShow(title)(show)) return t('titles.streams.other-show', { name: show });
+  const span = episodeSpan(source.stream);
+  if (span && span.last > span.first) return t('titles.streams.double-episode', { first: span.first, last: span.last });
+  const names = named(title, episode);
+  const other = otherEpisodeTitle(source.stream, names.episode, names.season);
+  return other ? t('titles.streams.other-episode', { name: other }) : undefined;
+}
+
+/** A source for the player, carrying its episode note for the Source panel. */
+const playableFor = (title: Title, episode: EpisodeRef | undefined) => (source: Source): PlayableSource => ({ ...playable(source), episodeNote: episodeNoteOf(source, title, episode) });
 
 /** Whether any addon in use serves streams at all, for any title. */
 const servesStreams = () => usableAddons().then((addons) => addons.some((addon) => addon.manifest.resources.some((r) => r.name === 'stream')));
@@ -157,7 +195,7 @@ const servesStreams = () => usableAddons().then((addons) => addons.some((addon) 
  */
 export async function rankedSources(title: Title, episode: EpisodeRef | undefined, signal: AbortSignal, options: { collect?: boolean; watch?: SearchWatch } = {}): Promise<Ranked<Source>[]> {
   const req = streamRequest(title, episode ? { season: episode.season, number: episode.episode.number, id: episode.episode.id } : undefined);
-  const [addons] = await Promise.all([streamAddons(req), loadFailures()]);
+  const [addons] = await Promise.all([streamAddons(req), loadFailures(), loadMisnumbered()]);
   // Play's search screen follows each addon (see player/source-search.ts).
   options.watch?.addons(addons.map((a) => ({ key: a.key, name: a.manifest.name })));
   let found: Source[] = [];
@@ -173,21 +211,26 @@ export async function rankedSources(title: Title, episode: EpisodeRef | undefine
   if (options.collect) {
     // An automatic pick: what arrives within the collect window (see autoplay.ts), not the slowest addon's timeout.
     const limits = autoplayLimits();
+    const { preferredQuality: preferred, device } = rankingPrefs();
     await collectForAutoplay(
       events,
       (event) => {
         take(event);
-        const fitting = found.filter((s) => !autoplayGate(s, limits));
-        return { candidate: fitting.length > 0, top: fitting.some((s) => isTopQuality(s.traits, limits)) };
+        // A file this TV can't decode is neither worth stopping for nor a reason to stop early.
+        const fitting = found.filter((s) => !autoplayGate(s, limits, device));
+        return { candidate: fitting.length > 0, top: fitting.some((s) => isTopQuality(s.traits, limits, preferred)) };
       },
       () => reading.abort(),
     );
   } else {
     for await (const event of events) take(event);
   }
-  // Sources that failed for this movie or episode lately go last (see failed-sources.ts), after those from hosts failing lately.
+  // Files named for another show are left out once the catalog says it is one (see catalog/other-shows.ts).
+  if (episode) await checkOtherShows(title, found.map((s) => s.stream));
+  // Sources that failed for this movie or episode lately go last (see failed-sources.ts), after those from hosts failing lately;
+  // a file this TV can't decode after all of those (see ranking-fallback.ts).
   const failed = failedRecently(whereKey(title.id, episode?.episode.id));
-  return otherFilmsLast(failedLast(healthLast(rankSources(found, rankingPrefs(!!episode))), (s) => failed({ addon: s.addon, url: s.stream.url })), title, episode);
+  return mismatchesLast(unplayableLast(failedLast(healthLast(rankSources(found, rankingPrefs(!!episode))), (s) => failed({ addon: s.addon, url: s.stream.url }))), title, episode);
 }
 
 /** Sources from hosts that keep failing lately go after the rest (see host-health.ts). */
@@ -203,8 +246,9 @@ export async function resolveSources(title: Title, episode: EpisodeRef | undefin
   const copy = downloadedCopy(episode?.episode.id ?? title.id);
   if (copy) return [downloadedSource(copy)];
   const [own, found] = await Promise.all([ownFound(title, episode), rankedSources(title, episode, signal, options)]);
+  if (episode) await checkOtherShows(title, own.map((s) => s.stream));
   const failed = failedRecently(whereKey(title.id, episode?.episode.id));
-  return otherFilmsLast(withOwn(own, found, !!episode, (s) => failed({ addon: s.addon, url: s.stream.url })), title, episode).map(playable);
+  return mismatchesLast(withOwn(own, found, !!episode, (s) => failed({ addon: s.addon, url: s.stream.url })), title, episode).map(playableFor(title, episode));
 }
 
 function playable(source: Source): PlayableSource {
@@ -215,6 +259,7 @@ function playable(source: Source): PlayableSource {
     // A cinema copy says so first: its "1080p" is the recording's size, not the film's quality.
     label: [source.copy, source.traits.resolution ?? t('titles.streams.source')].filter(Boolean).join(' · '),
     meta: [source.stream.torrent ? t('titles.streams.torrent') : '', source.traits.hdr, source.codec, audioLabel(source.traits.audio), source.size, source.release].filter(Boolean).join(' · '),
+    parts: { torrent: source.stream.torrent ? t('titles.streams.torrent') : undefined, hdr: source.traits.hdr, codec: source.codec, audio: audioLabel(source.traits.audio), size: source.size, release: source.release },
     filename: source.stream.filename,
     videoSize: source.stream.videoSize,
     videoHash: source.stream.videoHash,
@@ -222,7 +267,7 @@ function playable(source: Source): PlayableSource {
     headers: source.stream.headers,
     resume: source.resume,
     resumeAt: source.resumeAt,
-    autoplay: autoplayGate(source, autoplayLimits()),
+    autoplay: autoplayGate(source, autoplayLimits(), rankingPrefs().device),
     subtitles: subtitlesOf(source),
   };
 }
@@ -260,7 +305,8 @@ const SIGNAL_TEXT: Record<SignalId, MessageKey> = {
   'above-screen': 'titles.why.above-screen',
 };
 
-const signalText = (signal: Signal) => t(SIGNAL_TEXT[signal.id], signal.vars);
+// A Mac's only "unsupported" is Dolby Vision (MAC_SUPPORT in ranking-fallback.ts): said for a Mac, not a TV.
+const signalText = (signal: Signal) => t(isMac && signal.id === 'unsupported' ? 'titles.why.unsupported-mac' : SIGNAL_TEXT[signal.id], signal.vars);
 
 /** The quiet tag on a source that failed lately for this movie or episode. */
 const FAILURE_TEXT: Record<FailureReason | 'unknown', MessageKey> = {
@@ -269,16 +315,21 @@ const FAILURE_TEXT: Record<FailureReason | 'unknown', MessageKey> = {
   slow: 'titles.streams.failure.slow',
   stalled: 'titles.streams.failure.stalled',
   placeholder: 'titles.streams.failure.placeholder',
+  'too-long': 'titles.streams.failure.too-long',
 };
 
 const failureNote = (failed: { reason: FailureReason | undefined } | null): HTMLElement | string => (failed ? h('span', { class: 'failed-note' }, t(FAILURE_TEXT[failed.reason ?? 'unknown'])) : '');
 
 /** The quiet tag on a source Play and autoplay pass over (it can still be picked here). */
-const GATE_TEXT: Record<AutoplayGate, [MessageKey, MessageKey]> = {
+// Not 'unplayable': the row's "Why?" already says the TV can't play its codec.
+const GATE_TEXT: Partial<Record<AutoplayGate, [MessageKey, MessageKey]>> = {
   uncached: ['sources.note.uncached', 'sources.note.uncached-hint'],
   'outside-limits': ['sources.note.outside-limits', 'sources.note.outside-limits-hint'],
 };
-const gateNote = (gate: AutoplayGate | undefined): HTMLElement | string => (gate ? h('span', { class: 'failed-note', title: t(GATE_TEXT[gate][1]) }, t(GATE_TEXT[gate][0])) : '');
+const gateNote = (gate: AutoplayGate | undefined): HTMLElement | string => {
+  const text = gate && GATE_TEXT[gate];
+  return text ? h('span', { class: 'failed-note', title: t(text[1]) }, t(text[0])) : '';
+};
 
 function matchesFilter(source: Source, filter: Filter, hdrOnly: boolean): boolean {
   if (hdrOnly && !source.traits.hdr) return false;
@@ -292,9 +343,12 @@ function matchesFilter(source: Source, filter: Filter, hdrOnly: boolean): boolea
  * as each addon answers; "Why?" appears once all have, since until then the
  * ranking can still change.
  */
-let finding = false;
-/** A press of Play is reading the settings or waiting at the resume prompt (see `playTitle`). */
+/** The search Play started, while it runs (see `playFound`). */
+let finding: { cancel(): void } | null = null;
+/** A press of Play here is reading the settings or waiting at the resume prompt (see `playTitle`). */
 let deciding = false;
+/** Counts titles sent from another device (Orbit Connect): only the newest goes on (see `playTitle`). */
+let latestConnect = 0;
 
 /** Where and how a title sent from another device (Orbit Connect, see app/connect.ts) starts here. */
 export interface ConnectStart {
@@ -310,18 +364,32 @@ const connectRequest = (connect: ConnectStart | undefined) => (connect ? { start
  * Play: straight to the best-ranked source, or the picker, as Settings →
  * Playback → "When I press Play" says. Falls back to the picker when nothing
  * can be played automatically (or there's no page to play in).
+ *
+ * `start`: seconds in, from a saved moment (library/moments.ts): it starts there on the best source, without
+ * asking about resuming, as a title sent from another device does.
  */
-export async function playTitle(title: Title, options: { episode?: EpisodeRef; ctx?: RoomContext; shuffle?: boolean; connect?: ConnectStart } = {}): Promise<void> {
+export async function playTitle(title: Title, options: { episode?: EpisodeRef; ctx?: RoomContext; shuffle?: boolean; connect?: ConnectStart; start?: number } = {}): Promise<void> {
   // The profile's content limit (see profiles/parental.ts); this runs again once an unknown rating is known.
   if (!playAllowed(title, () => void playTitle(title, options))) return;
-  const handed = connectRequest(options.connect);
+  const handed = { ...connectRequest(options.connect), ...(options.start === undefined ? {} : { start: options.start }) };
+  const told = !!options.connect || options.start !== undefined;
   // A downloaded copy plays first, and without a connection.
   const copy = downloadedCopy(options.episode?.episode.id ?? title.id);
-  if (copy && options.ctx) return openPlayer({ title, episode: options.episode, source: downloadedSource(copy), sources: [downloadedSource(copy)], shuffle: options.shuffle, ...handed }, options.ctx);
+  if (copy && options.ctx) {
+    // Sent from another device, it's the newest: one sent before stops, and a search still running here ends.
+    if (options.connect) {
+      latestConnect++;
+      finding?.cancel();
+    }
+    return openPlayer({ title, episode: options.episode, source: downloadedSource(copy), sources: [downloadedSource(copy)], shuffle: options.shuffle, ...handed }, options.ctx);
+  }
   // A second press while the first still decides how to start (a double-click) does nothing: it
   // would stack a second "which source?" prompt, whose answer later starts the title again.
+  // One sent from another device (which never asks, see `told`) gives way only to a person here at that prompt;
+  // otherwise the newest one sent goes on, and an older one still reading the settings stops.
   if (deciding) return;
-  deciding = true;
+  const sent = options.connect ? ++latestConnect : 0;
+  if (!sent) deciding = true;
   let mode: unknown, resume: ResumeChoice | null | undefined;
   try {
     let resumeMode: unknown;
@@ -329,12 +397,12 @@ export async function playTitle(title: Title, options: { episode?: EpisodeRef; c
     // Resuming: Settings → Playback → When resuming may ask, or say which source (see resume-choice.ts).
     // Sent from another device (Orbit Connect), it starts on the best source where it was sent from, without asking.
     // Start over isn't resuming: the player starts from 0, so which source to go on with doesn't apply (its row is hidden then).
-    resume = !options.connect && options.ctx && resumeMode !== 'start-over' && resumePosition(title, options.episode?.episode) > 0 ? await resumeChoice(title, options.episode).catch(() => undefined) : undefined;
+    resume = !told && options.ctx && resumeMode !== 'start-over' && resumePosition(title, options.episode?.episode) > 0 ? await resumeChoice(title, options.episode).catch(() => undefined) : undefined;
   } finally {
-    deciding = false;
+    if (!sent) deciding = false;
   }
-  if (resume === null) return;
-  if (resume?.kind === 'choose' || (!resume && mode === 'choose' && !options.connect) || !options.ctx) {
+  if (resume === null || (sent && sent !== latestConnect)) return;
+  if (resume?.kind === 'choose' || (!resume && mode === 'choose' && !told) || !options.ctx) {
     // Answered over the player (its Episodes panel): what waited behind the prompt plays on under the
     // picker, as it does when the picker opens there without asking; picking a source switches it.
     if (resume) resumeAfterPrompt();
@@ -353,19 +421,29 @@ export async function playTitle(title: Title, options: { episode?: EpisodeRef; c
  * gone) falls back to the best, saying so. Whether a source was started (in
  * the player, or the external one).
  */
-async function playFound(title: Title, options: { episode?: EpisodeRef; ctx: RoomContext; shuffle?: boolean; connect?: ConnectStart }, pick?: (sources: readonly PlayableSource[]) => PlayableSource | undefined): Promise<boolean> {
-  // A second press while the first is still looking does nothing.
-  if (finding) return false;
-  finding = true;
+async function playFound(title: Title, options: { episode?: EpisodeRef; ctx: RoomContext; shuffle?: boolean; connect?: ConnectStart; start?: number }, pick?: (sources: readonly PlayableSource[]) => PlayableSource | undefined): Promise<boolean> {
+  // A second press while the first is still looking does nothing. A title sent from another device (Orbit
+  // Connect) takes over instead: the newest wins, as on the other device's screen, rather than being dropped unseen.
+  if (finding && !options.connect) return false;
+  finding?.cancel();
   // Each addon as it answers, until the player opens (or Cancel stops looking).
   const search = showSourceSearch(title, options.episode);
+  // Taken over, something else is starting: as if this one had (what waited behind a resume prompt stays paused).
+  let taken = false;
+  const mine = {
+    cancel: () => {
+      taken = true;
+      search.cancel();
+    },
+  };
+  finding = mine;
   // Finding sources takes a while: if the person has left meanwhile (Back out of
   // the player, another page), nothing opens over wherever they are now.
   const left = pageLeft();
   try {
     // Looking for the last source needs every addon's answer; the best one only what arrives within the collect window.
     const sources = await resolveSources(title, options.episode, search.signal, { collect: !pick, watch: search.watch });
-    if (left() || search.cancelled()) return false;
+    if (left() || search.cancelled()) return taken;
     const picked = pick?.(sources);
     // The best is the best-ranked source an automatic pick may start: within the autoplay limits if any is, never an uncached one.
     const auto = autoCandidates(sources);
@@ -383,19 +461,19 @@ async function playFound(title: Title, options: { episode?: EpisodeRef; ctx: Roo
       // Focus back on Play first: opening the player remembers it for Back.
       search.close();
       const moreSources = pick ? undefined : resolveSources(title, options.episode, new AbortController().signal);
-      openPlayer({ title, episode: options.episode, source: best, sources, moreSources, shuffle: options.shuffle, ...connectRequest(options.connect) }, options.ctx);
+      openPlayer({ title, episode: options.episode, source: best, sources, moreSources, shuffle: options.shuffle, ...connectRequest(options.connect), ...(options.start === undefined ? {} : { start: options.start }) }, options.ctx);
       return true;
     }
     // Only sources still downloading to the debrid service: the person chooses whether to start one.
     if (sources.length) toast(t('sources.autoplay.only-uncached'));
   } catch (err) {
-    console.warn('Could not find sources automatically', err);
+    if (!search.cancelled()) console.warn('Could not find sources automatically', err);
   } finally {
-    finding = false;
+    if (finding === mine) finding = null;
     search.close();
   }
   if (!left() && !search.cancelled()) openStreams(title, options);
-  return false;
+  return taken;
 }
 
 /**
@@ -432,8 +510,18 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
   const addonIds = new Map<string, string>();
   const addonId = (addon: string) => addonIds.get(addon) ?? addonIds.set(addon, `addon-${addonIds.size + 1}`).get(addon)!;
   /** Ranked as Settings ask, with sources that failed lately for this movie or episode last; the person's own servers' first. */
-  const rank = () => otherFilmsLast(withOwn(own, failedLast(healthLast(rankSources(sources, rankingPrefs(!!options.episode))), failed), !!options.episode, failed), title, options.episode);
-  const otherFilmYearOf = otherFilm(title, options.episode);
+  const rank = () => mismatchesLast(withOwn(own, unplayableLast(failedLast(healthLast(rankSources(sources, rankingPrefs(!!options.episode))), failed)), !!options.episode, failed), title, options.episode);
+  /** Checked against the sources found so far (see `otherFilm`); worked out again only when they change. */
+  let yearCheck: { sources: Source[]; own: Ranked<Source>[]; of: (source: Source) => number | undefined } | null = null;
+  const otherFilmYearOf = (source: Source) => {
+    if (yearCheck?.sources !== sources || yearCheck.own !== own) yearCheck = { sources, own, of: otherFilm(title, options.episode, [...own, ...sources]) };
+    return yearCheck.of(source);
+  };
+  /** The quiet tag on a file named for several episodes, or another one: Play passes over it (see episode-span.ts). */
+  const episodeNote = (source: Source): HTMLElement | string => {
+    const note = episodeNoteOf(source, title, options.episode);
+    return note ? h('span', { class: 'failed-note', title: t('titles.streams.double-episode-hint') }, note) : '';
+  };
   // Whether the user has moved focus since the picker opened (it starts on Close).
   let userMovedFocus = false;
   /** A torrent's files, shown in place of the sources (see `showFiles`). */
@@ -442,7 +530,7 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
   const series = title.type === 'series';
   const sub = options.episode
     ? `${t('titles.common.episode-code', { season: options.episode.season, episode: options.episode.episode.number })} · ${options.episode.episode.title}`
-    : [title.year, title.runtime].filter(Boolean).join(' · ');
+    : [displayYear(title.year), runtimeLabel(title.runtime)].filter(Boolean).join(' · ');
 
   const closeButton = h('button', { class: 'icon-button', title: t('titles.streams.close-esc'), 'aria-label': t('titles.streams.close') }, icon('close'));
   const body = h('div', { class: 'picker-body' });
@@ -460,14 +548,15 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
     footer,
   );
 
-  const play = (source: Source) => {
+  /** `byHand`: a row of the list, rather than "Play best match" (see `looksTooLong`). */
+  const play = (source: Source, byHand = true) => {
     close();
     if (download) return download(source);
     if (alwaysExternal() && canOpenExternally(source.stream.url, !!source.stream.torrent)) return void openExternally(source.stream.url);
     if (!options.ctx) return toast(t('titles.streams.play-from-page'));
     // The player gets every source, ranked, so it can switch without coming back here.
-    const ranked = rank().map(playable);
-    openPlayer({ title, episode: options.episode, source: playable(source), sources: ranked, shuffle: options.shuffle }, options.ctx);
+    const ranked = rank().map(playableFor(title, options.episode));
+    openPlayer({ title, episode: options.episode, source: playable(source), sources: ranked, shuffle: options.shuffle, byHand }, options.ctx);
   };
 
   /**
@@ -482,7 +571,7 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
     const chosen: PlayableSource = { ...base, url: withFile(base.url, file.index), filename: baseName(file.name), videoSize: file.size, videoHash: undefined, fileChosen: true };
     // The other sources listed are this episode's: another episode's file has only itself to switch to.
     const otherEpisode = !!episode && episode.episode.id !== options.episode?.episode.id;
-    openPlayer({ title, episode: episode ?? options.episode, source: chosen, sources: otherEpisode ? [chosen] : rank().map(playable), shuffle: options.shuffle }, options.ctx);
+    openPlayer({ title, episode: episode ?? options.episode, source: chosen, sources: otherEpisode ? [chosen] : rank().map(playableFor(title, options.episode)), shuffle: options.shuffle, byHand: true }, options.ctx);
   };
 
   /** Shows a torrent's files instead of the sources; Back returns to them. */
@@ -566,14 +655,14 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
 
     const ranked = rank();
     const pickable = (s: Source) => !download || !downloadBlock(s.stream, title.type);
-    const best = ranked.find(pickable);
+    const best = firstStartable(ranked, pickable);
     const groups = addonGroups(ranked);
     const addon = addonFilter.resolve(groups, settled);
     const visible = fromAddon(ranked, addon).filter((s) => matchesFilter(s, filter, hdrOnly));
     // With a filter on, the main button plays the best of what's listed, and says so:
     // pressing it under one addon and getting another addon's source would be a surprise.
     const filtered = addon !== null || filter !== 'All' || hdrOnly;
-    const target = filtered ? visible.find(pickable) : best;
+    const target = filtered ? firstStartable(visible, pickable) : best;
 
     const controls: HTMLElement[] = [];
     // The main action of an empty or failed list, offered as Play best is (see below).
@@ -594,7 +683,7 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
         download ? icon('download') : icon('play', { filled: true }),
         h('span', { class: 'play-best-text' }, h('span', { class: 'play-best-label' }, label), h('span', { class: 'play-best-detail' }, detail)),
       );
-      playBest.addEventListener('click', () => play(target));
+      playBest.addEventListener('click', () => play(target, false));
       // Once results arrive, offer the obvious action — unless the user already went elsewhere.
       if (!userMovedFocus && document.activeElement === closeButton) queueMicrotask(() => playBest.focus({ preventScroll: true }));
       controls.push(playBest);
@@ -620,7 +709,9 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
     if (visible.length) {
       // Whether a source that breaks a limit scores more than the best one (so the best isn't the highest score).
       const outscored = !!best && ranked.some((s) => breaksLimit(s.signals) && s.score > best.score);
-      list = h('div', { class: 'source-list' }, ...visible.map((s) => sourceRow(s, s === best, settled, ranked.length, best?.score ?? 0, outscored)));
+      // Or one this TV can't decode does: then "highest score" would be untrue (its own "Why?" says it isn't supported).
+      const outscoredByUnplayable = !!best && ranked.some((s) => isUnplayable(s.signals) && s.score > best.score);
+      list = h('div', { class: 'source-list' }, ...visible.map((s) => sourceRow(s, s === best, settled, ranked.length, best?.score ?? 0, outscored, outscoredByUnplayable)));
     } else if (!ranked.length && settled && all.length && all.every((p) => states.get(p.key)?.kind === 'failed')) {
       // Every addon failed: that's not "no sources", and asking again often works.
       list = h('div', { class: 'source-list' }, allFailed(all.map((p) => states.get(p.key)).flatMap((state) => (state?.kind === 'failed' ? [state.cause] : [])), offer));
@@ -677,12 +768,23 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
     );
   }
 
-  function sourceRow(source: Ranked<Source>, isBest: boolean, settled: boolean, total: number, bestScore: number, outscored: boolean): HTMLElement {
+  function sourceRow(source: Ranked<Source>, isBest: boolean, settled: boolean, total: number, bestScore: number, outscored: boolean, outscoredByUnplayable: boolean): HTMLElement {
     const { traits } = source;
     const res = traits.resolution;
     const tile = h('span', { class: 'res-tile' }, h('span', { class: 'res-big' }, res === '2160p' ? '4K' : res ? res.replace('p', '') : '?'), h('span', { class: 'res-sub' }, res === '2160p' ? '2160p' : res ? 'p' : ''));
     // The same kind of line for every source: what it is, never the addon's own label (that varies by addon).
-    const spec = [traits.hdr, source.codec, audioLabel(traits.audio)].filter(Boolean).join(' · ') || source.release || t('titles.streams.unknown-quality');
+    // With a badge pack (lib/badge-pack.ts), each of these words it has a picture for is shown as that picture
+    // instead; the resolution stays the tile's, and where it's from stays words (too small a line for a picture).
+    const specParts = ([
+      [traits.hdr, hdrKey(traits.hdr)],
+      [source.codec, codecKey(source.codec)],
+      [audioLabel(traits.audio), audioKey(traits.audio)],
+    ] as [string | undefined, BadgeKey | null][]).filter((part): part is [string, BadgeKey | null] => !!part[0]);
+    const pictured = (key: BadgeKey | null) => !!badgePicture(key);
+    const hdrPictured = pictured(hdrKey(traits.hdr));
+    const spec = specParts.some(([, key]) => pictured(key))
+      ? h('span', { class: 'source-spec pictured' }, ...specParts.map(([word, key]) => (key ? mediaBadge(key, word, 'source-pack-badge') : h('span', {}, word))))
+      : h('span', { class: 'source-spec' }, specParts.map(([word]) => word).join(' · ') || source.release || t('titles.streams.unknown-quality'));
 
     const blocked = download ? downloadBlock(source.stream, title.type) : null;
     const main = h(
@@ -697,12 +799,13 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
           { class: 'source-line' },
           isBest ? h('span', { class: 'best-badge' }, t('titles.streams.best-match')) : '',
           source.copy ? h('span', { class: 'copy-badge', title: t(`titles.streams.copy.${source.copy.toLowerCase() as 'cam' | 'ts' | 'tc' | 'scr'}`) }, source.copy) : '',
-          traits.hdr ? h('span', { class: 'hdr-badge' }, traits.hdr === 'Dolby Vision' ? 'DV' : 'HDR') : '',
+          traits.hdr && !hdrPictured ? h('span', { class: 'hdr-badge' }, traits.hdr === 'Dolby Vision' ? 'DV' : 'HDR') : '',
           traits.cached ? h('span', { class: 'cached-badge', title: t('titles.streams.cached-hint') }, t('titles.streams.cached')) : '',
-          h('span', { class: 'source-spec' }, spec),
+          spec,
           failureNote(failure(source)),
           download ? '' : gateNote(autoplayGate(source, autoplayLimits())),
           otherFilmYearOf(source) ? h('span', { class: 'failed-note' }, t('titles.streams.other-film', { year: String(otherFilmYearOf(source)) })) : '',
+          episodeNote(source),
         ),
         h('span', { class: 'source-origin' }, [source.addon, source.release].filter(Boolean).join(' · ')),
         source.file ? h('span', { class: 'source-file mono', title: source.file }, source.file) : '',
@@ -762,7 +865,7 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
             )
           : [h('div', { class: 'why-signal' }, h('span', {}, t('titles.streams.no-signals')))]),
         h('div', { class: 'why-total' }, h('span', {}, t('titles.streams.score')), h('span', {}, String(source.score))),
-        h('span', { class: 'why-note' }, !isBest ? t('titles.streams.best-scores', { score: bestScore }) : outscored ? t('titles.why.best-within-limits') : tn('titles.streams.highest', total)),
+        !isBest ? h('span', { class: 'why-note' }, t('titles.streams.best-scores', { score: bestScore })) : outscored ? h('span', { class: 'why-note' }, t('titles.why.best-within-limits')) : outscoredByUnplayable ? '' : h('span', { class: 'why-note' }, tn('titles.streams.highest', total)),
         // A higher score can still sit lower: breaking a limit puts a source after all that don't.
         breaksLimit(source.signals) ? h('span', { class: 'why-note' }, isBest ? t('titles.why.best-breaks-limit') : t('titles.why.breaks-limit')) : '',
       ),
@@ -785,7 +888,13 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
 
     footer.hidden = false;
     const hidden = hiddenTorrents ? h('span', {}, tn('titles.streams.torrents-hidden', hiddenTorrents)) : '';
-    footer.replaceChildren(download ? '' : rememberSwitch, h('div', { class: 'provider-status', role: 'status' }, h('span', {}, tn('titles.streams.visible-of', total, { visible })), hidden, ...statuses));
+    // Files named for another show were left out (see `withoutOtherShows`): said, so the addons' counts add up.
+    const otherShow = (source: Source) => {
+      const name = options.episode ? otherShowName(source.stream, title) : undefined;
+      return name !== undefined && knownOtherShow(title)(name);
+    };
+    const otherShows = [...own, ...sources].some(otherShow) && !rank().some(otherShow) ? h('span', {}, t('titles.streams.other-shows-hidden')) : '';
+    footer.replaceChildren(download ? '' : rememberSwitch, h('div', { class: 'provider-status', role: 'status' }, h('span', {}, tn('titles.streams.visible-of', total, { visible })), hidden, otherShows, ...statuses));
   }
 
   /** An empty or failed picker: icon, title, one line, one action. */
@@ -850,6 +959,11 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
     });
   }
 
+  /** Once the catalog says which names are other shows, their files leave the list (see catalog/other-shows.ts). */
+  const followOtherShows = (found: readonly Source[]) => {
+    if (options.episode) void checkOtherShows(title, found.map((s) => s.stream)).then(() => !controller.signal.aborted && render());
+  };
+
   async function run(): Promise<void> {
     if (!download) {
       void ownFound(title, options.episode)
@@ -857,6 +971,7 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
           own = found;
           ownDone = true;
           render();
+          followOtherShows(found);
         })
         .catch((err: unknown) => {
           // The addons' sources still show: the own servers just add none.
@@ -872,6 +987,7 @@ export function openStreams(title: Title, options: { episode?: EpisodeRef; ctx?:
       if (event.type === 'partial') {
         hiddenTorrents = event.items.filter(({ item }) => !usable(item)).length;
         sources = event.items.filter(({ item }) => usable(item)).map(({ item, origins }) => toSource(item, origins[0]));
+        followOtherShows(sources);
         states.set(event.origin.key, { kind: 'ok', count: event.items.filter((s) => s.origins.some((o) => o.key === event.origin.key)).length });
       } else if (event.type === 'error') {
         states.set(event.origin.key, { kind: 'failed', error: shortError(event.error), cause: event.error });

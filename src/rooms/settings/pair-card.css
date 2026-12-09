@@ -1,0 +1,413 @@
+/* Orbit Connect's pairing card (pair-card.ts): the number to compare in six cells, a thin light along the
+   top edge, and a bar with the countdown and the answers. Tinted by the Look's accent; success, as everywhere,
+   in --color-success. Every colour comes from the theme, so it reads in light themes too. */
+.pair-card {
+  --pair-glass: color-mix(in srgb, var(--color-text) 4%, var(--color-bg));
+  --pair-edge: color-mix(in srgb, var(--color-text) 11%, transparent);
+  --pair-cell: color-mix(in srgb, var(--color-text) 5%, transparent);
+  --pair-cell-edge: color-mix(in srgb, var(--color-text) 12%, transparent);
+  --pair-tone: var(--color-accent);
+  position: relative;
+  container-type: inline-size;
+  max-width: 520px;
+  border-radius: var(--radius-xl);
+  background:
+    radial-gradient(120% 80% at 50% -20%, color-mix(in srgb, var(--pair-tone) 9%, transparent), transparent 60%),
+    linear-gradient(180deg, var(--pair-glass), color-mix(in srgb, var(--color-bg) 92%, black));
+  box-shadow:
+    inset 0 0 0 1px var(--pair-edge),
+    inset 0 1px 0 color-mix(in srgb, var(--color-text) 8%, transparent),
+    0 24px 60px -32px color-mix(in srgb, var(--pair-tone) 28%, transparent),
+    0 12px 32px -16px rgb(0 0 0 / 0.45);
+  overflow: hidden;
+  transition: box-shadow var(--duration-enter) var(--ease);
+}
+
+.pair-card[hidden] {
+  display: none;
+}
+
+.pair-card:focus {
+  outline: none;
+}
+
+/* Focus lands on the card when the button that had it goes (an answer given): a quiet ring in the card's own tone. */
+.pair-card:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--pair-tone) 70%, transparent);
+  outline-offset: 3px;
+}
+
+:root[data-theme='light'] .pair-card {
+  background:
+    radial-gradient(120% 80% at 50% -20%, color-mix(in srgb, var(--pair-tone) 10%, transparent), transparent 60%),
+    linear-gradient(180deg, var(--color-panel), color-mix(in srgb, var(--color-bg) 94%, var(--color-text)));
+  box-shadow:
+    inset 0 0 0 1px var(--pair-edge),
+    0 24px 50px -30px color-mix(in srgb, var(--pair-tone) 40%, transparent),
+    0 10px 24px -16px rgb(0 0 0 / 0.18);
+}
+
+.pair-card[data-phase='paired'] {
+  --pair-tone: var(--color-success);
+}
+
+.pair-card[data-phase='waiting'] {
+  /* Waiting isn't the accent's moment: with a red accent it would read as an alarm just before success. */
+  --pair-tone: color-mix(in srgb, var(--color-text) 60%, var(--color-accent));
+}
+
+.pair-card:is([data-phase='stopped'], [data-phase='expired']) {
+  --pair-tone: color-mix(in srgb, var(--color-text) 30%, transparent);
+}
+
+/* The thin light along the top edge: still, brighter in the middle; a glint runs along it on arrival and on success. */
+.pair-card-rim {
+  position: absolute;
+  inset: 0 var(--radius-xl) auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--pair-tone) 55%, transparent), transparent);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pair-card-glint {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 30%, color-mix(in srgb, white 85%, var(--pair-tone)) 50%, transparent 70%);
+  opacity: 0;
+}
+
+.pair-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-6) var(--space-5);
+}
+
+.pair-card p {
+  margin: 0;
+}
+
+.pair-card-title {
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  color: var(--color-text);
+  unicode-bidi: plaintext;
+}
+
+.pair-card-hint:empty {
+  display: none;
+}
+
+.pair-card-hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  text-wrap: pretty;
+}
+
+.pair-card[data-phase='stopped']:not([data-calm]) .pair-card-hint {
+  color: var(--color-danger-text);
+}
+
+/* The six cells. Their size follows the card's width, so a narrow window still fits all six. */
+.pair-stage {
+  --cell: clamp(36px, 12.5cqi, 54px);
+  position: relative;
+  display: flex;
+  justify-content: flex-start;
+  margin-top: var(--space-4);
+  min-height: calc(var(--cell) * 1.15);
+}
+
+.pair-cells {
+  display: flex;
+  align-items: center;
+  gap: clamp(5px, 1.6cqi, 10px);
+}
+
+.pair-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--cell);
+  height: calc(var(--cell) * 1.15);
+  border-radius: clamp(9px, 2.6cqi, 13px);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-text) 7%, transparent), var(--pair-cell));
+  box-shadow:
+    inset 0 0 0 1px var(--pair-cell-edge),
+    inset 0 1px 0 color-mix(in srgb, var(--color-text) 10%, transparent);
+  overflow: hidden;
+  transition:
+    background var(--duration-popover) var(--ease),
+    box-shadow var(--duration-popover) var(--ease);
+}
+
+.pair-digit {
+  position: relative;
+  grid-area: 1 / 1;
+  font-family: var(--font-mono);
+  font-size: calc(var(--cell) * 0.5);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--color-text);
+  transition: color var(--duration-popover) var(--ease);
+}
+
+/* The light that moves along as the digits arrive. */
+.pair-cell-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--pair-tone) 75%, transparent),
+    inset 0 0 18px color-mix(in srgb, var(--pair-tone) 28%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The light that sweeps through each cell when the numbers are confirmed, clipped to its corners. */
+.pair-cell-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, white 55%, var(--pair-tone)) 50%, transparent 75%);
+  opacity: 0.55;
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+
+:root[data-theme='light'] .pair-card-glint {
+  background: linear-gradient(90deg, transparent 30%, var(--pair-tone) 50%, transparent 70%);
+}
+
+:root[data-theme='light'] .pair-cell-sheen {
+  background: linear-gradient(100deg, transparent 25%, color-mix(in srgb, var(--pair-tone) 45%, transparent) 50%, transparent 75%);
+}
+
+.pair-dash {
+  width: clamp(8px, 2.4cqi, 14px);
+  height: 2px;
+  margin-inline: clamp(1px, 0.6cqi, 4px);
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--color-text) 28%, transparent);
+}
+
+/* Confirmed here: the cells take the accent while the other device's person answers. */
+.pair-card[data-phase='waiting'] .pair-cell {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pair-tone) 11%, transparent), color-mix(in srgb, var(--pair-tone) 4%, transparent));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--pair-tone) 38%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--color-text) 10%, transparent);
+}
+
+.pair-card[data-phase='paired'] .pair-cell {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 30%, transparent), color-mix(in srgb, var(--color-success) 14%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-success) 65%, transparent);
+}
+
+.pair-card[data-phase='paired'] .pair-digit {
+  color: color-mix(in srgb, var(--color-success) 55%, var(--color-text));
+}
+
+.pair-card[data-phase='expired'] .pair-cell {
+  opacity: 0.55;
+}
+
+/* Paired: a ring and a check, where the cells were. */
+.pair-done {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.pair-done[hidden] {
+  display: none;
+}
+
+.pair-mark {
+  width: calc(var(--cell) * 0.95);
+  height: calc(var(--cell) * 0.95);
+  flex: none;
+  fill: none;
+  stroke: var(--color-success);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pair-ring {
+  stroke-width: 2.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transform: rotate(-90deg);
+  transform-origin: 24px 24px;
+  fill: color-mix(in srgb, var(--color-success) 12%, transparent);
+}
+
+.pair-tick {
+  stroke-width: 3;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+.pair-done-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pair-done-label {
+  font-size: var(--font-size-lg);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.pair-done-who {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  unicode-bidi: plaintext;
+}
+
+/* The bar: what's going on, and the answers. */
+.pair-card-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-5);
+  border-top: 1px solid var(--pair-edge);
+  background: color-mix(in srgb, var(--color-text) 3%, transparent);
+}
+
+.pair-card-lock {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  color: var(--color-text-muted);
+}
+
+.pair-card:is([data-phase='stopped'], [data-phase='expired']) .pair-card-lock {
+  opacity: 0.55;
+}
+
+.pair-card[data-phase='paired'] .pair-card-lock {
+  color: var(--color-success);
+  background: color-mix(in srgb, var(--color-success) 14%, transparent);
+}
+
+.pair-card-lock svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pair-card-status {
+  flex: 1;
+  min-width: 10ch;
+}
+
+.pair-card-label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.pair-card-line {
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+  unicode-bidi: plaintext;
+}
+
+.pair-card-line:empty {
+  display: none;
+}
+
+.pair-card-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.pair-card-actions:empty {
+  display: none;
+}
+
+/* Narrow: the answers go under the status, side by side. */
+@container (max-width: 400px) {
+  .pair-card-main {
+    padding-inline: var(--space-4);
+  }
+
+  .pair-card-bar {
+    padding-inline: var(--space-4);
+  }
+
+  .pair-card-actions {
+    flex-basis: 100%;
+  }
+
+  .pair-card-actions .button {
+    flex: 1;
+    height: auto;
+    min-height: var(--control-compact);
+    padding-block: var(--space-2);
+    white-space: normal;
+  }
+}
+
+.pair-card-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Signs of life. Connecting: a faint dot in each cell, so they read as "on its way", not "type here".
+   Waiting: the rim breathes while the other device's person answers. Held still with reduced motion. */
+.pair-card[data-phase='connecting'] .pair-cell::before {
+  content: '';
+  grid-area: 1 / 1;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-text) 22%, transparent);
+  animation: pair-dot 1.4s ease-in-out infinite;
+}
+
+.pair-card[data-phase='connecting'] .pair-cell:nth-child(2)::before { animation-delay: 0.1s; }
+.pair-card[data-phase='connecting'] .pair-cell:nth-child(3)::before { animation-delay: 0.2s; }
+.pair-card[data-phase='connecting'] .pair-cell:nth-child(5)::before { animation-delay: 0.3s; }
+.pair-card[data-phase='connecting'] .pair-cell:nth-child(6)::before { animation-delay: 0.4s; }
+.pair-card[data-phase='connecting'] .pair-cell:nth-child(7)::before { animation-delay: 0.5s; }
+
+.pair-card[data-phase='waiting'] .pair-card-rim {
+  animation: pair-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes pair-dot {
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+@keyframes pair-breathe {
+  50% { opacity: 0.35; }
+}
+
+:root[data-motion='reduce'] .pair-card .pair-cell::before,
+:root[data-motion='reduce'] .pair-card .pair-card-rim {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full']) .pair-card .pair-cell::before,
+  :root:not([data-motion='full']) .pair-card .pair-card-rim {
+    animation: none;
+  }
+}

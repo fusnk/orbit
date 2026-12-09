@@ -45,6 +45,7 @@ export const settingshome: Catalog<typeof source> = {
   'settingshome.updates.idle-manual-auto': 'Orbit בודק רק כשמבקשים, ומתקין עדכון כשיוצאים ממנו.',
   'settingshome.updates.checking': 'בודק עדכונים…',
   'settingshome.updates.up-to-date': 'Orbit מעודכן.',
+  'settingshome.updates.no-build': 'עדיין אין עדכון למחשב הזה. Orbit יבדוק שוב מאוחר יותר.',
   'settingshome.updates.downloading': 'מוריד את Orbit {version}…',
   'settingshome.updates.failed': 'לא הצלחנו לבדוק עדכונים. אפשר לנסות שוב מאוחר יותר.',
   'settingshome.updates.download-failed': 'לא הצלחנו להוריד את Orbit {version}. Orbit ינסה שוב מאוחר יותר.',

@@ -78,6 +78,6 @@ export const avatars: Record<keyof typeof en, string> = {
   'profile.stats.watchlist': 'Para ver',
   'profile.stats.watching': 'Assistindo',
   'profile.stats.completed': 'Concluídos',
-  'profile.stats.hours': 'Horas assistidas',
+  'profile.stats.hours': 'Horas',
   'profile.stats.open-named': 'Abrir {tab} em Minha biblioteca',
 };

@@ -5,12 +5,17 @@
  * group, favourites can be put in order (see favourites-order.ts); the groups
  * themselves can be put in order, hidden or locked (see groups.ts).
  */
+import { normalize } from '../../catalog/search';
+import { westernDigits } from '../../catalog/search-intent';
+import { isShown } from '../../lib/shown';
 import { locale, t, tn } from '../../i18n';
 import { gateLiveTv } from '../profiles/parental';
-import { VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
+import { onBack } from '../../app/back';
+import { VIEW_HIDDEN, VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
 import type { Title } from '../../catalog/titles';
 import { icon } from '../../components/icons';
 import { withContextMenu } from '../../components/menu';
+import { scrollFade } from '../../components/scroll-fade';
 import { createTextField } from '../../components/text-field';
 import { toast } from '../../components/toast';
 import { h } from '../../lib/dom';
@@ -96,6 +101,29 @@ const groupFocusId = (ref: GroupRef): string => (typeof ref === 'string' ? `grou
 const SAVE_ORDER_MS = 400;
 /** How long typing in the search pauses before the channels are filtered. */
 const SEARCH_MS = 150;
+/** How often a page left open checks for sources whose guide is due a refresh. */
+const STALE_CHECK_MS = 60 * 60_000;
+/** After a check that failed (no network yet), how soon it's tried again. */
+const STALE_RETRY_MS = 5 * 60_000;
+/** When sources were last checked for a refresh (opening the page, or the hourly check while it stays open). */
+let staleCheckedAt = 0;
+function refreshStale(): void {
+  // Counted once it worked: back from the tray with the network still down, it's tried again in a few minutes.
+  const asked = Date.now();
+  staleCheckedAt = asked - STALE_CHECK_MS + STALE_RETRY_MS;
+  void refreshStaleTvSources().then(
+    () => (staleCheckedAt = asked),
+    () => {},
+  );
+}
+
+/** Each channel's name as searched (see `normalize`), worked out once: a playlist can hold tens of thousands. */
+const searchNames = new WeakMap<object, string>();
+function searchName(channel: { name: string }): string {
+  let found = searchNames.get(channel);
+  if (found === undefined) searchNames.set(channel, (found = normalize(westernDigits(channel.name))));
+  return found;
+}
 
 export const liveRoom: Room = {
   id: 'live',
@@ -105,7 +133,7 @@ export const liveRoom: Room = {
     return gateLiveTv(ctx, () => livePage(ctx));
   },
   onShow() {
-    void refreshStaleTvSources().catch(() => {});
+    refreshStale();
   },
 };
 
@@ -117,6 +145,8 @@ function livePage(ctx: RoomContext): HTMLElement {
   let editing = false;
   let group: GroupRef = 'all';
   let query = '';
+  /** The search had punctuation in it: matched as typed (see `searchChanged`). */
+  let literal = false;
   let guide = new Map<string, TvGuide>();
   let shown: TvChannel[] = [];
   /** Every channel the group and search match, in order: what the player surfs through. */
@@ -132,7 +162,11 @@ function livePage(ctx: RoomContext): HTMLElement {
   // Once typing pauses: each redraw filters every channel and asks Rust for the guide of
   // those shown, which with tens of thousands of channels made typing lag.
   const searchChanged = debounce(SEARCH_MS, () => {
-    query = search.value.trim().toLowerCase();
+    // Without accents or case, as Search compares titles: "cesko" finds "Česko", "izle" "TRT İZLE", "2" "MBC ٢".
+    // A search with punctuation in it ("+1", "#", "A&E") is looked for as typed: it's what tells channels apart.
+    const typed = search.value.trim();
+    literal = /[^\p{L}\p{M}\p{N}\s]/u.test(typed);
+    query = literal ? typed.toLocaleLowerCase() : normalize(westernDigits(typed));
     // Typing keeps the guide on the day and time being looked at.
     drawList(true);
   });
@@ -169,6 +203,23 @@ function livePage(ctx: RoomContext): HTMLElement {
   const tools = h('div', { class: 'live-tools' }, nowButton, viewSwitch, search);
   const page = h('div', { class: 'room live' }, h('div', { class: 'live-header' }, h('h1', { class: 'page-title' }, t('browse.nav.live')), tools), body);
   const life = pageLife(page);
+  // The groups fade where more run off their box: a column, or a row of chips in a narrow window (live.css).
+  const rowOfGroups = matchMedia('(max-width: 900px)');
+  const groupsAxis = () => {
+    groups.classList.toggle('scroll-fade', rowOfGroups.matches);
+    groups.classList.toggle('scroll-fade-y', !rowOfGroups.matches);
+  };
+  scrollFade(groups, 'y');
+  groupsAxis();
+  rowOfGroups.addEventListener('change', groupsAxis);
+  life.onDiscard(() => rowOfGroups.removeEventListener('change', groupsAxis));
+  // Another page shown (or this one gone) while editing: Back is that page's again.
+  const leaveEditing = () => editing && setEditing(false);
+  page.addEventListener(VIEW_HIDDEN, leaveEditing);
+  life.onDiscard(() => {
+    page.removeEventListener(VIEW_HIDDEN, leaveEditing);
+    stopEditingBack?.();
+  });
 
   function setView(next: View): void {
     view = next;
@@ -202,7 +253,8 @@ function livePage(ctx: RoomContext): HTMLElement {
     const b = h(
       'button',
       { class: 'live-group', 'aria-current': String(sameGroup(ref, group)), 'data-focus-id': groupFocusId(ref) },
-      h('span', { dir: 'auto' }, name),
+      // Favourites carries the star its channels are marked with, drawn as every icon is.
+      ref === 'favourites' ? h('span', { class: 'live-group-label', dir: 'auto' }, icon('star', { filled: true }), name) : h('span', { dir: 'auto' }, name),
       closed ? h('span', { class: 'count', title: t('livetv.groups.locked'), 'aria-label': t('livetv.groups.locked') }, icon('lock')) : h('span', { class: 'count' }, count.toLocaleString(locale())),
     );
     b.addEventListener('click', () => {
@@ -217,9 +269,9 @@ function livePage(ctx: RoomContext): HTMLElement {
     });
     if (!info) return b;
     return withContextMenu(b, () => [
-      { label: t('livetv.groups.hide', { name }), action: () => toggleHidden(info) },
-      { label: t(info.locked ? 'livetv.groups.unlock' : 'livetv.groups.lock', { name }), action: () => toggleLocked(info) },
-      { label: t('livetv.groups.edit'), action: () => setEditing(true) },
+      { label: t('livetv.groups.hide', { name }), action: () => toggleHidden(info), icon: 'eyeOff' },
+      { label: t(info.locked ? 'livetv.groups.unlock' : 'livetv.groups.lock', { name }), action: () => toggleLocked(info), icon: 'lock' },
+      { label: t('livetv.groups.edit'), action: () => setEditing(true), icon: 'pencil', divider: true },
     ]);
   }
 
@@ -227,14 +279,16 @@ function livePage(ctx: RoomContext): HTMLElement {
     const focused = document.activeElement instanceof HTMLElement && groups.contains(document.activeElement) ? document.activeElement.dataset.focusId : undefined;
     const rowsOf = () => [...groups.querySelectorAll<HTMLElement>('.live-group')];
     const focusedRow = focused?.startsWith('group:') ? rowsOf().findIndex((b) => b.dataset.focusId === focused) : -1;
+    const favourites = channels.filter((c) => c.favourite).length;
+    const listed = groupInfo.groups.filter((g) => !g.hidden);
+    // A group gone (hidden, here or in Edit groups, or its last favourite unstarred): back to all channels. While
+    // editing too: the list redrawn after hiding the group shown said "No channels to show", and still did after Done.
+    const current = group;
+    const stays = current === 'all' || (current === 'favourites' ? favourites > 0 : listed.some((g) => g.name === current.name));
+    if (!stays) group = 'all';
     if (editing) {
       groups.replaceChildren(...groupEditor(groupInfo.groups, { move: moveGroup, toggleHidden, toggleLocked, done: () => setEditing(false) }));
     } else {
-      const favourites = channels.filter((c) => c.favourite).length;
-      const listed = groupInfo.groups.filter((g) => !g.hidden);
-      const current = group;
-      const stays = current === 'all' || (current === 'favourites' ? favourites > 0 : listed.some((g) => g.name === current.name));
-      if (!stays) group = 'all';
       const edit = h('button', { class: 'button live-groups-tool', 'data-focus-id': 'groups:edit' }, icon('pencil'), t('livetv.groups.edit'));
       edit.addEventListener('click', () => setEditing(true));
       const tools = h('div', { class: 'live-groups-tools' }, edit);
@@ -255,11 +309,17 @@ function livePage(ctx: RoomContext): HTMLElement {
     // goes to the next one if that group left (hidden from its menu).
     const target = focused ? groups.querySelector<HTMLElement>(`[data-focus-id="${CSS.escape(focused)}"]`) : null;
     const rows = target || focusedRow < 0 ? [] : rowsOf();
-    (target ?? rows[Math.min(focusedRow, rows.length - 1)])?.focus({ preventScroll: true });
+    // A tool that went (Lock now, once the groups are locked again): Edit groups, beside where it was.
+    const tool = !target && focused?.startsWith('groups:') ? groups.querySelector<HTMLElement>('[data-focus-id="groups:edit"]') : null;
+    (target ?? tool ?? rows[Math.min(focusedRow, rows.length - 1)])?.focus({ preventScroll: true });
   }
 
+  /** While editing groups, Back (Esc) ends editing: it left the page, and the editor was still open on coming back. */
+  let stopEditingBack: (() => void) | undefined;
   function setEditing(on: boolean): void {
     editing = on;
+    stopEditingBack?.();
+    stopEditingBack = on ? onBack(() => setEditing(false)) : undefined;
     body.classList.toggle('editing-groups', on);
     drawGroups();
     groups.querySelector<HTMLElement>(`[data-focus-id="${on ? 'groups:done' : 'groups:edit'}"]`)?.focus({ preventScroll: true });
@@ -343,6 +403,13 @@ function livePage(ctx: RoomContext): HTMLElement {
     );
   }
 
+  /** How long is left of what's on, beside its bar, as a guide says it (redrawn with the list every minute). */
+  function minutesLeft(showing: { start: number; stop: number }): HTMLElement | '' {
+    if (showing.stop <= showing.start) return '';
+    const minutes = Math.max(1, Math.ceil((showing.stop - Date.now() / 1000) / 60));
+    return h('span', { class: 'live-left' }, t('titles.detail.min-left', { minutes }));
+  }
+
   /** Favourites can be put in order while they're all listed (not narrowed by a search). */
   const reordering = () => group === 'favourites' && !query && view === 'list';
 
@@ -357,9 +424,13 @@ function livePage(ctx: RoomContext): HTMLElement {
         { class: 'live-text' },
         h('span', { class: 'live-name', dir: 'auto' }, c.name),
         g?.now ? h('span', { class: 'live-now', dir: 'auto' }, g.now.title) : h('span', { class: 'live-now muted', dir: 'auto' }, c.group ?? ''),
-        g?.now ? progressBar(progressOf(g.now)) : '',
+        g?.now ? h('span', { class: 'live-on' }, progressBar(progressOf(g.now)), minutesLeft(g.now)) : '',
       ),
-      h('span', { class: 'live-next muted' }, g?.next ? t('browse.live.next', { time: clock(g.next.start), title: g.next.title }) : ''),
+      // Next as a column beside what's on, its time over its title as the channel's name is over the programme's,
+      // rather than a lone line at the far end of a wide row.
+      g?.next
+        ? h('span', { class: 'live-next' }, h('span', { class: 'live-next-when' }, `${t('livetv.surf.next')} · ${clock(g.next.start)}`), h('span', { class: 'live-next-title', dir: 'auto' }, g.next.title))
+        : h('span', { class: 'live-next' }),
     );
     play.addEventListener('click', () => playChannel(c, ctx, matches));
     const star = h('button', { class: 'live-star', 'data-focus-id': `${id(c)}:star`, 'aria-pressed': String(c.favourite), title: c.favourite ? t('browse.live.unfavourite') : t('browse.live.favourite'), 'aria-label': t('browse.live.favourite-channel', { name: c.name }) }, icon('star'));
@@ -429,7 +500,7 @@ function livePage(ctx: RoomContext): HTMLElement {
     }
     const current = group;
     const inGroup = current === 'favourites' ? favouritesInOrder(channels) : channels.filter((c) => current === 'all' || c.group === current.name);
-    matches = inGroup.filter((c) => !query || c.name.toLowerCase().includes(query));
+    matches = inGroup.filter((c) => !query || (literal ? c.name.toLocaleLowerCase() : searchName(c)).includes(query));
     if (query && !matches.length) {
       shown = [];
       note.textContent = '';
@@ -533,8 +604,11 @@ function livePage(ctx: RoomContext): HTMLElement {
         ctx.go('settings');
       });
       body.replaceChildren(stateMessage({ icon: 'tv', title: t('states.live.empty-title'), detail: t('browse.live.empty'), action: add }));
+      // List / Guide and Search channels have nothing to act on yet: they looked ready to use.
+      tools.hidden = true;
       return;
     }
+    tools.hidden = false;
     if (!body.contains(groups)) body.replaceChildren(groups, main);
     drawGroups();
     drawList(refresh);
@@ -557,6 +631,9 @@ function livePage(ctx: RoomContext): HTMLElement {
   // Not while the window is minimised or in the tray; it catches up on return.
   const refreshNow = () => {
     if (!page.isConnected || document.hidden) return;
+    // Left open for a day or more (or in the tray), the guide ran out: sources due a refresh are refreshed, as on
+    // opening the page (Rust skips ones refreshed lately). Not while another page shows: opening this one does it.
+    if (isShown(page) && Date.now() - staleCheckedAt > STALE_CHECK_MS) refreshStale();
     if (view === 'list') void loadGuide();
     else if (Date.now() - gridDrawnAt > 15 * 60_000) drawList(true);
     else grid.tick();

@@ -92,6 +92,43 @@ export async function loadedCatalogTitles(): Promise<Title[]> {
   return settled.flat();
 }
 
+/** Popularity looked up for search, by type and id; its own store, so searching doesn't push pages out of `cache`. */
+const popularities = new Map<string, Promise<number | undefined>>();
+const MAX_POPULARITIES = 2000;
+
+/**
+ * How much a title is watched, from its meta (Cinemeta has it there, not in a
+ * search answer); undefined when the meta says nothing. Asked only of the
+ * addons that found it, once a session (a meta already loaded is read
+ * instead). Rejects when none could be asked, so it isn't kept.
+ */
+export function popularityOf(title: Pick<Title, 'type' | 'id' | 'origins'>): Promise<number | undefined> {
+  const key = `${title.type}|${title.id}`;
+  const loaded = cache.get(`meta|${key}`);
+  if (loaded && Date.now() - loaded.at < TTL_MS) return (loaded.value as Promise<Title | null>).then((meta) => meta?.popularity);
+  const known = popularities.get(key);
+  if (known) return known;
+  const req: ResourceRequest = { resource: 'meta', type: title.type, id: title.id };
+  const found = (async () => {
+    const addons = (await usableAddons()).filter((addon) => title.origins.some((origin) => origin.key === addon.key) && isEligible(addon, req));
+    let failure: unknown;
+    for (const addon of addons) {
+      try {
+        const meta = parseWith(MetaResponseSchema, await registry.request(addon, req)).meta;
+        if (meta) return meta.popularity;
+      } catch (err) {
+        failure = err;
+      }
+    }
+    if (failure !== undefined) throw failure;
+    return undefined;
+  })();
+  found.catch(() => popularities.get(key) === found && popularities.delete(key));
+  if (popularities.size >= MAX_POPULARITIES) popularities.delete(popularities.keys().next().value!);
+  popularities.set(key, found);
+  return found;
+}
+
 /**
  * Full details for a title from the first addon (in the user's order) that
  * has them. Resolves null when every addon answered but none knew the title;
@@ -317,6 +354,15 @@ export function withStreamSubtitles(found: readonly Sourced<Subtitle>[], fromStr
     else for (const origin of sub.origins) if (!existing.origins.some((o) => o.key === origin.key)) existing.origins.push(origin);
   }
   return [...merged.values()];
+}
+
+/**
+ * The keys of the usable addons whose manifest id is `id`: the subtitle
+ * addon chosen in Settings is saved by id, which stays the same when it's
+ * reinstalled or configured again (its key doesn't).
+ */
+export async function addonKeysWithId(id: string): Promise<Set<string>> {
+  return new Set((await usableAddons()).filter((addon) => addon.manifest.id === id).map((addon) => addon.key));
 }
 
 /**

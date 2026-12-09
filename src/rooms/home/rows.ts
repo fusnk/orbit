@@ -13,9 +13,11 @@
 import * as v from 'valibot';
 import { settings } from '../../lib/ipc';
 import { activeProfileId } from '../../library/profiles';
+import { GENRES } from '../../catalog/explore';
 import { DEFAULT_MOODS, MOODS } from './moods';
+import { DECADES, MIN_RATINGS, MIX_PICKS, MIX_SPOTLIGHT, PICKS } from './picks';
 
-export const ROW_STYLES = ['poster', 'landscape', 'top10'] as const;
+export const ROW_STYLES = ['poster', 'landscape', 'top10', 'wide'] as const;
 export type RowStyle = (typeof ROW_STYLES)[number];
 
 export interface HomeRow {
@@ -46,6 +48,16 @@ const SourceSchema = v.variant('kind', [
   v.object({ kind: v.literal('library') }),
   v.object({ kind: v.literal('service'), service: v.pipe(v.string(), v.regex(/^[a-z]{1,20}$/)) }),
   v.object({ kind: v.literal('mood'), mood: v.picklist(MOODS) }),
+  // A row picked by hand ("Emmy-winning dramas"), or one built from TMDB's filters (picks.ts); both need TMDB.
+  v.object({ kind: v.literal('pick'), pick: v.picklist(PICKS) }),
+  v.object({
+    kind: v.literal('custom'),
+    media: v.picklist(['movie', 'tv']),
+    genre: v.optional(v.picklist(GENRES.map((g) => g.key))),
+    decade: v.optional(v.picklist(DECADES)),
+    minRating: v.optional(v.picklist(MIN_RATINGS)),
+    sort: v.optional(v.literal('rated')),
+  }),
   // The profile's Jellyfin server: Continue watching, Recently added, or one library (by Jellyfin id).
   v.object({ kind: v.literal('jellyfin'), feed: v.picklist(['resume', 'latest', 'library']), library: v.optional(v.pipe(v.string(), v.regex(/^[0-9a-f]{32}$/))) }),
   // The profile's Plex server: On Deck, Recently added, or one library (by its section key).
@@ -78,8 +90,12 @@ export interface HomeLayout extends RowPrefs {
   half?: string[];
   /** The banner lists what's next beside it, with its age rating and known picture quality. */
   heroNext?: true;
-  /** "Good evening, Sam" above the rows, and tags on cards ("New episode"); both on unless turned off. */
-  greeting?: false;
+  /**
+   * "Good evening, Sam" above the rows: turned on or off in the Home builder, else the Look's own way (Orbit Arc's Home
+   * opens on its banner and rows; the other Looks greet).
+   */
+  greeting?: boolean;
+  /** Tags on cards ("New episode"): on unless turned off. */
   cardTags?: false;
   /** The layout before a preset replaced it, so "Restore previous layout" can bring it back. */
   previous?: SavedLayout;
@@ -138,9 +154,9 @@ function parseOwn(saved: Record<string, unknown>): SavedLayout {
   return { ...parseRowPrefs(saved), styles, added: added.slice(0, MAX_ADDED), ...(half.length ? { half } : {}), ...(saved.heroNext === true ? { heroNext: true as const } : {}), ...shownExtras(saved) };
 }
 
-/** The greeting and card tags when turned off (they're on by default, so only `false` is kept). */
+/** The greeting as chosen (on or off), and card tags when turned off (they're on by default, so only `false` is kept). */
 function shownExtras(saved: Partial<Record<HomeExtra, unknown>>): Pick<HomeLayout, HomeExtra> {
-  return { ...(saved.greeting === false ? { greeting: false as const } : {}), ...(saved.cardTags === false ? { cardTags: false as const } : {}) };
+  return { ...(typeof saved.greeting === 'boolean' ? { greeting: saved.greeting } : {}), ...(saved.cardTags === false ? { cardTags: false as const } : {}) };
 }
 
 /** Home's switches that aren't about rows; presets and Reset leave them as they are. */
@@ -149,10 +165,15 @@ export type HomeExtra = 'greeting' | 'cardTags';
 /** The layout with the greeting or card tags on or off. */
 export function withExtra(layout: HomeLayout, extra: HomeExtra, on: boolean): HomeLayout {
   const next = { ...layout };
-  if (on) delete next[extra];
+  // The greeting's default depends on the Look, so a choice either way is kept.
+  if (extra === 'greeting') next.greeting = on;
+  else if (on) delete next[extra];
   else next[extra] = false;
   return next;
 }
+
+/** Whether Home greets: as chosen in the Home builder, else the Look's way (Orbit Arc doesn't; home.css hides it there too). */
+export const greetingShown = (layout: HomeLayout): boolean => layout.greeting ?? document.documentElement.dataset.nav !== 'arc';
 
 /**
  * A profile's first layout: the old shared order and hidden rows, and for a
@@ -228,12 +249,20 @@ export async function saveLayout(layout: HomeLayout): Promise<void> {
 /**
  * Applies `change` to the saved layout and saves it. The new layout becomes
  * the current one at once, so a change made while this one saves builds on
- * it instead of overwriting it.
+ * it instead of overwriting it. One that can't be saved is dropped again
+ * (unless a newer change already builds on it), as Home and a restart never
+ * see it; the error is passed on.
  */
 export async function updateLayout(change: (layout: HomeLayout) => HomeLayout): Promise<void> {
-  const next = homeLayout().then(change);
+  const before = homeLayout();
+  const next = before.then(change);
   current = next;
-  await persist(await next);
+  try {
+    await persist(await next);
+  } catch (err) {
+    if (current === next) current = before;
+    throw err;
+  }
 }
 
 export async function rowPrefs(): Promise<RowPrefs> {
@@ -359,6 +388,49 @@ export function dashboardLayout(layout: HomeLayout, shown: readonly string[], ma
   };
 }
 
+/** Rows "Mix up my Home" keeps at the top, before its first pick. */
+const MIX_LEAD = 2;
+/** Rows between two of its picks. */
+const MIX_GAP = 2;
+
+/**
+ * "Mix up my Home": slides a few picks (MIX_PICKS) in between the rows as
+ * they're arranged now, after the first two and then every two rows, so
+ * addon catalogs no longer run back to back. Picks already on Home stay
+ * where they are; nothing is hidden or removed. The layout it replaces is
+ * kept for "Restore previous layout" (applying it again keeps the first).
+ */
+export function mixLayout(layout: HomeLayout, shown: readonly string[], makeId: () => string = newRowId): HomeLayout {
+  const { previous, ...own } = layout;
+  const added = [...layout.added];
+  const fresh: string[] = [];
+  const styles = { ...layout.styles };
+  for (const pick of MIX_PICKS) {
+    if (added.length >= MAX_ADDED) break;
+    if (added.some((row) => row.source.kind === 'pick' && row.source.pick === pick)) continue;
+    const id = makeId();
+    added.push({ id, source: { kind: 'pick', pick } });
+    fresh.push(id);
+    if (pick === MIX_SPOTLIGHT) styles[id] = 'wide';
+  }
+  if (!fresh.length) return layout;
+  const kept = keepUnshown(arrange(shown, layout.order), layout.order);
+  const rest = [...kept, ...layout.added.map((row) => row.id).filter((id) => !kept.includes(id))];
+  // Spread among the rows that are showing: hidden ones don't count towards the gaps.
+  const hidden = new Set(layout.hidden);
+  const order: string[] = [];
+  let visible = 0;
+  let next = 0;
+  for (const id of rest) {
+    order.push(id);
+    if (hidden.has(id) || !shown.includes(id)) continue;
+    visible++;
+    if (next < fresh.length && visible >= MIX_LEAD && (visible - MIX_LEAD) % MIX_GAP === 0) order.push(fresh[next++]!);
+  }
+  order.push(...fresh.slice(next));
+  return { ...layout, order, added, styles, previous: previous ?? own };
+}
+
 /** The layout with row `id` at half width or not. */
 export function withHalf(layout: HomeLayout, id: string, on: boolean): HomeLayout {
   const half = (layout.half ?? []).filter((other) => other !== id);
@@ -386,12 +458,22 @@ export function restorePrevious(layout: HomeLayout): HomeLayout {
   return { ...restored, ...shownExtras(layout) };
 }
 
+/** `layout` without the one a preset replaced: a later edit of the rows can't be undone by restoring it. */
+export function withoutPrevious(layout: HomeLayout): HomeLayout {
+  const own = { ...layout };
+  delete own.previous;
+  return own;
+}
+
 /** A first Jellyfin or Plex server puts its "Recently added" row at the end of Home. */
 export async function addServerLatestRow(kind: 'jellyfin' | 'plex'): Promise<void> {
   const shown = knownRows().map((r) => r.id);
   await updateLayout((layout) => {
     if (layout.added.length >= MAX_ADDED || layout.added.some((r) => r.source.kind === kind && r.source.feed === 'latest')) return layout;
     const id = newRowId();
-    return { ...layout, added: [...layout.added, { id, source: { kind, feed: 'latest' } }], order: shown.length ? [...keepUnshown(arrange(shown, layout.order), layout.order), id] : [...layout.order, id] };
+    // Restoring the layout a preset replaced keeps the server's row too.
+    const row: AddedRow = { id, source: { kind, feed: 'latest' } };
+    const previous = layout.previous && { ...layout.previous, added: [...layout.previous.added, row], order: [...layout.previous.order, id] };
+    return { ...layout, ...(previous ? { previous } : {}), added: [...layout.added, row], order: shown.length ? [...keepUnshown(arrange(shown, layout.order), layout.order), id] : [...layout.order, id] };
   });
 }

@@ -79,6 +79,6 @@ export const avatars: Catalog<typeof source> = {
   'profile.stats.watchlist': 'Chci vidět',
   'profile.stats.watching': 'Sleduji',
   'profile.stats.completed': 'Dokončeno',
-  'profile.stats.hours': 'Hodin sledování',
+  'profile.stats.hours': 'Hodin',
   'profile.stats.open-named': 'Otevřít {tab} v Mé knihovně',
 };

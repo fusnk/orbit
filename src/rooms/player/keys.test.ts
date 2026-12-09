@@ -125,3 +125,106 @@ describe('the timing view', () => {
     expect(timingNote()).toBeNull();
   });
 });
+
+describe('Escape while typing in Japanese or Chinese', () => {
+  it('is the field’s (it cancels the candidate word), and closes what’s open otherwise', () => {
+    const backs: string[] = [];
+    const p = Object.assign(target(), { dismiss: () => (backs.push('back'), true) }) as unknown as KeyTarget;
+    const handle = playerKeyHandler(p);
+    handle({ ...press('Escape'), isComposing: true } as KeyboardEvent);
+    expect(backs).toEqual([]);
+    handle(press('Escape'));
+    expect(backs).toEqual(['back']);
+  });
+});
+
+describe('volume keys', () => {
+  it('step on the 5% grid within the limits', async () => {
+    const { nextVolume } = await import('./keys');
+    expect(nextVolume(71, -1, 100)).toBe(70);
+    expect(nextVolume(71, 1, 100)).toBe(75);
+    expect(nextVolume(70, 1, 100)).toBe(75);
+    expect(nextVolume(3, -1, 100)).toBe(0);
+    expect(nextVolume(100, 1, 100)).toBe(100);
+    expect(nextVolume(100, 1, 150)).toBe(105);
+  });
+
+  it('Up and Down (and ← → on the slider) go through stepVolume, never a raw level', () => {
+    const steps: number[] = [];
+    const levels: number[] = [];
+    const p = Object.assign(target(), { stepVolume: (d: 1 | -1) => steps.push(d), setVolume: (l: number) => levels.push(l), status: () => ({ paused: false, muted: true, volume: 71 }) }) as unknown as KeyTarget;
+    const handle = playerKeyHandler(p);
+    handle(press('ArrowDown'));
+    handle(press('ArrowUp'));
+    expect(steps).toEqual([-1, 1]);
+    expect(levels).toEqual([]);
+  });
+});
+
+describe('arrows after the bars fade with a control focused', () => {
+  it('seek again instead of moving the hidden focus; with the bars showing they move between controls', () => {
+    const button = { focused: 'Play' };
+    const bar = { contains: (el: unknown) => el === button };
+    const base = { bar, top: { contains: () => false }, panel: { contains: () => false }, timeline: { contains: () => false } };
+    vi.stubGlobal('document', { activeElement: button, body: {} });
+    try {
+      const hidden = Object.assign(target(), base, { controlsHidden: () => true });
+      playerKeyHandler(hidden as unknown as KeyTarget)(press('ArrowRight'));
+      expect(hidden.seeks).toEqual([10]);
+      const shown = Object.assign(target(), base, { controlsHidden: () => false });
+      playerKeyHandler(shown as unknown as KeyTarget)(press('ArrowRight'));
+      expect(shown.seeks).toEqual([]);
+    } finally {
+      vi.stubGlobal('document', { activeElement: null, body: {} });
+    }
+  });
+});
+
+describe('a panel’s own key in the player', () => {
+  it('closes the panel it opened (C, T), as A and ? do; other letters stay the panel’s', () => {
+    const opened: string[] = [];
+    const item = { an: 'item in the panel' };
+    const panel = { contains: (el: unknown) => el === item };
+    const p = Object.assign(target(), {
+      panel,
+      bar: { contains: () => false },
+      top: { contains: () => false },
+      timeline: { contains: () => false },
+      view: { contains: () => true },
+      openTracks: () => opened.push('tracks'),
+      openTranscript: () => opened.push('transcript'),
+      setFullscreen: () => opened.push('fullscreen'),
+      fullscreen: () => false,
+    }) as unknown as KeyTarget;
+    const handle = playerKeyHandler(p);
+    vi.stubGlobal('document', { activeElement: item, body: {} });
+    try {
+      const inPanel = (key: string) => ({ ...press(key), target: item }) as unknown as KeyboardEvent;
+      handle(inPanel('c'));
+      handle(inPanel('t'));
+      handle(inPanel('f'));
+    } finally {
+      vi.stubGlobal('document', { activeElement: null, body: {} });
+    }
+    expect(opened).toEqual(['tracks', 'transcript']);
+  });
+});
+
+describe('holding Escape', () => {
+  it('closes one thing, not every panel level and then full screen as the key repeats', () => {
+    const done: string[] = [];
+    let level = 2;
+    const own: Record<string, unknown> = {
+      panelOpen: () => level > 0,
+      panelBack: () => (done.push('up'), level--),
+      fullscreen: () => true,
+      setFullscreen: () => done.push('windowed'),
+    };
+    const base = target();
+    const p = new Proxy(base, { get: (obj, prop) => own[prop as string] ?? Reflect.get(obj, prop) }) as unknown as KeyTarget;
+    const handle = playerKeyHandler(p);
+    handle(press('Escape'));
+    for (let i = 0; i < 5; i++) handle(press('Escape', true));
+    expect(done).toEqual(['up']);
+  });
+});

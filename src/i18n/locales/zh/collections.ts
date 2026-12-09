@@ -123,7 +123,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': "粘贴合集文件",
   'collections.import.read': "读取",
   'collections.import.choose': "选择文件…",
-  'collections.import.too-large': "该文件太大（合集文件应小于 2 MB）。",
+  'collections.import.too-large': "该文件太大（合集文件应小于 8 MB）。",
   'collections.import.not-json': "这不是 Orbit 能读取的合集文件。",
   'collections.import.not-collections': "该文件中没有合集。",
   'collections.import.found.one': "此文件中有 {count} 个合集。选择要添加的合集。",

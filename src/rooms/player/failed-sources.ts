@@ -18,7 +18,7 @@ const MAX_FAILURES = 300;
 const MAX_WHERE = 100;
 
 /** How a source failed, as the player's failover tells it (see failover.ts). */
-export const FAILURE_REASONS = ['failed', 'slow', 'stalled', 'placeholder'] as const;
+export const FAILURE_REASONS = ['failed', 'slow', 'stalled', 'placeholder', 'too-long'] as const;
 export type FailureReason = (typeof FAILURE_REASONS)[number];
 
 /**

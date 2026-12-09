@@ -40,14 +40,15 @@ pub fn launch(cmd: &mut std::process::Command) -> std::io::Result<u32> {
 
 /// Sites the page may send the person to with `open_external`, each with its
 /// subdomains: TMDB's API key page (onboarding), Letterboxd reviews, the
-/// debrid key pages (Settings → Debrid) and the source code (Settings → About).
+/// debrid key pages (Settings → Debrid), Simkl's page for its sign-in code and
+/// the source code (Settings → About).
 /// imdb.com is for a title page's "Open on IMDb": the link is built from a
 /// checked IMDb id (`tt` and digits), never from addon text, and IMDb is where
 /// those ids point, so it opens nothing an addon could choose.
 /// A fixed list, because the page also draws untrusted addon data: if a bug
 /// ever let that reach this command, it still couldn't open an arbitrary site
 /// (or another scheme) in the person's browser.
-const EXTERNAL_HOSTS: &[&str] = &["themoviedb.org", "letterboxd.com", "imdb.com", "real-debrid.com", "torbox.app", "github.com"];
+const EXTERNAL_HOSTS: &[&str] = &["themoviedb.org", "letterboxd.com", "imdb.com", "real-debrid.com", "torbox.app", "simkl.com", "github.com"];
 
 fn allowed_external(url: &Url) -> bool {
     let Some(host) = url.domain() else { return false };

@@ -31,5 +31,9 @@ describe('local files', () => {
     expect(titleFromFileName('Doctor.Who.2005.S01E01.1080p')).toEqual({ name: 'Doctor Who S01E01', year: '2005' });
     // A title that is only a year stays a title.
     expect(titleFromFileName('1917.2019.1080p')).toEqual({ name: '1917', year: '2019' });
+    // A tag that is also a word ("Web", "Proper") is part of the name when the year or episode code comes after it.
+    expect(titleFromFileName('Charlottes.Web.1973.1080p.BluRay')).toEqual({ name: 'Charlottes Web', year: '1973' });
+    expect(titleFromFileName('The.Proper.Way.S01E02.WEB.x264')).toEqual({ name: 'The Proper Way S01E02' });
+    expect(titleFromFileName('Movie.Name.2020.EXTENDED.1080p')).toEqual({ name: 'Movie Name', year: '2020' });
   });
 });

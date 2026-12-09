@@ -26,15 +26,16 @@ export const player = {
   'player.controls.position-value': '{position} of {duration}',
   'player.controls.time-toggle': 'Show time left or elapsed',
   'player.controls.episodes': 'Episodes',
-  'player.controls.speed': 'Playback & picture',
-  'player.controls.speed-value': 'Playback & picture ({speed}×)',
+  'player.controls.speed': 'Speed',
+  'player.controls.speed-value': 'Speed ({speed}×)',
   'player.controls.switch-source': 'Switch source',
-  'player.controls.source': 'Source:',
   'player.controls.info': 'Stream info',
 
   // Loading screen, title line
   'player.loading.episode': 'Season {season}, Episode {episode}',
   'player.loading.from': 'Loading from {addon}…',
+  /** Over the description of the episode before the one starting, when the show was last watched a while ago; {episode} is "S4 · E2 · Its name". */
+  'player.loading.last-time': 'Last time · {episode}',
   'player.badge.live': 'Live',
   'player.badge.catch-up': 'Catch-up',
   'player.badge.trailer': 'Trailer',
@@ -45,6 +46,7 @@ export const player = {
   'player.error.title': 'This source couldn’t be played',
   'player.error.back': 'Back',
   'player.error.another': 'Try another source',
+  'player.misnumbered': 'This file runs {minutes} min, longer than this episode: it may be numbered differently.',
   'player.error.seek': 'Couldn’t seek',
   'player.error.skip': 'Couldn’t skip',
   'player.error.pause': 'Couldn’t pause',
@@ -80,12 +82,14 @@ export const player = {
   'player.presence.movie': 'Movie',
   'player.presence.something': 'something',
   'player.presence.paused-plain': 'Paused',
+  'player.presence.imdb': 'View on IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'That source couldn’t be played. Trying {addon} ({place} of {total})…',
   'player.failover.slow': 'That source took too long to start. Trying {addon} ({place} of {total})…',
   'player.failover.stalled': 'That source stopped loading. Trying {addon} ({place} of {total})…',
-  'player.failover.placeholder': 'That source sent a placeholder, not the video. Trying {addon} ({place} of {total})…',
+  'player.failover.placeholder': 'That copy isn’t ready on your debrid service yet, only its “Not ready yet” clip. Trying {addon} ({place} of {total})…',
+  'player.failover.too-long': 'That file runs about two episodes long. Trying {addon} ({place} of {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'Subtitle timing {delay}',
@@ -200,6 +204,7 @@ export const player = {
   'player.source.failure.slow': 'Couldn’t play · too slow to start',
   'player.source.failure.stalled': 'Couldn’t play · stopped loading',
   'player.source.failure.placeholder': 'Couldn’t play · placeholder clip',
+  'player.source.failure.too-long': 'Skipped · about two episodes long',
   'player.episodes.season-group': 'Season',
   'player.episodes.specials': 'Specials',
   'player.episodes.season': 'Season {number}',
@@ -209,7 +214,6 @@ export const player = {
 
   // Pause screen
   'player.pause.watching': 'You’re watching',
-  'player.pause.episode': 'Season {season}, Episode {episode} · {title}',
   'player.pause.left': '{minutes} min left',
 
   // Resume prompt
@@ -230,6 +234,9 @@ export const player = {
   'player.next-up.finding': 'Next up · finding a source…',
   'player.next-up.countdown': 'Next up · {seconds}s',
   'player.next-up.label': 'Next up',
+  'player.next-up.new-season': 'Season {season} begins',
+  'player.next-up.new-season-countdown': 'Season {season} begins · {seconds}s',
+  'player.next-up.finale-countdown': '{finale} · {seconds}s',
 
   // Torrents
   'player.torrent.looking': 'Looking for people sharing this torrent…',
@@ -288,6 +295,10 @@ export const player = {
   'player.sync.framerate': 'frame rate corrected',
   'player.sync.split': 'adjusted in parts',
   'player.sync.in-sync': 'Already in sync with the video',
+  'player.sync.check.in-sync': 'In sync with this video',
+  'player.sync.check.fits': 'Fits this video · off by {delay}',
+  'player.sync.check.mismatch': 'Timed for another version',
+  'player.sync.check.switched': 'Switched to a subtitle timed for this video',
   'player.sync.auto-done': 'Synced automatically · {result}',
   'player.sync.label': 'Synced',
   'player.sync.error.no-subtitle': 'Choose an added subtitle first.',
@@ -350,5 +361,15 @@ export const player = {
   'player.copy-link.cancel': "Cancel",
   'player.copy-link.copied': "Stream link copied",
   'player.copy-link.failed': "Couldn’t copy the link",
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Content advisory",
+  'player.advisory.nudity': "Nudity",
+  'player.advisory.violence': "Violence",
+  'player.advisory.profanity': "Profanity",
+  'player.advisory.alcohol': "Alcohol/Drugs",
+  'player.advisory.frightening': "Frightening",
+  'player.advisory.severe': "Severe",
+  'player.advisory.moderate': "Moderate",
+  'player.advisory.mild': "Mild",
 
 };

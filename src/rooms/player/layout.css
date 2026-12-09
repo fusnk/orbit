@@ -13,8 +13,14 @@
   --ps-base: 1;
   --ps-size: 1;
   --ps: calc(var(--ps-base) * var(--ps-size));
-  /* Room the bottom controls take: panels, Next Up, Skip and the channel card sit above it. */
-  --player-clear: calc(124px * var(--ps));
+  /* Room the bottom controls take: panels, Next Up, Skip and the channel card sit above it. Each preset
+     keeps its own room (--player-clear-min, the air it leaves above its bar), and the bars' real size
+     (layout.ts measures --player-controls-room and --player-top-room) wins once it's more: a taller bar
+     then pushes them up rather than running under them, keeping --space-5 of air above its top control (at the
+     Compact size Skip recap sat on the time). Before the first measure, the presets' rooms. */
+  --player-clear-min: calc(124px * var(--ps));
+  --player-clear: max(var(--player-clear-min), calc(var(--player-controls-room, 0px) + var(--space-5)));
+  --player-top-clear: max(88px * var(--ps), var(--player-top-room, 0px));
 }
 
 .player[data-size='compact'] {
@@ -23,6 +29,14 @@
 
 .player[data-size='large'] {
   --ps-size: 1.2;
+}
+
+/* Large controls are for a screen across the room. In a window under 660px tall their bars left no room between
+   them: Next Up, sitting on the bottom bar, came up over the top one (large controls at 960×600). Standard there. */
+@media (height < 660px) {
+  .player[data-size='large'] {
+    --ps-size: 1;
+  }
 }
 
 /* ── Sizes (scaled from player.css's values) ──────────────────────────── */
@@ -72,19 +86,32 @@
   height: calc(20px * var(--ps));
 }
 
-.player .source-chip {
-  height: calc(34px * var(--ps));
+.player .source-group {
+  height: calc(42px * var(--ps));
+}
+
+.player .source-group .player-button {
+  width: calc(36px * var(--ps));
+  height: calc(36px * var(--ps));
+}
+
+.player .source-chip-name {
   font-size: calc(var(--font-size-sm) * var(--ps));
+}
+
+.player .source-chip-label {
+  font-size: calc(var(--font-size-2xs) * var(--ps));
 }
 
 .player .player-panel:not(.from-top) {
   bottom: var(--player-clear);
   /* Below the top bar, which grows with the controls (TV's Source chip sat under the panel's top edge). */
-  max-height: calc(100% - var(--player-clear) - 88px * var(--ps) - 8px);
+  max-height: calc(100% - var(--player-clear) - var(--player-top-clear) - var(--space-2));
 }
 
 .player .player-panel.from-top {
-  top: calc(72px * var(--ps));
+  /* It drops from the top bar, over its last 16px (at the default size). */
+  top: calc(var(--player-top-clear) - 16px * var(--ps));
 }
 
 .player .next-up:not(.takeover),
@@ -114,11 +141,41 @@
 }
 
 .layout-badges {
-  margin-right: var(--space-2);
+  margin-inline-end: var(--space-2);
 }
 
 .layout-badges .quality-badge {
-  margin-right: 0;
+  margin-inline-end: 0;
+}
+
+/* Orbit's bar: the buttons at its end in three groups (what's next, picture and sound, the window), a little air
+   and a hairline before the second and third, so a dozen equal icons read as three things. Only after something
+   showing (a film with nothing up next has no first group, and no hairline to open with), and not while the bar is
+   crowded: then the lock gives way (layout.ts) and the groups don't hold. The quality is a fact, not a control: plain
+   quiet text rather than an outlined box among the buttons. */
+.player[data-layout='orbit']:not([data-crowded]) .player-bar-end > :not([hidden]) ~ .bar-group-start:not([hidden]) {
+  position: relative;
+  margin-inline-start: calc(10px * var(--ps));
+}
+
+.player[data-layout='orbit']:not([data-crowded]) .player-bar-end > :not([hidden]) ~ .bar-group-start:not([hidden])::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(-7px * var(--ps));
+  top: 50%;
+  width: 1px;
+  height: calc(18px * var(--ps));
+  background: rgba(255, 255, 255, 0.22);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.player[data-layout='orbit'] .layout-badges .quality-badge {
+  padding: 0;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.72);
+  /* Not upper-cased: "1080p" keeps its small p. */
+  letter-spacing: 0.06em;
 }
 
 .layout-badge {
@@ -236,7 +293,7 @@
 }
 
 .player[data-controls-bg='blur'] {
-  --player-clear: calc(116px * var(--ps));
+  --player-clear-min: calc(116px * var(--ps));
 }
 
 /* ── Title on its own at the top left (Minimal, Compact, TV) ──────────── */
@@ -282,7 +339,7 @@
 /* A Blur plate has an edge, so it reaches up past those buttons (Blur's own padding would leave
    them floating above it, half on the picture, half on a letterboxed film's black bar). */
 .player[data-layout='minimal'][data-controls-bg='blur'] {
-  --player-clear: calc(var(--space-4) * 2 + 96px * var(--ps));
+  --player-clear-min: calc(var(--space-4) * 2 + 96px * var(--ps));
 }
 
 .player[data-layout='minimal'][data-controls-bg='blur'] .player-bottom {
@@ -324,7 +381,7 @@
 /* ── Compact: one slim bar ────────────────────────────────────────────── */
 
 .player[data-layout='compact'] {
-  --player-clear: calc(76px * var(--ps));
+  --player-clear-min: calc(76px * var(--ps));
 }
 
 .player[data-layout='compact'] .player-bottom {
@@ -363,7 +420,7 @@
 /* ── Floating: the controls in a rounded panel above the bottom edge ──── */
 
 .player[data-layout='floating'] {
-  --player-clear: calc(150px * var(--ps));
+  --player-clear-min: calc(150px * var(--ps));
 }
 
 .player[data-layout='floating'] .player-bottom {
@@ -443,6 +500,16 @@
 
 .player[data-layout='streaming'] .player-bar-start > :is(.large, .skip):hover {
   background: rgba(255, 255, 255, 0.18);
+}
+
+/* A window under 1000px has no room beside a panel or Next Up for the transport that Streaming and Cinema centre on
+   the picture: the panel came down over play/pause and the jumps. They step aside while one is open (Space, K and
+   the arrows still play and seek; the panel or the card has the focus). */
+@media (width < 1000px) {
+  /* Open: there and not hidden (has-rules.test.ts: no :not() inside a :has()). */
+  .player:is([data-layout='streaming'], [data-layout='cinema']):is(:has(.player-panel):not(:has(.player-panel[hidden])), :has(.surf-panel):not(:has(.surf-panel[hidden])), :has(.next-up):not(:has(.next-up[hidden]))) .player-bar-start > :is(.large, .skip) {
+    visibility: hidden;
+  }
 }
 
 /* The title, year and runtime and a short description, top left, while paused and at the start. */
@@ -557,7 +624,7 @@
 }
 
 .player[data-layout='theater'] {
-  --player-clear: calc(140px * var(--ps));
+  --player-clear-min: calc(140px * var(--ps));
 }
 
 .player[data-layout='theater'] .player-bottom {
@@ -636,7 +703,7 @@
 
 .player[data-layout='tv'] {
   --ps-base: 1.35;
-  --player-clear: calc(190px * var(--ps));
+  --player-clear-min: calc(190px * var(--ps));
 }
 
 .player[data-layout='tv'] .player-bar {
@@ -718,7 +785,7 @@
    remote reach every control in the same order as in the other layouts. */
 
 .player[data-layout='arc'] {
-  --player-clear: calc(150px * var(--ps));
+  --player-clear-min: calc(150px * var(--ps));
 }
 
 .player[data-layout='arc'] .player-bottom {
@@ -729,6 +796,11 @@
 /* Only for the Gradient background: None and Blur draw their own (Blur's plate also takes its own top padding). */
 .player[data-layout='arc'][data-controls-bg='gradient'] .player-bottom {
   background: linear-gradient(0deg, rgba(0, 0, 0, 0.84), rgba(0, 0, 0, 0.42) 58%, transparent);
+}
+
+/* Skip and Next Up end where the bar's last button ends, not 24px past it. */
+.player[data-layout='arc'] :is(.skip-segment, .next-up:not(.takeover)) {
+  right: var(--space-12);
 }
 
 .player[data-layout='arc'] .player-time {
@@ -937,4 +1009,50 @@
 .player[data-crowded='extras'] .layout-secondary {
   position: absolute;
   visibility: hidden;
+}
+
+/* ── The title's logo in place of its name (title-logo.ts) ──────────────
+   Sized to the line the name would take in each preset, so the bars keep
+   their height: a short mark in the slim bars, a heading in the title blocks.
+   Logos are wide or tall, so both limits apply; the name stays for screen readers. */
+
+.player .player-name:has(> .player-title.has-logo) {
+  align-items: center;
+}
+
+/* It gives way, smaller, when the bar is short of room, so the episode tag beside it stays clear of the buttons. */
+.player .player-title.has-logo {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: visible;
+}
+
+.player .player-title > .title-logo {
+  max-width: min(calc(200px * var(--ps)), 22vw, 100%);
+  max-height: calc(30px * var(--ps));
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.55));
+}
+
+/* Cinema and Arc: the name heads a block of its own above the timeline. */
+.player:is([data-layout='cinema'], [data-layout='arc']) .player-title > .title-logo {
+  max-width: min(calc(280px * var(--ps)), 30vw);
+  max-height: calc(48px * var(--ps));
+  object-position: 0 100%;
+}
+
+/* Streaming: the big title block at the top left. */
+.layout-info-title > .title-logo {
+  max-width: min(calc(420px * var(--ps)), 36vw);
+  max-height: calc(clamp(64px, 11vh, 120px) * var(--ps));
+  margin-bottom: var(--space-2);
+  object-position: 0 100%;
+}
+
+:root[dir='rtl'] :is(.player[data-layout='cinema'] .player-title, .player[data-layout='arc'] .player-title, .layout-info-title) > .title-logo {
+  object-position: 100% 100%;
+}
+
+:root[data-effects='reduced'] .player .title-logo {
+  filter: none;
 }

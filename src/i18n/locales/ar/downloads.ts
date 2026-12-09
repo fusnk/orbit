@@ -86,6 +86,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'سلسلة مفاتيح النظام مقفلة، لذا يتعذّر فتح الرابط المحفوظ.',
   'downloads.error.storage': 'تعذّر على Orbit حفظ بيانات التنزيل.',
   'downloads.error.not-found': 'هذا التنزيل لم يعد موجودًا.',
+  'downloads.error.cloud-gone': 'لم يعد هذا الملف موجودًا في حساب debrid لديك.',
   'downloads.error.missing': 'نُقل الملف أو حُذف. أعد المحاولة لتنزيله من جديد.',
   'downloads.error.invalid': 'لا يمكن تنزيل هذا العنوان.',
   'downloads.error.unknown': 'توقف التنزيل بشكل غير متوقع. حاول مرة أخرى.',

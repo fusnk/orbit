@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 export const showcase: Catalog<typeof source> = {
   // Nastavení → Vzhled → Stránka titulu.
   'showcase.setting.label': 'Stránka titulu',
-  'showcase.setting.hint': 'Klasická drží obrázek v kartě. Showcase ho roztáhne přes celé okno a podrobnosti dá do sekcí pod něj.',
+  'showcase.setting.hint': 'Klasická drží obrázek v kartě. Showcase ho roztáhne přes celé okno a podrobnosti dá do sekcí pod něj. Panel ho dá na list nad rozmazaný obrázek a díly vypíše v seznamu.',
   'showcase.setting.classic': 'Klasická',
   'showcase.setting.showcase': 'Showcase',
+  'showcase.setting.panel': 'Panel',
+  'panel.more': 'další',
   // Úvodní část.
   'showcase.start-episode': 'Spustit S{season} · E{episode}',
   'showcase.ends-at': 'Skončí v {time}',

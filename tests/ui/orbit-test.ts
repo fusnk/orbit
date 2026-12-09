@@ -15,6 +15,10 @@ interface PlayerEvents {
 /** player.html */
 export interface PlayerTest extends PlayerEvents {
   presets: readonly string[];
+  /** player_set_volume calls so far (with `?echo=`). */
+  volumeCalls(): number;
+  /** Every command the player sent so far, in order. */
+  commands(): { cmd: string; args: unknown }[];
 }
 
 /** app.html */

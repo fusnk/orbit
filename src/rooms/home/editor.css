@@ -20,10 +20,47 @@
   gap: var(--space-2);
 }
 
-/* "Half width" when on. */
-.home-row-controls .button[aria-pressed='true'] {
-  background: var(--color-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+/* Up and Down: two small arrows stacked before the name, the same width on every row so names line up. */
+.home-row-order {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  margin-inline-end: var(--space-1);
+}
+
+.home-row-move {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 17px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+.home-row-move .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.home-row-move:hover:not(:disabled),
+.home-row-move:focus-visible {
+  background: var(--color-surface-overlay);
+  color: var(--color-text);
+}
+
+/* The first row can't go up, nor the last down: a gap rather than a button that does nothing. */
+.home-row-move:disabled {
+  visibility: hidden;
+}
+
+/* A row's look ("Posters", "Landscape · Half width"): drawn by settings.css's .setting-value, without its pull past
+   the end edge, since a switch follows it here. */
+.home-row-controls .home-row-look {
+  margin-inline-end: 0;
 }
 
 /* The Dashboard preset and the banner's option, above the rows. */
@@ -71,4 +108,36 @@
 .home-add-message {
   margin: 0;
   text-align: start;
+}
+
+/* "Build your own": Movies or Shows, then its filters as values that open their choices, then Add. */
+.home-build {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  inline-size: 100%;
+}
+
+.home-build-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--space-2) var(--space-4);
+  inline-size: 100%;
+  max-inline-size: 760px;
+}
+
+.home-build-field {
+  display: grid;
+  gap: 4px;
+}
+
+.home-build-label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.home-build-value {
+  justify-content: space-between;
+  inline-size: 100%;
 }

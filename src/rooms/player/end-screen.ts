@@ -8,7 +8,8 @@
  * My Library and Details, and (with banner trailers on) its trailer after a
  * short countdown. A row of other picks below swaps in for it.
  *
- * Series keep Next Up, and so does a film with something queued after it.
+ * Series keep Next Up, and so does a film with something queued after it. A show's
+ * series finale (nothing comes after it) ends here as a film does, for the show.
  * Without TMDB (or with nothing left to suggest) only the card shows.
  *
  * The rating is the profile's own stars (library/ratings.ts), the same ones
@@ -35,8 +36,9 @@ import { onRatingsChange, setUserRating, starFill, userRating } from '../../libr
 import { continueWatching, isWatched } from '../../library/watch';
 import { createHeroTrailer, trailersAllowed } from '../detail/hero-trailer';
 import { BANNER_TRAILER_KEY } from '../detail/trailer-settings';
+import type { EpisodeRef } from '../detail/title-actions';
 import { infoMeta } from './cinema-info';
-import { afterEnd, endPicks, endScreenDue, isFilm, nextInFranchise, type FilmEnd } from './end-screen-rules';
+import { afterEnd, endPicks, endScreenDue, endsOnScreen, nextInFranchise, type FilmEnd } from './end-screen-rules';
 import type { Segment } from './skip';
 import './end-screen.css';
 import { isAndroid } from '../../lib/platform';
@@ -49,7 +51,7 @@ const SAVED_MS = 2500;
 export interface EndScreenHost {
   /** The player root: it gets `end-screen-on` while the screen is up. */
   view: HTMLElement;
-  request(): { title: Title; episode?: unknown; live?: boolean | undefined; replay?: boolean | undefined; trailer?: boolean | undefined; local?: boolean | undefined };
+  request(): { title: Title; episode?: EpisodeRef | undefined; live?: boolean | undefined; replay?: boolean | undefined; trailer?: boolean | undefined; local?: boolean | undefined };
   status(): { timePos: number | null; duration: number | null; paused: boolean };
   started(): boolean;
   /** Whether something plays next (the queue): then Next Up has the end. */
@@ -240,7 +242,7 @@ export function createEndScreen(host: EndScreenHost) {
       others.replaceChildren();
       return;
     }
-    art.replaceChildren(backdropImage(title, 'end-art-image', true));
+    art.replaceChildren(backdropImage(title, 'end-art-image', true, true));
     eyebrow.textContent = picks?.next?.id === title.id ? t('movix.end.next-in', { name: picks.next.collection }) : t('playerlook.end.because', { name: host.request().title.name });
     heading.replaceChildren(titleHeading('h2', 'end-title', title));
     renderMeta(title);
@@ -335,7 +337,7 @@ export function createEndScreen(host: EndScreenHost) {
   function lookUp(): void {
     const request = host.request();
     const { title } = request;
-    if (mode !== 'next' || !isFilm(request) || picks?.for === title.id) return;
+    if (mode !== 'next' || !endsOnScreen(request) || picks?.for === title.id) return;
     picks = { for: title.id, titles: null };
     featured = 0;
     const continuing = new Set(continueWatching().map((entry) => entry.title.id));
@@ -426,7 +428,7 @@ export function createEndScreen(host: EndScreenHost) {
         ({ ended, dismissed } = afterEnd({ ended, dismissed, paused, timePos, duration, inCredits }));
       }
       if (shown || dismissed || mode !== 'next' || host.pip()) return;
-      if (endScreenDue({ film: isFilm(host.request()), upNext: host.hasUpNext(), started: host.started(), ended, timePos: host.status().timePos, segments: host.segments() })) show();
+      if (endScreenDue({ film: endsOnScreen(host.request()), upNext: host.hasUpNext(), started: host.started(), ended, timePos: host.status().timePos, segments: host.segments() })) show();
     },
     /** Whether the screen is up (Next Up, "Skip credits" and the pause screen stand aside). */
     shown: () => shown,

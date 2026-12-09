@@ -16,7 +16,7 @@ export const calendar: Catalog<typeof source> = {
   'calendar.films.connect': 'Hubungkan TMDB untuk melihat tanggal rilis film (Pengaturan → Akun & Layanan).',
   'calendar.films.error': 'Tidak dapat memuat tanggal rilis film.',
   'radar.eyebrow': 'Radar Rilis',
-  'radar.heading': 'Tontonan favorit Anda berikutnya hadir dalam',
+  'radar.heading': 'Tontonan favorit Anda berikutnya segera hadir',
   'radar.subtitle': 'Episode dan film baru, hari demi hari: dari serial yang Anda ikuti hingga yang akan dibicarakan semua orang.',
   'radar.scope.label': 'Rilis yang ditampilkan',
   'radar.scope.for-you': 'Untuk Anda',

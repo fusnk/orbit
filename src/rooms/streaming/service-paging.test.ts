@@ -33,6 +33,7 @@ vi.mock('../../catalog/tmdb', () => ({
     kind === 'movie' ? { titles: page === 1 ? [{ id: 'tt1' }, { id: 'tt2' }] : [{ id: 'tt2' }, { id: 'tt3' }], done: page === 2 } : { titles: [], done: true },
 }));
 vi.mock('../../components/cards', () => ({ asyncRail: () => new FakeEl(), gridSkeletons: () => [], rankedCard: () => new FakeEl() }));
+vi.mock('../../components/scroll-fade', () => ({ scrollFade: (row: unknown) => row }));
 vi.mock('../../lib/art-hue', () => ({ artHue: async () => null }));
 vi.mock('../../lib/dom', () => ({ h: () => new FakeEl() }));
 vi.mock('../../components/state-message', () => ({ errorState: () => new FakeEl(), stateMessage: () => new FakeEl() }));

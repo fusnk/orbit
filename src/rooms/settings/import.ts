@@ -2,28 +2,32 @@
  * Settings → Library → Import: a Letterboxd or Trakt data export (.zip).
  * Rust reads it and matches the titles (see src-tauri/src/import.rs), the
  * page shows what it found, and nothing is saved until the person confirms.
+ * Export, below it, saves watched films and stars for Letterboxd.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from '../../components/toast';
 import { t, tn } from '../../i18n';
 import { h } from '../../lib/dom';
-import { loadLibrary } from '../../library/library';
-import { loadWatch } from '../../library/watch';
+import { letterboxdCsv, letterboxdExportFilms } from '../../catalog/letterboxd-export';
+import { withDialog } from '../../lib/ipc';
+import { libraryEntry, loadLibrary } from '../../library/library';
+import { allUserRatings } from '../../library/ratings';
+import { readWatch, watchHistory, watchRecord } from '../../library/watch';
 import { row } from './playback';
-import { errorText } from '../../components/state-message';
+import { errorText, isOffline } from '../../components/state-message';
+import { emptyImportText, SOURCE_NAMES, unmatchedText, type ImportSummary as Summary } from './import-summary';
 
-interface Summary {
-  source: 'letterboxd' | 'trakt';
-  movies: number;
-  shows: number;
-  episodes: number;
-  watchlist: number;
-  unmatched: number;
-  unmatchedNames: string[];
+/**
+ * Saves what the export brought (Rust), then reads watch history and My Library again. History is read as My
+ * Library's Try again does (`readWatch`): saves still waiting to be written (a full disk, say) stay and are tried
+ * again. Startup's read (`loadWatch`) forgets them, as belonging to another profile, and the place was lost.
+ */
+export async function applyImport(): Promise<void> {
+  await invoke('import_apply');
+  await Promise.all([readWatch(), loadLibrary()]);
 }
 
-const SOURCE_NAMES = { letterboxd: 'Letterboxd', trakt: 'Trakt' } as const;
 /** The largest export Rust reads (src-tauri/src/import.rs `MAX_ZIP`). */
 const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 
@@ -70,7 +74,7 @@ export function importSection(): HTMLElement {
       s.watchlist ? tn('integrations.import.watchlist', s.watchlist) : '',
     ].filter(Boolean);
     if (!found.length) {
-      status.replaceChildren(h('p', { class: 'provider-message' }, t('integrations.import.nothing', { source: SOURCE_NAMES[s.source] })));
+      status.replaceChildren(h('p', { class: 'provider-message' }, emptyImportText(s, isOffline())));
       return;
     }
     const apply = h('button', { class: 'button primary' }, t('integrations.import.import'));
@@ -93,8 +97,7 @@ export function importSection(): HTMLElement {
       if (applying) return;
       applying = true;
       actions.setAttribute('aria-busy', 'true');
-      void invoke('import_apply')
-        .then(() => Promise.all([loadWatch(), loadLibrary()]))
+      void applyImport()
         .then(() => {
           settle(h('p', { class: 'provider-message' }, t('integrations.import.done', { source: SOURCE_NAMES[s.source] })));
           toast(t('integrations.import.done-toast', { source: SOURCE_NAMES[s.source] }));
@@ -106,7 +109,7 @@ export function importSection(): HTMLElement {
     status.replaceChildren(
       h('p', {}, t('integrations.import.summary', { source: SOURCE_NAMES[s.source], found: found.join(', ') })),
       s.unmatched
-        ? h('p', { class: 'muted' }, tn('integrations.import.unmatched', s.unmatched, { names: `${s.unmatchedNames.join(', ')}${s.unmatched > s.unmatchedNames.length ? '…' : ''}` }))
+        ? h('p', { class: 'muted' }, unmatchedText(s))
         : '',
       h('p', { class: 'muted' }, t('integrations.import.kept')),
       actions,
@@ -125,5 +128,43 @@ export function importSection(): HTMLElement {
     ),
     status,
     input,
+  );
+}
+
+/** Export: the profile's watched films and stars as a CSV for Letterboxd's importer (see letterboxd-export.ts). */
+export function exportSection(): HTMLElement {
+  const save = h('button', { class: 'button' }, t('integrations.export.choose'));
+  const status = h('div', { class: 'import-status', role: 'status' });
+  // A flag rather than `disabled` while the dialog is open: disabling the focused button would drop focus to the page.
+  let busy = false;
+  save.addEventListener('click', () => {
+    if (busy) return;
+    const typeOf = (id: string) => watchRecord(id)?.title.type ?? libraryEntry(id)?.title.type;
+    const films = letterboxdExportFilms(watchHistory(), allUserRatings(), typeOf);
+    const parts = letterboxdCsv(films);
+    if (!parts.length) return void status.replaceChildren(h('p', { class: 'provider-message' }, t('integrations.export.nothing')));
+    busy = true;
+    save.setAttribute('aria-busy', 'true');
+    status.replaceChildren();
+    void withDialog('letterboxd_export_save', { parts, utcOffset: new Date().getTimezoneOffset() })
+      .then((path) => {
+        if (!path) return;
+        status.replaceChildren(
+          h('p', { class: 'provider-message' }, t('integrations.export.done', { count: films.length, path })),
+          h('p', { class: 'muted' }, t(parts.length > 1 ? 'integrations.export.upload-parts' : 'integrations.export.upload')),
+        );
+      })
+      .catch((err: unknown) => status.replaceChildren(h('p', { class: 'provider-message' }, t('integrations.export.failed', { error: errorText(err) }))))
+      .finally(() => {
+        busy = false;
+        save.removeAttribute('aria-busy');
+      });
+  });
+  return h(
+    'div',
+    { class: 'export-section' },
+    h('h3', { class: 'settings-subheading' }, t('integrations.export.heading')),
+    row(t('integrations.export.to'), t('integrations.export.to-hint'), save),
+    status,
   );
 }

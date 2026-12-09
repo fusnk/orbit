@@ -157,6 +157,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': '公開時期',
   'explore.filters.any-time': 'すべての期間',
   'explore.filters.decade': '{decade}年代',
+  'explore.filters.years-range': '{from}年〜{to}年',
+  'explore.filters.years-since': '{year}年以降',
+  'explore.filters.years-until': '{year}年まで',
   'explore.filters.year': '年',
   'explore.filters.any-year': 'すべての年',
   'explore.filters.certification': '年齢制限',
@@ -172,4 +175,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'フィルターをクリア',
   'explore.filters.empty': 'これらのフィルターに一致する作品はありません',
   'explore.filters.empty-detail': '条件を緩めるか、いくつかクリアしてみてください。',
+  'explore.for-you.title': 'きっと気に入るはず',
+  'explore.platforms.title': '配信サービスから探す',
+  'explore.themes.label': 'テーマ別の行（{n}）',
+  'explore.talked-about.title': 'みんなが話題にしている',
 };

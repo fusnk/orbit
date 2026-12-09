@@ -46,12 +46,29 @@ const CUT_TOLERANCE = 15;
 /**
  * The three sources, in order of trust: the file's own chapters (exact for
  * this very file), TheIntroDB, then AniSkip. A later source only fills what
- * the earlier ones left open (no overlap, see `merge`); AniSkip's times are
- * dropped when they were taken from a cut of another length.
+ * the earlier ones left open (no overlap, see `merge`); TheIntroDB's and
+ * AniSkip's times are dropped when they were taken from a cut of another length.
  */
 export function aniSkipFits(segments: readonly LooseSegment[], duration: number): LooseSegment[] {
   return segments.filter((s) => !s.length || !(duration > 0) || Math.abs(s.length - duration) <= CUT_TOLERANCE);
 }
+
+/**
+ * TheIntroDB's times are used only when at least half of what was submitted
+ * agrees on them. A single submission scores 0.1 to 0.15; The Office S5E4's
+ * intro (0.45 from 5 submissions) put "Intro" at 1:51 to 2:12 while the
+ * file's opening titles were on screen at 1:03. Well-known episodes score far higher (Breaking Bad
+ * 0.68 to 0.77, Dexter: Resurrection S2 0.82 to 1). With no score (an older
+ * answer), the times are kept.
+ */
+export const MIN_CONFIDENCE = 0.5;
+
+/** TheIntroDB's times for a video of `duration` seconds that fit its cut and are agreed on, ready to merge after the file's chapters. */
+export const introDbSegments = (segments: readonly LooseSegment[], duration: number): Segment[] =>
+  normalize(
+    aniSkipFits(segments, duration).filter((s) => s.confidence == null || s.confidence >= MIN_CONFIDENCE),
+    duration,
+  );
 
 /** AniSkip's times for a video of `duration` seconds, ready to merge after the others. */
 export const aniSkipSegments = (segments: readonly LooseSegment[], duration: number): Segment[] => normalize(aniSkipFits(segments, duration), duration);

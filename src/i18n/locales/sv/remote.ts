@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Mobilfjärrkontroll',
   'remote.settings.enabled': 'Mobilfjärrkontroll',
-  'remote.settings.enabled-hint': 'Styr Orbit från mobilens webbläsare på samma wifi: spela upp, pausa, spola, volym, undertexter, sök och pilar för att navigera. Den är på tills du stänger av den eller stänger Orbit.',
+  'remote.settings.enabled-hint': 'Styr Orbit från telefonens webbläsare på samma wifi, eller titta på själva telefonen: spela, pausa, spola, volym, undertexter, sök och pilar för att navigera. Förblir på, även när Orbit startar om, tills du stänger av det.',
   'remote.settings.scan': 'Skanna med mobilens kamera för att parkoppla den.',
   'remote.settings.or-type': 'Eller öppna {address} på mobilen och ange den här koden:',
   'remote.settings.code': 'Parkopplingskod',

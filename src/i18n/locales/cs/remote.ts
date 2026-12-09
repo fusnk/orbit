@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Ovladač v telefonu',
   'remote.settings.enabled': 'Ovladač v telefonu',
-  'remote.settings.enabled-hint': 'Ovládejte Orbit z prohlížeče v telefonu na stejné Wi-Fi: přehrávání, pozastavení, přetáčení, hlasitost, titulky, hledání a šipky pro pohyb. Zůstane zapnutý, dokud ho nevypnete nebo nezavřete Orbit.',
+  'remote.settings.enabled-hint': 'Ovládejte Orbit z prohlížeče telefonu ve stejné Wi-Fi, nebo sledujte přímo na telefonu: přehrávání, pauza, posun, hlasitost, titulky, hledání a šipky k pohybu. Zůstane zapnuté, i když se Orbit restartuje, dokud ho nevypnete.',
   'remote.settings.scan': 'Pro spárování naskenujte kód fotoaparátem telefonu.',
   'remote.settings.or-type': 'Nebo v telefonu otevřete {address} a zadejte tento kód:',
   'remote.settings.code': 'Párovací kód',

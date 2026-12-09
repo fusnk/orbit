@@ -13,6 +13,12 @@ export const livetv: Catalog<typeof source> = {
   'livetv.surf.until': '{time}까지',
   'livetv.surf.next': '다음',
   'livetv.surf.no-guide': '이 채널의 편성표가 없어요',
+  'livetv.recover.tuning': '채널 연결 중…',
+  'livetv.recover.reconnecting': '다시 연결하는 중…',
+  'livetv.recover.again-in': '{seconds}초 후 다시 시도',
+  'livetv.recover.feed': '다른 스트림 시도 중: {name}',
+  'livetv.recover.failed-title': '{name} 채널을 받을 수 없습니다',
+  'livetv.recover.failed-body': 'Orbit이 약 1분 동안 시도했습니다. 제공업체에 문제가 있거나 채널이 방송 중이 아닐 수 있습니다.',
   // The channel list beside the player
   'livetv.channels.title': '채널',
   'livetv.channels.button': '채널',

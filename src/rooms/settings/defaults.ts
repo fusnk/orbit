@@ -52,7 +52,7 @@ import { LEARN_SKIPS_KEY } from '../player/learned-skips';
 import { countdownSeconds, HWDEC_KEY, parseAutoplayLimit, parseAutoplayMode, parseNextUpAt, parseNextUpStyle, PLAYBACK_SETTINGS } from '../player/next-up';
 import { LEGACY_LOOK_KEY, NEUTRAL, parsePicture, parsePictureQuality, PICTURE_KEY, PICTURE_QUALITY_KEY } from '../player/picture';
 import { AUDIO_DEVICE_PREFIX, AUTO_DEVICE, parseAudioDevice } from '../player/audio-device';
-import { AUTO_SYNC_KEY, DEFAULT_SEEK_STEP, DOUBLE_CLICK_SEEK_KEY, FIX_CAPS_KEY, HDR_KEY, HDR_SUBTITLES_KEY, HOLD_BOOST_KEY, NUMBER_JUMP_KEY, parsePassthrough, parseSeekStep, PASSTHROUGH_KEY, SDH_KEEP_LYRICS_KEY, SEEK_STEP_KEY, SMOOTH_MOTION_PREFIX, STRIP_SDH_KEY, VOLUME_BOOST_KEY, VOLUME_BOOST_LEVEL_PREFIX } from '../player/player-settings';
+import { AUTO_SYNC_KEY, DEFAULT_SEEK_STEP, DOUBLE_CLICK_SEEK_KEY, FIX_CAPS_KEY, HDR_KEY, HDR_SUBTITLES_KEY, HOLD_BOOST_KEY, NUMBER_JUMP_KEY, parsePassthrough, parseSeekStep, PASSTHROUGH_KEY, SDH_KEEP_LYRICS_KEY, SEEK_STEP_KEY, SMOOTH_MOTION_PREFIX, STRIP_SDH_KEY, SUBTITLE_ADDON_KEY, VOLUME_BOOST_KEY, VOLUME_BOOST_LEVEL_PREFIX } from '../player/player-settings';
 import { AI_SUBS_ENABLED_KEY } from '../player/subtitle-translate';
 import { LANGUAGE_SETTINGS, parseAudioLanguage, parseLanguage } from '../player/preferred-language';
 import { PREVIEWS_KEY } from '../player/previews';
@@ -62,7 +62,8 @@ import { ANISKIP_KEY, parseAniSkip, parseSegmentColors, parseSkipButtonDelay, pa
 import { AUDIO_NORMALIZE_KEY, DEFAULT_SUBTITLE_STYLE, saveSubtitleStyle, subtitleStyle, type SubtitleStyle } from '../player/subtitle-style';
 import { AVOID_TRACKS_KEY, DEFAULT_AVOID_WORDS } from '../player/tracks';
 import { parseVolumePopupPosition, VOLUME_POPUP_KEY, VOLUME_POPUP_POSITION_KEY } from '../player/volume-popup';
-import { GENERAL_SETTINGS } from './general';
+import { CONTENT_ADVISORY_KEY } from '../player/content-advisory';
+import { CLOSE_DEFAULT, GENERAL_SETTINGS, parseClose } from './general';
 import { CLOCK_KEY, parseClock, setClock } from '../../lib/clock';
 import { parseWindowMode } from './window-mode';
 
@@ -255,14 +256,14 @@ export const PREFS: Readonly<Record<string, readonly Pref[]>> = {
     plain('pages.clock.label', CLOCK_KEY, 'system', parseClock, () => setClock('system')),
     plain('settings.general.open-to', GENERAL_SETTINGS.openTo, 'home', (v) => (v === 'library' ? 'library' : 'home')),
     plain('settings.general.window', GENERAL_SETTINGS.window, 'maximized', parseWindowMode),
-    plain('settings.general.close', GENERAL_SETTINGS.close, 'quit', (v) => (v === 'tray' ? 'tray' : 'quit')),
+    plain('settings.general.close', GENERAL_SETTINGS.close, CLOSE_DEFAULT, parseClose),
     look('settings.appearance.scale', 'scale'),
     look('settings.appearance.motion', 'motion'),
     look('settings.appearance.effects', 'effects'),
     alerts('alerts.settings.enabled', 'enabled'),
     alerts('alerts.settings.toasts', 'toasts'),
     alerts('alerts.settings.scope', 'scope'),
-    plain('movix.air.setting', AIR_TIMES_KEY, false, bool(false), loadAirTimesSetting),
+    plain('movix.air.setting', AIR_TIMES_KEY, true, bool(true), loadAirTimesSetting),
   ],
   appearance: [
     look('settings.themes.tint', 'tint'),
@@ -270,6 +271,7 @@ export const PREFS: Readonly<Record<string, readonly Pref[]>> = {
     look('settings.appearance.hero', 'heroStyle'),
     look('settings.appearance.hero-overlap', 'heroOverlap'),
     look('settings.appearance.hero-count', 'heroCount'),
+    look('settings.appearance.backdrop', 'settingsBackdrop'),
     look('showcase.setting.label', 'detailLayout'),
     look('settings.appearance.detail-background', 'detailBackground'),
     look('settings.library.logos', 'logos'),
@@ -291,6 +293,7 @@ export const PREFS: Readonly<Record<string, readonly Pref[]>> = {
     fun('fun.settings.quips', 'quips'),
     fun('fun.settings.hints', 'hints'),
     fun('fun.settings.seasonal', 'seasonal'),
+    fun('fun.settings.snow', 'snow'),
     ambient('ambient.settings.after', 'afterMinutes'),
     ambient('ambient.settings.source', 'source'),
     ambient('ambient.settings.clock', 'clock'),
@@ -376,6 +379,7 @@ export const PREFS: Readonly<Record<string, readonly Pref[]>> = {
     plain('settings.playback.volume-popup', VOLUME_POPUP_KEY, false, bool(false)),
     plain('settings.playback.volume-popup-position', VOLUME_POPUP_POSITION_KEY, parseVolumePopupPosition(undefined), parseVolumePopupPosition),
     plain('playerplus.settings.grayscale', GRAYSCALE_PAUSE_KEY, false, bool(false)),
+    plain('settings.player.content-advisory', CONTENT_ADVISORY_KEY, true, bool(true)),
     plain('settings.video.previews', PREVIEWS_KEY, true, bool(true)),
     perProfile('settings.player.rewind', REWIND_CACHE_PREFIX, 'standard', parseRewindCache),
     // Rust checks and writes the external player's choice: shown as changed, never reset from here.
@@ -383,6 +387,7 @@ export const PREFS: Readonly<Record<string, readonly Pref[]>> = {
   ],
   subtitles: [
     plain('settings.subtitles.subtitle-language', LANGUAGE_SETTINGS.subtitle, '', parseLanguage),
+    plain('settings.subtitles.addon', SUBTITLE_ADDON_KEY, '', (v) => (typeof v === 'string' ? v : '')),
     plain('settings.subtitles.forced', LANGUAGE_SETTINGS.forcedOnly, false, bool(false)),
     plain('settings.subtitles.auto-sync', AUTO_SYNC_KEY, false, bool(false)),
     plain('subs.settings.strip-sdh', STRIP_SDH_KEY, false, bool(false)),
@@ -437,8 +442,10 @@ export const PREFS: Readonly<Record<string, readonly Pref[]>> = {
     limit('sources.limits.max-size', 'maxSizeGB'),
   ],
   accounts: [
+    look('titles.settings.taglines', 'taglines'),
     discord('integrations.discord.hide-title', 'hideTitle'),
     discord('integrations.discord.poster', 'poster'),
+    discord('integrations.discord.channel-logo', 'channelLogo'),
     discord('integrations.discord.time', 'time'),
     discord('integrations.discord.while-paused', 'whilePaused'),
     discord('integrations.discord.while-browsing', 'whileBrowsing'),

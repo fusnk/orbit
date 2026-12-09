@@ -72,6 +72,9 @@ export function currentColors(): Colors {
   return { ...base, accent: effectiveAccent(accentChoice, base.accent) };
 }
 
+/** The active theme's id on the root, for what's drawn per theme in CSS (the Settings backdrop, styles.css). */
+const markTheme = () => (document.documentElement.dataset.themeId = activeId);
+
 function applyColors(c: Colors): void {
   const root = document.documentElement;
   root.dataset.theme = isLight(c) ? 'light' : 'dark';
@@ -102,6 +105,7 @@ export async function loadTheme(): Promise<void> {
   fonts = findFontPair(savedFonts).id as FontPairId;
   activeId = (typeof id === 'string' && (findPreset(id) || mine.some((t) => t.id === id)) && id) || DEFAULT_PRESET.id;
   applyColors(activeMine()?.colors ?? findPreset(activeId)!.colors);
+  markTheme();
   applyStyle(currentStyle());
   // Older Orbits saved the theme's own accent with every theme change: that is the theme's colour.
   accentChoice = normalizeAccentChoice(parseAccentChoice(savedAccent) ?? THEME_ACCENT, themeAccent());
@@ -166,6 +170,7 @@ export async function chooseTheme(id: string): Promise<void> {
   const choice = ++choices;
   accentChoice = THEME_ACCENT;
   applyColors(theme.colors);
+  markTheme();
   applyStyle(theme.style);
   showAccent();
   await Promise.all([saveAccentChoice(), settings.set(THEME_KEY, id)]);
@@ -344,6 +349,9 @@ export function currentLook(): Look {
 export function previewLook(look: Look): void {
   holdSeekImages(look);
   applyColors(look.colors);
+  // The saved theme's backdrop only while the draft keeps its colours: under other colours it would be the wrong picture.
+  const saved = activeMine()?.colors ?? findPreset(activeId)?.colors;
+  document.documentElement.dataset.themeId = saved?.bg === look.colors.bg && saved.text === look.colors.text ? activeId : '';
   applyStyle(look.style ?? undefined);
   applyAccent(look.colors.accent);
   applyFonts(look.fonts);
@@ -393,6 +401,7 @@ export async function saveLook(look: Look, themeId: string = activeId): Promise<
   activeId = own.id;
   choices++;
   applyColors(own.colors);
+  markTheme();
   applyStyle(own.style);
   showAccent();
   await Promise.all([saveMine(), settings.set(cssKey(own.id), look.css), setSeekBar(look.seekbar), switching ? settings.set(THEME_KEY, own.id) : undefined]);

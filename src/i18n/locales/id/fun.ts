@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': 'Kolom pencarian yang kosong menampilkan contoh pencarian secara bergantian.',
   'fun.settings.seasonal': 'Sentuhan musiman',
   'fun.settings.seasonal-hint': "Saat Halloween, Thanksgiving, dan Natal: simbol kecil di samping logo, cahaya lebih hangat di Beranda dan halaman judul, film hari raya di Beranda, dan beberapa kalimat pemuatan bertema. Simbol dan cahaya disembunyikan saat Kurangi efek visual aktif.",
+  'fun.settings.snow': "Salju Natal",
+  'fun.settings.snow-hint': "Selama musim Natal, salju turun pelan di atas halaman dan sedikit salju menumpuk di atas poster. Tidak pernah di pemutar. Perlu Sentuhan musiman aktif. Salju berhenti turun saat Kurangi gerakan aktif; keduanya disembunyikan saat Kurangi efek visual aktif.",
   'fun.seasonal.halloween': 'Selamat Halloween',
   'fun.seasonal.winter': 'Selamat berlibur',
   'fun.seasonal.thanksgiving': "Selamat Thanksgiving",

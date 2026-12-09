@@ -45,6 +45,7 @@ export const settingshome: Catalog<typeof source> = {
   'settingshome.updates.idle-manual-auto': 'Orbit söker bara när du ber om det och installerar uppdateringen när du avslutar.',
   'settingshome.updates.checking': 'Söker efter uppdateringar…',
   'settingshome.updates.up-to-date': 'Orbit är uppdaterat.',
+  'settingshome.updates.no-build': 'Det finns ingen uppdatering för den här datorn än. Orbit kollar igen senare.',
   'settingshome.updates.downloading': 'Laddar ner Orbit {version}…',
   'settingshome.updates.failed': 'Kunde inte söka efter uppdateringar. Försök igen senare.',
   'settingshome.updates.download-failed': 'Kunde inte ladda ner Orbit {version}. Orbit försöker igen senare.',

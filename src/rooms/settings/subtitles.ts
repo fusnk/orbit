@@ -38,7 +38,8 @@ import { applySubtitleCss } from '../player/subtitle-css';
 import { onBack } from '../../app/back';
 import { pushLayer } from '../../components/layers';
 import { loadRankingPrefs } from '../detail/ranking-prefs';
-import { AUTO_SYNC_KEY, FIX_CAPS_KEY, parsePassthrough, PASSTHROUGH_KEY, SDH_KEEP_LYRICS_KEY, STRIP_SDH_KEY, type Passthrough } from '../player/player-settings';
+import { AUTO_SYNC_KEY, FIX_CAPS_KEY, parsePassthrough, PASSTHROUGH_KEY, SDH_KEEP_LYRICS_KEY, STRIP_SDH_KEY, SUBTITLE_ADDON_KEY, type Passthrough } from '../player/player-settings';
+import { usableAddons } from '../../catalog/service';
 import { showDependents } from './dependent-rows';
 import { chapter, choices, row, save } from './playback';
 import { aiTranslationSection } from './subtitle-ai';
@@ -104,6 +105,7 @@ function languageList(label: string, key: string, initial: readonly string[], no
     draw(focus);
   };
   const draw = (focus?: string) => {
+    // Up and Down only with something to move past: alone, they were two greyed-out buttons.
     const items = chosen.map((code, i) => {
       const name = languageName(code);
       const up = h('button', { class: 'button', 'data-focus-id': `${code}:up`, disabled: i === 0, 'aria-label': t('settings.library.move-up', { name }) }, t('settings.library.up'));
@@ -112,7 +114,7 @@ function languageList(label: string, key: string, initial: readonly string[], no
       down.addEventListener('click', () => change(chosen.map((c, j) => (j === i + 1 ? code : j === i ? chosen[i + 1]! : c)), `${code}:down`));
       const remove = h('button', { class: 'button icon-only', 'data-focus-id': `${code}:remove`, title: t('homerows.remove-row', { name }), 'aria-label': t('homerows.remove-row', { name }) }, icon('close'));
       remove.addEventListener('click', () => change(chosen.filter((c) => c !== code), 'add'));
-      return h('div', { class: 'language-list-item' }, h('span', { class: 'language-list-name' }, h('span', { class: 'language-list-rank', 'aria-hidden': 'true' }, String(i + 1)), languageFlag(code), name), h('span', { class: 'language-list-controls' }, up, down, remove));
+      return h('div', { class: 'language-list-item' }, h('span', { class: 'language-list-name' }, h('span', { class: 'language-list-rank', 'aria-hidden': 'true' }, String(i + 1)), languageFlag(code), name), h('span', { class: 'language-list-controls' }, ...(chosen.length > 1 ? [up, down] : []), remove));
     });
     const add = h('button', { class: 'button', 'data-focus-id': 'add', disabled: chosen.length >= max, 'aria-haspopup': 'menu' }, icon('plus'), t('pages.subs.add'));
     add.addEventListener('click', () =>
@@ -122,8 +124,12 @@ function languageList(label: string, key: string, initial: readonly string[], no
       ),
     );
     list.replaceChildren(...(items.length ? items : [h('span', { class: 'muted language-list-none' }, none)]), add);
-    // Redrawing loses focus: back to the same control, or Add when it's gone or disabled.
-    const target = focus ? (list.querySelector<HTMLButtonElement>(`[data-focus-id="${CSS.escape(focus)}"]:not(:disabled)`) ?? add) : null;
+    // Redrawing loses focus: back to the same control, or Add when it's gone or disabled. Moved to an end, its Up or
+    // Down is disabled: the other way takes the focus first (as Theme Studio's list does), not Add rows below.
+    const enabled = (id: string) => list.querySelector<HTMLButtonElement>(`[data-focus-id="${CSS.escape(id)}"]:not(:disabled)`);
+    const moved = /^(.+):(up|down)$/.exec(focus ?? '');
+    const otherWay = moved ? enabled(`${moved[1]}:${moved[2] === 'up' ? 'down' : 'up'}`) : null;
+    const target = focus ? (enabled(focus) ?? otherWay ?? add) : null;
     target?.focus({ preventScroll: true });
   };
   draw();
@@ -162,6 +168,45 @@ function devicePicker(key: string, initial: string, outputs: AudioOutputs): HTML
     ),
   );
   return button;
+}
+
+/**
+ * The subtitle addon tried first (Settings → Subtitles): "Any addon", or one
+ * of the installed addons that offer subtitles, saved by manifest id. One
+ * saved but no longer installed stays chosen, noted as not installed.
+ */
+function subtitleAddonPicker(initial: string, addons: readonly { id: string; name: string }[]): HTMLElement {
+  let chosen = initial;
+  const label = t('settings.subtitles.addon');
+  const button = h('button', { class: 'setting-value', 'aria-haspopup': 'menu', 'aria-label': label });
+  const nameOf = (id: string) => (id ? (addons.find((a) => a.id === id)?.name ?? t('settings.subtitles.addon-missing')) : t('settings.subtitles.addon-any'));
+  const draw = () => button.replaceChildren(h('span', { class: 'setting-value-text' }, nameOf(chosen)), icon('chevronRight'));
+  draw();
+  button.addEventListener('click', () =>
+    openMenuFrom(
+      button,
+      [{ id: '', name: t('settings.subtitles.addon-any') }, ...addons].map((addon) => ({
+        label: addon.name,
+        checked: () => addon.id === chosen,
+        action: () => {
+          chosen = addon.id;
+          draw();
+          void save(SUBTITLE_ADDON_KEY, addon.id);
+        },
+      })),
+      'end',
+    ),
+  );
+  return button;
+}
+
+/** The enabled addons that offer subtitles, once each (an addon installed twice shares its id), in the user's order. */
+async function subtitleAddons(): Promise<{ id: string; name: string }[]> {
+  const found = new Map<string, string>();
+  for (const addon of await usableAddons()) {
+    if (addon.manifest.resources.some((r) => r.name === 'subtitles') && !found.has(addon.manifest.id)) found.set(addon.manifest.id, addon.manifest.name);
+  }
+  return [...found].map(([id, name]) => ({ id, name }));
 }
 
 /** Picture & Sound → Audio. */
@@ -233,7 +278,12 @@ export function subtitlesPanel(): HTMLElement {
     settings.get(FIX_CAPS_KEY).catch(() => undefined),
     settings.get(AI_SUBS_ENABLED_KEY).catch(() => undefined),
     settings.get(AI_SUBS_KEY).catch(() => undefined),
-  ]).then(([initial, subtitleLanguage, forcedOnly, autoSync, stripSdh, keepLyrics, fixCaps, aiEnabled, aiPrefs]) => {
+    settings.get(SUBTITLE_ADDON_KEY).catch(() => undefined),
+    subtitleAddons().catch((err: unknown) => {
+      console.warn('Could not list subtitle addons', err);
+      return [];
+    }),
+  ]).then(([initial, subtitleLanguage, forcedOnly, autoSync, stripSdh, keepLyrics, fixCaps, aiEnabled, aiPrefs, subtitleAddon, addons]) => {
     let style = initial;
     const sampleText = `${t('subfonts.line1')}
 ${t('subfonts.line2')}`;
@@ -356,6 +406,7 @@ ${t('subfonts.line2')}`;
           `${t('settings.subtitles.subtitle-language-hint')} ${t('pages.subs.order-hint')}`,
           languageList(t('settings.subtitles.subtitle-language'), LANGUAGE_SETTINGS.subtitle, parseLanguages(subtitleLanguage), t('settings.subtitles.video-default')),
         ),
+        row(t('settings.subtitles.addon'), t('settings.subtitles.addon-hint'), subtitleAddonPicker(typeof subtitleAddon === 'string' ? subtitleAddon : '', addons)),
         row(
           t('settings.subtitles.forced'),
           t('settings.subtitles.forced-hint'),

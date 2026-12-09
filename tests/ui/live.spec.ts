@@ -4,12 +4,13 @@
  * window at its smallest size reaches under a large interface scale.
  */
 import { expect, test } from '@playwright/test';
+import { lookQuery } from './setups';
 
-// The fixture can't zoom the webview, so Couch's 150% at the smallest window (960×600) is a 640×400 page.
-for (const [look, width, height] of [['couch', 640, 400], ['orbit', 1280, 720]] as const) {
+// The fixture can't zoom the webview, so 150% at the smallest window (960×600) is a 640×400 page.
+for (const [look, width, height] of [['largest', 640, 400], ['arc', 1280, 720]] as const) {
   test(`the guide stays inside the window and opens on now (${look}, ${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.goto(`/tests/ui/app.html?room=live&look=${look}&set.live.view="guide"`);
+    await page.goto(`/tests/ui/app.html?room=live&${lookQuery(look)}&set.live.view="guide"`);
     await page.waitForFunction(() => 'orbitTest' in window);
     expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
     const outside = await page.locator('.room.live').evaluate((room) =>
@@ -36,10 +37,10 @@ for (const [look, width, height] of [['couch', 640, 400], ['orbit', 1280, 720]] 
   });
 }
 
-// Couch on a small window (the smallest, a 640×400 page at 150%): the details line was cut to "YES Network ·…", the time lost.
+// The largest type on a small window (the smallest, a 640×400 page at 150%): the details line was cut to "YES Network ·…", the time lost.
 test("a programme's time stays in sight on a narrow window", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 400 });
-  await page.goto('/tests/ui/app.html?room=live&look=couch&set.live.view="guide"');
+  await page.goto(`/tests/ui/app.html?room=live&${lookQuery('largest')}&set.live.view="guide"`);
   await page.waitForFunction(() => 'orbitTest' in window);
   await page.evaluate(() => window.orbitTest.ready);
   await page.locator('.guide-cell').first().focus();
@@ -126,8 +127,10 @@ test("the guide says when it couldn't be read, or has no programmes, with a way 
 });
 
 test('while the channels are read, the page shows placeholders, then the channels', async ({ page }) => {
-  await page.goto('/tests/ui/app.html?room=live&fail.iptv_channels=slow:3000');
+  // Not `room=live`: the fixture opens a room once everything has settled, which is after the slow answer came.
+  await page.goto('/tests/ui/app.html?fail.iptv_channels=slow:3000');
   await page.waitForFunction(() => 'orbitTest' in window);
+  await page.locator('.titlebar [data-room="live"]').click();
   // It was an empty page until they came.
   await expect(page.locator('.live-body .live-row-skeleton').first()).toBeVisible();
   await expect(page.locator('.live-row').first()).toBeVisible({ timeout: 15_000 });
@@ -172,4 +175,95 @@ test('picking another group starts the guide at its first channel', async ({ pag
   await page.locator('.live-group').nth(2).click();
   await page.evaluate(() => window.orbitTest.settled());
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+// The player's LIVE badge is filled with the Look's accent; its text was always white, about 2:1 on Glass's sky blue.
+for (const look of ['glass', 'afterglow', 'arc']) {
+  test(`${look}: the player's LIVE badge reads on its accent`, async ({ page }) => {
+    await page.goto(`/tests/ui/app.html?room=live&look=${look}`);
+    await page.waitForFunction(() => 'orbitTest' in window);
+    await page.evaluate(() => window.orbitTest.ready);
+    await page.locator('.live-row').first().click();
+    const ratio = await page.locator('.player.live .live-badge').evaluate((el) => {
+      const rgb = (c: string) => {
+        const probe = document.createElement('canvas').getContext('2d')!;
+        probe.fillStyle = c;
+        probe.fillRect(0, 0, 1, 1);
+        return [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      };
+      const lum = (c: string) => {
+        const [r, g, b] = rgb(c).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const s = getComputedStyle(el);
+      const [a, b] = [lum(s.color), lum(s.backgroundColor)];
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    expect(ratio).toBeGreaterThanOrEqual(3);
+  });
+}
+
+// The groups run off their box (a row of chips in a narrow window, a column with a long IPTV list): they were cut on a
+// hard line ("Entertainr"), with nothing to say more lies that way. They fade there now, as Home's rows do.
+test('groups that run off their box fade where there are more', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto(`/tests/ui/app.html?room=live&${lookQuery('largest')}`);
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+  const groups = page.locator('.live-groups');
+  await expect(groups).toHaveClass(/(^|\s)scroll-fade(\s|$)/);
+  await expect(groups).toHaveClass(/\bmore-after\b/);
+  await groups.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect(groups).toHaveClass(/\bmore-before\b/);
+  await expect(groups).not.toHaveClass(/\bmore-after\b/);
+  // Wider, the groups are a column again, measured down its height.
+  await page.setViewportSize({ width: 1280, height: 300 });
+  await expect(groups).toHaveClass(/\bscroll-fade-y\b/);
+  await expect(groups).not.toHaveClass(/(^|\s)scroll-fade(\s|$)/);
+  await expect(groups).toHaveClass(/\bmore-after\b/);
+});
+
+// The channel list read as a table of names: what's on had a bar with nothing to say how far in it was. Each row says
+// how long is left of what's on now, beside its bar, as a guide does.
+test("a channel's row says how long is left of what's on", async ({ page }) => {
+  await page.goto('/tests/ui/app.html?room=live');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+  const left = page.locator('.outlet .live-row .live-left').filter({ visible: true }).first();
+  await expect(left).toHaveText(/^\d+ min left$/);
+});
+
+// The Favourites group was named "★ Favourites": a typed star (read out as "black star") where every other icon is drawn.
+test('the Favourites group draws its star, not a typed one', async ({ page }) => {
+  await page.goto('/tests/ui/app.html?room=live');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+  const group = page.locator('.outlet .live-group').filter({ visible: true, hasText: 'Favourites' });
+  await expect(group).not.toContainText('★');
+  await expect(group.locator('svg.icon')).toHaveCount(1);
+});
+
+// Channel names in any script and with any accents: "cesko" found nothing for "Česko", nor "izle" for "TRT İZLE".
+test('channel search ignores accents and case', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/tests/ui/app.html?room=live');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+  await page.getByRole('textbox', { name: 'Search channels' }).click();
+  await page.keyboard.type('ÖRBÏT news');
+  await expect(page.locator('.live-row .live-name')).toHaveText(['Orbit News 24']);
+});
+
+// The guide's details box keeps one height (so the grid never moves under the mouse); before a programme is chosen
+// its one-line hint sat at the top with the rest of the box empty under it, like a box missing its content.
+test("the guide's hint sits in the middle of its box until a programme is chosen", async ({ page }) => {
+  await page.goto('/tests/ui/app.html?room=live&set.live.view="guide"');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready), 'the page settles').toBe(true);
+  const gaps = await page.locator('.guide-detail').filter({ visible: true }).first().evaluate((box) => {
+    const hint = box.querySelector('.muted:only-child')!.getBoundingClientRect();
+    const outer = box.getBoundingClientRect();
+    return { above: hint.top - outer.top, below: outer.bottom - hint.bottom };
+  });
+  expect(Math.abs(gaps.above - gaps.below), JSON.stringify(gaps)).toBeLessThanOrEqual(2);
 });

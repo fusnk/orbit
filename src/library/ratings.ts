@@ -50,6 +50,9 @@ export async function loadRatings(): Promise<void> {
 /** The profile's rating, heart and note for a title, if any. */
 export const userRating = (titleId: string): UserRating | undefined => entries.get(titleId);
 
+/** Every title's rating, heart and note, by title id (Settings → Export). */
+export const allUserRatings = (): [string, UserRating][] => [...entries].map(([id, e]) => [id, { ...e }]);
+
 /** Whether the profile has rated anything with stars. */
 export const hasRatings = (): boolean => [...entries.values()].some((e) => e.rating !== null);
 

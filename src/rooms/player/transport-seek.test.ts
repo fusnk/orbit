@@ -87,6 +87,7 @@ function setup(over: Partial<TransportStatus> = {}) {
     setVolume: () => {},
     segments: () => [],
     timeModeChanged: () => {},
+    moments: () => [],
   });
   const row = transport.seekRow as unknown as FakeElement;
   const bar = row.children[0] as FakeElement;

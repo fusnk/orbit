@@ -2,10 +2,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 // Episode 6 airs at 00:30 on 27 Oct (an exact time): "on the day" is due from midnight for half an hour.
 const at = new Date(2026, 9, 27, 0, 30).getTime();
-vi.mock('../catalog/air-times', () => ({ exactAirTime: (_id: string, season: number, episode: number) => (season === 2 && episode === 6 ? at : undefined), loadAirTimes: async () => true }));
+vi.mock('../catalog/air-times', () => ({ exactAirTime: (_id: string, season: number, episode: number) => (season === 2 && episode === 6 ? at : undefined), loadAirTimes: async () => true, withStreamingDays: <T>(title: T) => title }));
 const invoke = vi.fn(async () => {});
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('../catalog/parental', () => ({ verdictNow: () => 'allowed' }));
+vi.mock('../catalog/parental', () => ({ offeredNow: () => 'allowed' }));
 vi.mock('../catalog/service', () => ({
   loadMeta: async () => ({
     id: 'tt9',

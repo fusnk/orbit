@@ -15,11 +15,24 @@ use crate::check_name;
 #[cfg(not(target_os = "android"))]
 mod backend {
     use keyring::{Entry, Error};
+    use std::sync::OnceLock;
 
-    const SERVICE: &str = "io.github.fusnk.orbit";
+    /// The daily app's identifier, and so its store's name, as it has always been.
+    pub(super) const DAILY: &str = "io.github.fusnk.orbit";
+    static SERVICE: OnceLock<String> = OnceLock::new();
+
+    /// Entries are filed under the app's identifier: a build with its own (a QA build's
+    /// `io.github.fusnk.orbit.qa`) gets its own store, never the daily app's tokens.
+    pub fn use_identifier(identifier: &str) {
+        let _ = SERVICE.set(identifier.to_owned());
+    }
+
+    pub(super) fn service() -> &'static str {
+        SERVICE.get().map_or(DAILY, String::as_str)
+    }
 
     fn entry(name: &str) -> Result<Entry, String> {
-        Entry::new(SERVICE, name).map_err(describe)
+        Entry::new(service(), name).map_err(describe)
     }
 
     /// Some keyring errors carry the secret's bytes (e.g. `BadEncoding`), so errors
@@ -72,6 +85,14 @@ mod backend;
 #[cfg(target_os = "android")]
 pub use backend::plugin as android_plugin;
 
+/// Files this app's secrets under its identifier (called first thing at startup). Android's store is the app's own.
+pub fn use_identifier(identifier: &str) {
+    #[cfg(not(target_os = "android"))]
+    backend::use_identifier(identifier);
+    #[cfg(target_os = "android")]
+    let _ = identifier;
+}
+
 /// Rust-side read used by native features that need a secret.
 pub fn get(name: &str) -> Result<Option<String>, String> {
     check_name(name)?;
@@ -112,6 +133,17 @@ mod tests {
         for bad in ["", &"a".repeat(65), "Data-Key", "a b", "a/b", "a\\b", "a:b", "a\0b", "a\nb", "é", "key*"] {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
+    }
+
+    /// A build with another identifier (QA) must not read the daily app's store; the daily one keeps its name.
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn the_store_is_named_for_the_app_identifier() {
+        assert_eq!(backend::DAILY, "io.github.fusnk.orbit");
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["identifier"], backend::DAILY, "the daily app's identifier names its existing store");
+        use_identifier("io.github.fusnk.orbit.qa");
+        assert_eq!(backend::service(), "io.github.fusnk.orbit.qa");
     }
 
     /// Every entry point refuses a bad name itself, before the OS store is

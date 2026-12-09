@@ -22,6 +22,7 @@ import { zh } from './locales/zh';
 import { segments } from './fun-locales';
 import { LANGUAGES } from './index';
 import { PRESETS } from '../theme/palette';
+import { FONT_PAIRS } from '../theme/fonts';
 
 const placeholders = (text: string) => [...text.matchAll(/\{[^}]*\}/g)].map((m) => m[0]).sort();
 
@@ -59,6 +60,8 @@ const ENGLISH_EVERYWHERE = /^settings\.keys\.|^explore\.award\.|^integrations\.t
 /** Strings the language really writes as English does (loanwords, a TMDB genre name, a feature named in English throughout). */
 const KEPT_IN_ENGLISH: Partial<Record<string, string[]>> = {
   de: ['browse.genre.scifi', 'playerlook.end.trailer-in', 'studio.title'],
+  // The prize's own name, as Indonesian film writing keeps it.
+  id: ['homerows.pill.cannes'],
   it: ['player.controls.pip'],
   nl: ['settings.shortcuts.audio-later'],
   ru: ['studio.title'],
@@ -121,6 +124,16 @@ describe('translations', () => {
     // Built in English (the tests' language), the presets carry the English names.
     expect(PRESETS.map((preset) => preset.name)).toEqual(keys.map((key) => (en as Record<string, string>)[key]));
     expect(PRESETS.map((preset) => preset.name)).toContain('Light');
+  });
+
+  // "Editorial" was written in English in the font choices of every language. Inter, Jakarta, Plex and Grotesk are
+  // typefaces' names; the other pairs are named for a style ("Billboard", "Editorial"), which is translated.
+  it('name every font pair that isn’t a typeface in every language', () => {
+    const typefaces = ['inter', 'jakarta', 'plex', 'grotesk'];
+    const english = en as Record<string, string>;
+    // Built in English (the tests' language), each such label is an English string of the Settings catalog.
+    const untranslated = FONT_PAIRS.filter((pair) => !typefaces.includes(pair.id) && !Object.keys(english).some((key) => key.startsWith('settings.') && english[key] === pair.label));
+    expect(untranslated.map((pair) => pair.id)).toEqual([]);
   });
 
   // Save a card's key can be changed in Settings → Shortcuts, so the hint names no key of its own.

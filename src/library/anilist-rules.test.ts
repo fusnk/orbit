@@ -16,6 +16,13 @@ describe('anime identity', () => {
 });
 
 describe('completed anime episodes', () => {
+  // Kitsu and MAL addons send their titles typed "anime", not "series": those were never sent to AniList.
+  it('sends a Kitsu title typed anime, as one typed series', () => {
+    const anime = { id: title.id, type: 'anime' } as Pick<Title, 'id' | 'type'>;
+    expect(completedAnimeEpisodes(anime, [row(3)], false)).toEqual(completedAnimeEpisodes({ ...anime, type: 'series' }, [row(3)], false));
+    expect(completedAnimeEpisodes(anime, [row(3)], false)).toHaveLength(1);
+  });
+
   it('sends only completed positive episode coordinates and keeps the highest per season', () => {
     expect(completedAnimeEpisodes(title, [row(1), row(4, false), row(3), row(0), row(1, true, 0)], false)).toEqual([{ id: 'kitsu:42', season: 1, episode: 3 }]);
   });

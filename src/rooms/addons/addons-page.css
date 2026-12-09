@@ -7,6 +7,22 @@
   container-type: inline-size;
 }
 
+/* On a wide or 4K window a row's switch and menu ended up a whole screen away from its name: the page
+   stops at 1200px. Up to a wide 1080p window it starts at the gutter, where every other page's title does
+   (centred, it sat 80px in at 1440px); past that it's centred, rather than leaving most of a 4K window empty. */
+.addons-page > * {
+  max-inline-size: 1200px;
+}
+
+/* On a 1440p screen and up it grows with the page as Settings does (settings.css), to the same 1600px: at
+   1200px it sat as a narrow column with most of the window empty either side. */
+@media (min-width: 2000px) {
+  .addons-page > * {
+    max-inline-size: 1600px;
+    margin-inline: auto;
+  }
+}
+
 .addons-page-head .page-title {
   margin-block-end: var(--space-2);
 }

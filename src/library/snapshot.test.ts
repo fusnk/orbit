@@ -15,6 +15,14 @@ describe('library snapshots', () => {
     expect(title.description).toHaveLength(900);
   });
 
+  it('cuts a long description between characters, never inside an emoji (half of one makes Rust refuse the save)', () => {
+    const stored = snapshot({ ...title, description: `${'x'.repeat(599)}🎬 and more` });
+    // What Tauri sends: a lone half is written as a \ud83c escape, which serde_json refuses.
+    expect(JSON.stringify(stored)).not.toMatch(/\\ud[89a-f]/i);
+    expect(stored.meta.description).toBe('x'.repeat(599));
+    expect(snapshot({ ...title, description: `${'x'.repeat(598)}🎬 and more` }).meta.description).toBe(`${'x'.repeat(598)}🎬`);
+  });
+
   it('validates saved addon artwork and rejects malformed title identity', () => {
     const stored = snapshot({ ...title, poster: 'javascript:alert(1)', background: 'http://img.example/a.jpg' });
     const restored = fromSnapshot(v.parse(SnapshotSchema, stored));

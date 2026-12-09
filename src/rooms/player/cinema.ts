@@ -11,6 +11,10 @@
  * Nothing here holds playback state: it reads mpv's last status like the
  * rest of the player. Outside Cinema every part stays hidden.
  */
+import { playedTitle } from '../../catalog/parental';
+import { mediaBadge } from '../../components/media-badge';
+import { pictureKey, QUALITY_KEYS } from '../../lib/badge-pack';
+import type { QualityBadge } from '../../lib/quality-badges';
 import { loadMeta } from '../../catalog/service';
 import { recommendationsFor } from '../../catalog/tmdb';
 import type { Title } from '../../catalog/titles';
@@ -35,7 +39,7 @@ export interface CinemaHost {
   view: HTMLElement;
   /** Buttons Cinema leaves out (the hub, the pills and the keys cover them). */
   extras: readonly HTMLElement[];
-  request(): { title: Title; episode?: EpisodeRef | undefined; source: PlayableSource; live?: boolean | undefined; replay?: boolean | undefined; trailer?: boolean | undefined; local?: boolean | undefined };
+  request(): { title: Title; episode?: EpisodeRef | undefined; source: PlayableSource; live?: boolean | undefined; replay?: boolean | undefined; trailer?: boolean | undefined; local?: boolean | undefined; link?: boolean | undefined };
   status(): { timePos: number | null; duration: number | null; height: number | null };
   /** Whether the Episodes list (the panel or the docked one) is showing. */
   episodesOpen(): boolean;
@@ -110,17 +114,28 @@ export function createCinema(host: CinemaHost) {
     if (open === 'similar' && target !== 'similar') setOpen(null);
   }
 
+  /**
+   * The title the Info row is about: a trailer plays under `trailer:{id}`, and the row (its details, its page) is
+   * about the title itself, as the About sheet is.
+   */
+  const playing = () => playedTitle(host.request());
+  /** A catch-up programme, a pasted link or a file from this PC has no catalog page for Details to open. */
+  const listed = () => {
+    const { replay, link, local } = host.request();
+    return !replay && !link && !local;
+  };
+
   /** The playing title, with the addons' details filled in once looked up (see lookUpDetails). */
   function infoTitle(): Title {
-    const { title } = host.request();
+    const title = playing();
     const full = fullDetails?.for === title.id ? fullDetails.title : null;
     return full ? { ...title, description: title.description ?? full.description, genres: title.genres.length ? title.genres : full.genres, runtime: title.runtime ?? full.runtime, year: title.year ?? full.year, poster: title.poster ?? full.poster } : title;
   }
 
   /** A preview (e.g. from search) may lack the synopsis, genres or runtime: the addons' details have them. */
   function lookUpDetails(): void {
-    const { title } = host.request();
-    if (fullDetails?.for === title.id || (title.description && title.genres.length && title.runtime) || host.request().live) return;
+    const title = playing();
+    if (fullDetails?.for === title.id || (title.description && title.genres.length && title.runtime) || !listed() || host.request().live) return;
     fullDetails = { for: title.id, title: null };
     loadMeta(title.type, title.id)
       .then((full) => {
@@ -157,10 +172,10 @@ export function createCinema(host: CinemaHost) {
           { class: 'cinema-info-meta' },
           ...meta.flatMap((part, i) => [i ? h('span', { class: 'meta-dot', 'aria-hidden': 'true' }, '·') : '', h('span', {}, part)]),
           ageRatingSlot(title, { dot: meta.length > 0 }),
-          h('span', { class: 'cinema-badges' }, ...streamBadges(host.status().height, source, tracks).map((badge) => h('span', { class: 'cinema-badge' }, badge))),
+          h('span', { class: 'cinema-badges' }, ...streamBadges(host.status().height, source, tracks).map((badge) => mediaBadge(pictureKey(badge) ?? QUALITY_KEYS[badge as QualityBadge] ?? null, badge, 'cinema-badge'))),
         ),
       ),
-      h('div', { class: 'cinema-actions' }, host.request().live ? '' : fromStart, details),
+      h('div', { class: 'cinema-actions' }, host.request().live ? '' : fromStart, listed() ? details : ''),
     ];
   }
 

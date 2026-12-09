@@ -73,6 +73,8 @@ export const playerplus = {
   'playerplus.keys.number-jump-keys': '0 – 9',
   'playerplus.keys.hold-boost': 'Play at 2× while held',
   'playerplus.keys.hold-boost-keys': 'Hold {key}',
+  'playerplus.keys.channel-previous': 'Previous channel',
+  'playerplus.keys.channel-next': 'Next channel',
 
   // Lock
   'playerplus.lock.action': 'Lock controls',

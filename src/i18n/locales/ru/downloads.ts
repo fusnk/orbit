@@ -84,6 +84,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'Системная связка ключей заблокирована, поэтому сохранённую ссылку не открыть.',
   'downloads.error.storage': 'Orbit не смог сохранить сведения о загрузке.',
   'downloads.error.not-found': 'Этой загрузки больше нет.',
+  'downloads.error.cloud-gone': 'Этого файла больше нет в вашем debrid-аккаунте.',
   'downloads.error.missing': 'Файл перемещён или удалён. Повторите, чтобы загрузить его заново.',
   'downloads.error.invalid': 'Это нельзя скачать.',
   'downloads.error.unknown': 'Загрузка неожиданно остановилась. Попробуйте ещё раз.',

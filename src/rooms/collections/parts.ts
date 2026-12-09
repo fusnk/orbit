@@ -1,5 +1,6 @@
 /** Pieces the collection pages share: tiles, source names and states, the TMDB hint, playing a franchise in order. */
 import type { RoomContext } from '../../app/router';
+import { shownNow } from '../../catalog/parental';
 import { usableAddons } from '../../catalog/service';
 import { tmdbConnected } from '../../catalog/tmdb';
 import type { Title } from '../../catalog/titles';
@@ -64,12 +65,18 @@ export function statusText(status: SourceStatus): string {
 
 /** A collection's tile: its cover (or a poster from it) and its name. `shape` overrides its own. */
 export function collectionTile(c: Collection, onOpen: () => void, shape: Shape = c.shape): HTMLElement {
-  const art = coverOf(c);
+  const artBox = h('span', { class: 'collection-tile-art', 'aria-hidden': 'true' });
+  // Its own cover, else a poster of a title the profile may see (not a blocked one, nor one over the content limit).
+  const drawArt = () => {
+    const art = coverOf({ ...c, titles: shownNow(c.titles, (title) => title, drawArt) });
+    // The name shown in place of a missing cover is the picture's: screen readers hear the name once, from under it.
+    artBox.replaceChildren(h('span', { class: 'collection-tile-fallback' }, c.name), art ? artImage(art, 'art') : '');
+  };
+  drawArt();
   const tile = h(
     'button',
     { class: `collection-tile ${shape}`, title: c.name, 'data-focus-id': `collection:${c.id}` },
-    // The name shown in place of a missing cover is the picture's: screen readers hear the name once, from under it.
-    h('span', { class: 'collection-tile-art', 'aria-hidden': 'true' }, h('span', { class: 'collection-tile-fallback' }, c.name), art ? artImage(art, 'art') : ''),
+    artBox,
     h('span', { class: 'collection-tile-name' }, c.name),
   );
   tile.addEventListener('click', onOpen);
@@ -130,10 +137,9 @@ export async function queueInOrder(titles: readonly Title[]): Promise<void> {
   let added = 0;
   for (const title of unwatched(titles)) {
     const result = await enqueue(title, null, 'end');
-    if (result === 'full') {
-      toast(t('watching.queue.full'));
-      break;
-    }
+    // Full, or a save that failed (queue.ts says so): that message stays, with no summary over it.
+    if (result === 'full') return toast(t('watching.queue.full'));
+    if (result === 'failed') return;
     if (result === 'added') added++;
   }
   toast(added ? tn('collections.franchise.queued', added) : t('collections.franchise.queued-none'));

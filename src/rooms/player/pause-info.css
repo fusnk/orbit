@@ -1,0 +1,221 @@
+/* ── Pause screen (pause-info.ts) ──────────────────────────────────────
+   A title card over the paused picture. The words sit low on the start
+   side, over a shade that darkens toward that corner, so the picture keeps
+   most of the screen. A small tracked line, the title's logo or its name in
+   the serif display face, the episode's name in italics, the summary and the
+   rating line; along the foot a slim timeline. Light type in every theme: it
+   is always over the dimmed picture. */
+
+.pause-info {
+  --pi-ink: #f2eee8;
+  --pi-muted: rgba(242, 238, 232, 0.68);
+  --pi-faint: rgba(242, 238, 232, 0.18);
+  --pi-serif: 'Fraunces Variable', Georgia, 'IBM Plex Sans Arabic', var(--font-cjk), serif;
+  --pi-inset: clamp(32px, 6vw, 120px);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: clamp(28px, 5vh, 56px);
+  padding: 0 var(--pi-inset) clamp(28px, 5vh, 56px);
+  background:
+    radial-gradient(120% 90% at 0% 100%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.5) 45%, transparent 75%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.6) 0%, transparent 40%),
+    rgba(0, 0, 0, 0.18);
+  color: var(--pi-ink);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 600ms var(--ease),
+    visibility 0s 600ms;
+}
+
+/* Darkest where the text sits: the bottom right when reading right to left. */
+.pause-info:dir(rtl) {
+  background:
+    radial-gradient(120% 90% at 100% 100%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.5) 45%, transparent 75%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.6) 0%, transparent 40%),
+    rgba(0, 0, 0, 0.18);
+}
+
+.player.pause-info-on .pause-info {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 600ms var(--ease);
+}
+
+.player.pause-info-on .player-top,
+.player.pause-info-on .player-bottom,
+.player.pause-info-on .skip-segment {
+  opacity: 0;
+}
+
+.pause-info-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: min(760px, 100%);
+}
+
+/* ── YOU'RE WATCHING · S4 · E3 ── */
+.pause-info-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: var(--space-4);
+  color: var(--pi-muted);
+  font-size: clamp(12px, 0.75vw, 14px);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.pause-info-eyebrow::before {
+  content: '';
+  width: 28px;
+  height: 1px;
+  background: currentColor;
+}
+
+.pause-info-code::before,
+.pause-info-finale::before {
+  content: '·';
+  margin-inline-end: 12px;
+  opacity: 0.6;
+}
+
+.pause-info-finale {
+  color: var(--pi-ink);
+}
+
+.pause-info-title {
+  max-width: 100%;
+  font-family: var(--pi-serif);
+  font-size: clamp(44px, 5vw, 96px);
+  font-weight: 350;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.pause-info-title .title-logo {
+  max-width: min(520px, 100%);
+  max-height: clamp(80px, 14vh, 180px);
+  object-position: 0 100%;
+}
+
+:root[dir='rtl'] .pause-info-title .title-logo {
+  object-position: 100% 100%;
+}
+
+.pause-info-episode {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: var(--space-3);
+  font-family: var(--pi-serif);
+  font-size: clamp(22px, 2vw, 32px);
+  font-style: italic;
+  font-weight: 300;
+  line-height: 1.2;
+}
+
+.pause-info-summary[hidden] {
+  display: none;
+}
+
+.pause-info-summary {
+  display: -webkit-box;
+  max-width: 56ch;
+  margin: var(--space-4) 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: rgba(242, 238, 232, 0.8);
+  font-size: clamp(15px, 1.05vw, 19px);
+  line-height: 1.6;
+}
+
+/* The rating with its logo, the age rating, the genres; hidden while it has none. */
+.pause-info-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: var(--space-5);
+  font-size: clamp(14px, 0.9vw, 18px);
+}
+
+/* The rating's logo grows with the line (it's drawn at a fixed size elsewhere), so it reads at a glance on a big screen. */
+.pause-info-line .rating-mark {
+  width: auto;
+  height: 1.15em;
+}
+
+.pause-info-line:not(:has(.rating-badge, .cert, .pause-info-genres)) {
+  display: none;
+}
+
+.pause-info-genres {
+  color: var(--pi-muted);
+  font-size: clamp(13px, 0.85vw, 16px);
+}
+
+/* Over the picture in every theme: a light theme's dark text would vanish here. */
+.pause-info .rating-value {
+  color: var(--pi-ink);
+}
+
+/* ── 30:30 ━━━━━━──── 52:00 · 22 MIN LEFT · ENDS AT 4:58 PM ──
+   Left to right in every language, as the player's own timeline is (media time isn't mirrored). */
+.pause-info-timeline {
+  display: flex;
+  direction: ltr;
+  align-items: center;
+  gap: 18px;
+  color: var(--pi-muted);
+  font-family: var(--font-mono);
+  font-size: clamp(12px, 0.72vw, 14px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+.pause-info-time:first-child {
+  color: var(--pi-ink);
+}
+
+.pause-info-track {
+  position: relative;
+  flex: 1;
+  height: 1px;
+  background: var(--pi-faint);
+}
+
+.pause-info-track::after {
+  content: '';
+  position: absolute;
+  inset-block-start: -0.5px;
+  inset-inline-start: 0;
+  width: calc(var(--pause-progress, 0) * 100%);
+  height: 2px;
+  background: var(--pi-ink);
+}
+
+/* Words, not a clock: the interface's face (a monospace face draws Arabic or CJK poorly), each in its own direction. */
+.pause-info-rest {
+  padding-inline-start: 6px;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  unicode-bidi: plaintext;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.pause-info-rest:only-child {
+  margin-inline-start: auto;
+}

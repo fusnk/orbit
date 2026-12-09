@@ -56,7 +56,7 @@ vi.mock('../../theme/looks', () => ({
 vi.mock('../../theme/palette', () => ({ COLOR_KEYS: [], findPreset: () => undefined }));
 
 const look = (id: string, name: string) => ({ id, name, theme: 'dark', appearance: { heroStyle: 'card', corners: 'soft' }, nav: { position: 'top', align: 'center' }, player: { preset: 'orbit' } });
-const LOOKS = [look('orbit', 'Orbit'), look('crimson', 'Crimson')];
+const LOOKS = [look('arc', 'Orbit Arc'), look('crimson', 'Crimson')];
 
 const { looksSection } = await import('./looks');
 

@@ -20,7 +20,7 @@ import { settings } from '../../lib/ipc';
 import { ADULT_CONFIRMED } from './install';
 import { actionButton, addonLogo, badgeList } from './parts';
 import { renderReview } from './review';
-import { errorText } from '../../components/state-message';
+import { codedText, errorText } from '../../components/state-message';
 
 /** Manifests fetched at once while checking a bundle. */
 const PARALLEL_CHECKS = 4;
@@ -44,7 +44,11 @@ export function createSharePage(onBack: () => void): HTMLElement {
   const save = actionButton(t('integrations.bundle.save'), () => {
     void saveBundle()
       .then((path) => path && status.replaceChildren(t('integrations.bundle.saved-to', { path })))
-      .catch((err: unknown) => status.replaceChildren(describeAddonError(toAddonError(err))));
+      .catch((err: unknown) => {
+        const error = toAddonError(err);
+        // The file couldn't be written (Rust's `err.file.save`): said as for any other saved file, not as Orbit's own data.
+        status.replaceChildren((error.kind === 'storage' && codedText(error.message)) || describeAddonError(error));
+      });
   }, { class: 'button primary' });
   const copy = actionButton(t('integrations.bundle.copy'), () => {
     void bundleText()
@@ -122,7 +126,10 @@ export function createImportPage(options: ImportOptions): HTMLElement {
   });
 
   const installButton = actionButton('', () => void installPicked(), { class: 'button primary' });
+  /** The picked addons are being installed: the button stays "Installing…" (picking another turned it back on, to install them twice). */
+  let installing = false;
   const updateInstallButton = () => {
+    if (installing) return;
     const count = rows.filter((r) => r.picked && r.ready).length;
     installButton.textContent = count ? tn('integrations.bundle.install-selected', count) : t('integrations.bundle.install-none');
     installButton.disabled = count === 0;
@@ -266,6 +273,7 @@ export function createImportPage(options: ImportOptions): HTMLElement {
     const picked = rows.filter((r) => r.picked && r.ready);
     installButton.disabled = true;
     installButton.textContent = t('integrations.bundle.installing');
+    installing = true;
     let done = 0;
     const failures: string[] = [];
     // One at a time, in the bundle's order, so they land on the list in that order; announced once, at the end.
@@ -284,6 +292,7 @@ export function createImportPage(options: ImportOptions): HTMLElement {
         }
       }
     });
+    installing = false;
     message.classList.toggle('error', failures.length > 0);
     message.textContent = [done ? tn('integrations.bundle.installed', done) : '', ...failures].filter(Boolean).join(' ');
     updateInstallButton();

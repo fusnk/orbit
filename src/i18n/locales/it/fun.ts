@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': "Il campo di ricerca vuoto mostra a rotazione ricerche di esempio.",
   'fun.settings.seasonal': "Tocchi stagionali",
   'fun.settings.seasonal-hint': "Intorno a Halloween, Thanksgiving e Natale: un piccolo simbolo accanto al logo, un bagliore più caldo nella Home e nelle schede, i film della festa nella Home e qualche frase di caricamento a tema. Simbolo e bagliore sono nascosti con Riduci effetti visivi.",
+  'fun.settings.snow': "Neve di Natale",
+  'fun.settings.snow-hint': "Nel periodo natalizio una neve lenta cade sulle pagine e un po’ di neve si posa sui poster. Mai nel lettore. Richiede Tocchi stagionali attivo. La neve smette di cadere con Riduci animazioni; entrambe spariscono con Riduci effetti visivi.",
   'fun.seasonal.halloween': "Buon Halloween",
   'fun.seasonal.winter': "Buone feste",
   'fun.seasonal.thanksgiving': "Buon Ringraziamento",

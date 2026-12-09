@@ -1,13 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const saved = new Map<string, unknown>();
+/** Settings writes fail while this is on (the database couldn't be written). */
+const writes = { fail: false };
 vi.mock('../../lib/ipc', () => ({
-  settings: { get: async (key: string) => saved.get(key) ?? null, set: async (key: string, value: unknown) => void saved.set(key, value) },
+  settings: {
+    get: async (key: string) => saved.get(key) ?? null,
+    set: async (key: string, value: unknown) => {
+      if (writes.fail) throw new Error('database is locked');
+      saved.set(key, value);
+    },
+  },
 }));
 // Slow, like a round trip to Rust.
 vi.mock('../../library/profiles', () => ({ activeProfileId: () => new Promise((resolve) => setTimeout(() => resolve('main'), 5)) }));
 
-import { arrange, dashboardLayout, drawStep, movedOrder, initialLayout, layoutKey, MAX_ADDED, pairHalves, parseLayout, resetArrangement, restorePrevious, styleOf, updateLayout, withExtra, withHalf, withHeroNext } from './rows';
+import { arrange, dashboardLayout, drawStep, greetingShown, homeLayout, mixLayout, movedOrder, initialLayout, layoutKey, MAX_ADDED, pairHalves, parseLayout, resetArrangement, restorePrevious, styleOf, updateLayout, addServerLatestRow, withExtra, withHalf, withHeroNext, withoutPrevious } from './rows';
 
 describe('arrange', () => {
   it('reorders saved rows and keeps unsaved ones in place', () => {
@@ -239,13 +247,26 @@ describe('the Dashboard preset', () => {
 });
 
 describe('the greeting and card tags', () => {
-  it('are on unless turned off, and only "off" is saved', () => {
+  it('card tags are on unless turned off, and only "off" is saved; the greeting keeps either choice', () => {
     expect(parseLayout({}).greeting).toBeUndefined();
     expect(parseLayout({ greeting: false, cardTags: false })).toMatchObject({ greeting: false, cardTags: false });
     expect(parseLayout({ greeting: 'no', cardTags: true })).not.toHaveProperty('greeting');
+    // Its default is the Look's (Orbit Arc doesn't greet), so turned on is kept too.
+    expect(parseLayout({ greeting: true }).greeting).toBe(true);
+    expect(withExtra(parseLayout({}), 'greeting', true).greeting).toBe(true);
     const off = withExtra(parseLayout({}), 'cardTags', false);
     expect(off.cardTags).toBe(false);
     expect(withExtra(off, 'cardTags', true)).not.toHaveProperty('cardTags');
+  });
+
+  it("the greeting follows the Look unless chosen: Orbit Arc doesn't greet (the Home builder's switch shows the same)", () => {
+    vi.stubGlobal('document', { documentElement: { dataset: { nav: 'arc' } } });
+    expect(greetingShown(parseLayout({}))).toBe(false);
+    expect(greetingShown(parseLayout({ greeting: true }))).toBe(true);
+    vi.stubGlobal('document', { documentElement: { dataset: { nav: 'top' } } });
+    expect(greetingShown(parseLayout({}))).toBe(true);
+    expect(greetingShown(parseLayout({ greeting: false }))).toBe(false);
+    vi.unstubAllGlobals();
   });
 
   it('stay as they are through presets, Reset and Restore', () => {
@@ -253,7 +274,7 @@ describe('the greeting and card tags', () => {
     const dashboard = dashboardLayout(off, ['continue', 'top'], () => 'row-x');
     expect(dashboard.greeting).toBe(false);
     expect(resetArrangement(dashboard).greeting).toBe(false);
-    expect(restorePrevious(withExtra(dashboard, 'greeting', true))).not.toHaveProperty('greeting');
+    expect(restorePrevious(withExtra(dashboard, 'greeting', true)).greeting).toBe(true);
   });
 });
 
@@ -266,6 +287,32 @@ describe('saving the layout', () => {
     ]);
     await updateLayout((layout) => ({ ...layout, hidden: [...layout.hidden, 'c'] }));
     expect((saved.get('home.layout.main') as { hidden: string[] }).hidden).toEqual(['a', 'b', 'c']);
+    vi.unstubAllGlobals();
+  });
+
+  it('gives a first server’s Recently added row to the layout a preset replaced too, so Restore keeps it', async () => {
+    vi.stubGlobal('document', { dispatchEvent: () => true });
+    saved.set('home.layout.main', dashboardLayout(parseLayout({}), ['continue', 'top'], () => 'row-x'));
+    await addServerLatestRow('jellyfin');
+    const after = parseLayout(saved.get('home.layout.main'));
+    const server = after.added.find((r) => r.source.kind === 'jellyfin');
+    expect(server).toBeDefined();
+    expect(restorePrevious(after).added).toEqual([server]);
+    expect(restorePrevious(after).order).toEqual([server!.id]);
+    vi.unstubAllGlobals();
+  });
+
+  // The builder said "Couldn't save", then drew (and toasted) the change as made, though Home and a restart don't have it.
+  it('doesn’t keep a change that couldn’t be saved', async () => {
+    vi.stubGlobal('document', { dispatchEvent: () => true });
+    await updateLayout((layout) => ({ ...layout, hidden: ['kept'] }));
+    writes.fail = true;
+    await expect(updateLayout((layout) => ({ ...layout, hidden: [...layout.hidden, 'lost'] }))).rejects.toThrow('database is locked');
+    writes.fail = false;
+    expect((await homeLayout()).hidden).toEqual(['kept']);
+    // The next change builds on the saved layout.
+    await updateLayout((layout) => ({ ...layout, hidden: [...layout.hidden, 'next'] }));
+    expect((saved.get('home.layout.main') as { hidden: string[] }).hidden).toEqual(['kept', 'next']);
     vi.unstubAllGlobals();
   });
 });
@@ -283,5 +330,59 @@ describe('drawing a row', () => {
     expect(drawStep({ sig: 'poster|Popular', made: true }, 'poster|Popular', true)).toBe('keep');
     expect(drawStep({ sig: 'poster|Popular', made: true }, 'landscape|Popular', false)).toBe('make');
     expect(drawStep({ sig: 'poster|Popular', made: true }, 'landscape|Popular', true)).toBe('defer');
+  });
+});
+
+describe('picks and built rows', () => {
+  it('keeps a pick and a built row, and drops ones that don’t validate', () => {
+    const layout = parseLayout({
+      added: [
+        { id: 'row-p1', source: { kind: 'pick', pick: 'emmy-dramas' } },
+        { id: 'row-c1', source: { kind: 'custom', media: 'tv', genre: 'comedy', decade: 1990, minRating: 7, sort: 'rated' } },
+        { id: 'row-c2', source: { kind: 'custom', media: 'movie' } },
+        { id: 'row-bad1', source: { kind: 'pick', pick: 'made-up' } },
+        { id: 'row-bad2', source: { kind: 'custom', media: 'tv', decade: 1995 } },
+        { id: 'row-bad3', source: { kind: 'custom', media: 'tv', minRating: 9.5 } },
+        { id: 'row-bad4', source: { kind: 'custom', media: 'podcast' } },
+      ],
+    });
+    expect(layout.added.map((r) => r.id)).toEqual(['row-p1', 'row-c1', 'row-c2']);
+  });
+});
+
+describe('Mix up my Home', () => {
+  const shown = ['continue', 'a', 'b', 'c', 'd', 'e', 'f'];
+  let n = 0;
+  const makeId = () => `row-mix${++n}`;
+
+  it('slides its picks in after the first two rows and then every two, and can be undone', () => {
+    n = 0;
+    const before = parseLayout({ order: [], hidden: [] });
+    const after = mixLayout(before, shown, makeId);
+    expect(after.added.map((r) => (r.source.kind === 'pick' ? r.source.pick : r.source.kind))).toEqual(['emmy-dramas', 'true-story', 'limited-series', 'best-picture', 'edge-of-seat', 'laugh-out-loud', 'end-times']);
+    expect(after.order).toEqual(['continue', 'a', 'row-mix1', 'b', 'c', 'row-mix2', 'd', 'e', 'row-mix3', 'f', 'row-mix4', 'row-mix5', 'row-mix6', 'row-mix7']);
+    // One themed row is a spotlight row (wide stills), so the rhythm changes once.
+    expect(after.styles).toEqual({ 'row-mix5': 'wide' });
+    expect(after.previous).toEqual(before);
+    expect(restorePrevious(after)).toEqual(before);
+    expect(parseLayout(JSON.parse(JSON.stringify(after)))).toEqual(after);
+    // Arranging the rows by hand afterwards drops the way back, so Restore can't throw that work away.
+    expect(withoutPrevious(after)).not.toHaveProperty('previous');
+    expect(restorePrevious(withoutPrevious(after))).toEqual(withoutPrevious(after));
+  });
+
+  it('counts only rows that show, keeps picks already on Home, and changes nothing when it has nothing to add', () => {
+    n = 0;
+    const before = parseLayout({ hidden: ['b', 'c'], added: [{ id: 'row-had', source: { kind: 'pick', pick: 'true-story' } }], order: ['row-had'] });
+    const after = mixLayout(before, [...shown, 'row-had'], makeId);
+    expect(after.added.filter((r) => r.source.kind === 'pick')).toHaveLength(7);
+    // b and c are hidden, so the first pick comes after "continue" and "a", the next after d and e.
+    expect(after.order.slice(0, 7)).toEqual(['continue', 'a', 'row-mix1', 'b', 'c', 'd', 'e']);
+    expect(mixLayout(after, shown, makeId)).toBe(after);
+  });
+
+  it('stops at the most rows Home can have', () => {
+    const full = parseLayout({ added: Array.from({ length: MAX_ADDED - 1 }, (_, i) => ({ id: `row-l${i}`, source: { kind: 'library' } })) });
+    expect(mixLayout(full, shown, makeId).added).toHaveLength(MAX_ADDED);
   });
 });

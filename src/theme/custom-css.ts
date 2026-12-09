@@ -14,6 +14,17 @@
  *
  * The text is untrusted (it may come from someone else's theme file): it is
  * only ever handed to the CSS parser, never to innerHTML.
+ *
+ * Whatever it sets wins over Orbit's own styles, as a theme maker expects.
+ * Orbit's rules are often more specific (`:root[data-nav='arc'] .rail-track`)
+ * and it sets many variables on the root's style attribute (the accent, the
+ * fonts, the card corners, the poster width, the seek bar), which outranks any
+ * stylesheet: `.rail-track { gap: 24px }` and `:root { --color-accent: red }`
+ * did nothing. So every declaration in the sheet is made !important once
+ * parsed (`outrankOrbit`), which outranks both; among the theme's own rules
+ * the usual order still decides. Keyframes are left alone (!important is
+ * ignored there), so an animation the theme sets still runs; one it overrides
+ * on Orbit's side stops for that property, as the theme asked.
  */
 
 /**
@@ -136,6 +147,62 @@ export function scrub(rules: ArrayLike<ScrubbedRule>, remove: (index: number) =>
   }
 }
 
+/**
+ * A declaration block (as the browser writes it back) with !important on every declaration that lacks it.
+ * Semicolons inside quotes, brackets or a variable's braces don't end a declaration.
+ */
+export function importantText(block: string): string {
+  const declarations: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < block.length; i++) {
+    const char = block[i]!;
+    if (quote) {
+      if (char === '\\') i++;
+      else if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === '(' || char === '[' || char === '{') depth++;
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1);
+    else if (char === ';' && depth === 0) {
+      declarations.push(block.slice(start, i));
+      start = i + 1;
+    }
+  }
+  declarations.push(block.slice(start));
+  return declarations
+    .map((declaration) => declaration.trim())
+    .filter((declaration) => declaration.includes(':'))
+    .map((declaration) => (/!\s*important$/i.test(declaration) ? declaration : `${declaration} !important`))
+    .map((declaration) => `${declaration};`)
+    .join(' ');
+}
+
+/**
+ * Makes every declaration in `rules`' style rules (nested ones and those in @media, @supports, @layer… included)
+ * !important, so it outranks Orbit's more specific rules and its style attributes. At-rules' own descriptors
+ * (@font-face, @property, @page…) are left as they are, and so are keyframes: !important is ignored there, the
+ * whole declaration with it.
+ */
+export function outrankOrbit(rules: ArrayLike<ScrubbedRule>): void {
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i]!;
+    if ('keyText' in rule || 'findRule' in rule) continue;
+    const style = rule.style;
+    if (style && !rule.cssText.trimStart().startsWith('@')) {
+      // A shorthand holding var() ("padding: var(--space-4)") leaves its longhands blank until it's computed:
+      // set one by one, a blank value deletes them. The block is written again as a whole instead.
+      if ([...style].some((property) => !style.getPropertyValue(property))) style.cssText = importantText(style.cssText);
+      else {
+        for (const property of [...style]) {
+          if (!style.getPropertyPriority(property)) style.setProperty(property, style.getPropertyValue(property), 'important');
+        }
+      }
+    }
+    if (rule.cssRules) outrankOrbit(rule.cssRules);
+  }
+}
+
 let sheet: CSSStyleSheet | null = null;
 let current = '';
 
@@ -152,4 +219,5 @@ export function applyCustomCss(css: string): void {
   sheet.replaceSync(current);
   const parsed = sheet;
   scrub(parsed.cssRules as ArrayLike<ScrubbedRule>, (index) => parsed.deleteRule(index));
+  outrankOrbit(parsed.cssRules as ArrayLike<ScrubbedRule>);
 }

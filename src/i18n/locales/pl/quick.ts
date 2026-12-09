@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': "Automatycznie odtwarzaj zwiastuny",
   'quick.trailers-partly': 'Włączone tylko na stronach tytułów albo w banerach. Włączenie uruchomi je w obu miejscach.',
   'quick.skip-intros': 'Automatycznie pomijaj czołówki',
+  'quick.holiday': "Efekty świąteczne",
+  'quick.holiday-hint': "Śnieg, symbol przy logo i świąteczne filmy na stronie głównej.",
   'quick.all-settings': "Wszystkie ustawienia",
   'quick.chip': "Historia wstrzymana",
   'quick.chip-label': "Historia oglądania jest wstrzymana. Otwórz szybkie ustawienia",

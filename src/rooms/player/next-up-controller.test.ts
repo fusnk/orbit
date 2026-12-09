@@ -37,6 +37,12 @@ class FakeEl extends EventTarget {
     this.children = [];
     this.append(...nodes);
   }
+  style = { setProperty: (name: string, value: string) => void (this.vars[name] = value) };
+  vars: Record<string, string> = {};
+  toggleAttribute(name: string, on: boolean): void {
+    if (on) this.attrs[name] = '';
+    else delete this.attrs[name];
+  }
   focus(): void {
     this.focused = true;
   }
@@ -54,6 +60,7 @@ const found = new Map<string, PlayableSource[]>();
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
 vi.mock('../../components/cards', () => ({ artImage: () => new FakeEl('img') }));
+vi.mock('../../components/icons', () => ({ icon: () => new FakeEl('svg') }));
 vi.mock('../../components/toast', () => ({ toast: vi.fn() }));
 vi.mock('../../library/spoilers', () => ({ hiddenFor: () => ({ thumbnail: false, title: false }) }));
 vi.mock('../../library/watch', () => ({ episodeState: () => ({ kind: 'up-next' }) }));
@@ -69,7 +76,7 @@ vi.mock('../../lib/dom', () => ({
   },
 }));
 vi.mock('../../lib/ipc', () => ({ settings: { get: async () => null, set: async () => {} } }));
-vi.mock('../../lib/platform', () => ({ isAndroid: false }));
+vi.mock('../../lib/platform', () => ({ isAndroid: false, isMac: false }));
 vi.mock('../../theme/appearance', () => ({ reducedMotion: () => false }));
 vi.mock('../../catalog/air-times', () => ({ exactAirTime: () => air.exact, loadAirTimes: async () => {} }));
 vi.mock('../detail/queue-actions', () => ({ queueTarget: vi.fn() }));
@@ -78,7 +85,10 @@ vi.mock('../detail/streams', () => ({
   resolveSources: vi.fn(async (_title: Title, episode: EpisodeRef) => found.get(episode.episode.id) ?? []),
 }));
 vi.mock('./failed-sources', () => ({ failedRecently: () => () => false, whereKey: (a: string, b = '') => `${a}/${b}` }));
-vi.mock('./panels', () => ({ upNextName: (next: UpNext) => (next.kind === 'episode' ? `E${next.episode.episode.number}` : next.item.title.name) }));
+vi.mock('./panels', () => ({
+  upNextName: (next: UpNext) => (next.kind === 'episode' ? `E${next.episode.episode.number}` : next.item.title.name),
+  upNextParts: (next: UpNext) => (next.kind === 'episode' ? { code: `E${next.episode.episode.number}`, name: next.episode.episode.title ?? '' } : { code: '', name: next.item.title.name }),
+}));
 
 const { invoke } = await import('@tauri-apps/api/core');
 const { openStreams, resolveSources } = await import('../detail/streams');
@@ -98,7 +108,7 @@ type Played = { request: PlayRequest; finished: boolean };
 
 /** The player as Next Up sees it: mpv's position and pause, reported by `at` (an mpv event). */
 function setup(options: { next?: EpisodeRef | null; blocked?: boolean; credits?: number } = {}) {
-  const state = { timePos: null as number | null, duration: DURATION as number | null, paused: false, started: true, panelOpen: false, closed: false };
+  const state = { timePos: null as number | null, duration: DURATION as number | null, paused: false, started: true, panelOpen: false, closed: false, pip: false };
   let playing = ep(1);
   let following: EpisodeRef | null = options.next === undefined ? ep(2) : options.next;
   const current = source('a1', 'Addon A');
@@ -112,6 +122,7 @@ function setup(options: { next?: EpisodeRef | null; blocked?: boolean; credits?:
     upNext: (): UpNext | undefined => (following ? { kind: 'episode', episode: following } : undefined),
     segments: () => (options.credits === undefined ? [] : [{ kind: 'credits' as const, start: options.credits, end: DURATION }]),
     panelOpen: () => state.panelOpen,
+    pip: () => state.pip,
     blocked: () => options.blocked ?? false,
     play: (request: PlayRequest, finished: boolean) => void played.push({ request, finished }),
     shuffling: () => false,
@@ -195,6 +206,16 @@ describe('when the Next Up card appears', () => {
     expect(invoke).toHaveBeenCalledWith('player_set_corner', { on: true });
   });
 
+  it('in picture in picture the picture stays whole for the credits, and goes to the corner once that ends', () => {
+    const { state, at } = setup({ credits: 1300 });
+    state.pip = true;
+    at(1300);
+    expect(invoke).not.toHaveBeenCalledWith('player_set_corner', { on: true });
+    state.pip = false;
+    at(1301);
+    expect(invoke).toHaveBeenCalledWith('player_set_corner', { on: true });
+  });
+
   it('gives the picture its place back when the viewer seeks out of the credits', () => {
     const { state, card, at } = setup({ credits: 2850 });
     state.duration = 3000;
@@ -235,6 +256,20 @@ describe('when the Next Up card appears', () => {
 });
 
 describe('the countdown', () => {
+  it('stops once it’s blocked after appearing (the sleep timer set to “End of this video” mid-countdown)', async () => {
+    const options: { credits: number; blocked?: boolean } = { credits: CREDITS };
+    const { card, played, at } = setup(options);
+    at(1450);
+    expect(card.hidden).toBe(false);
+    options.blocked = true;
+    // Before the next position report, the countdown itself doesn't start the next episode…
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(played).toHaveLength(0);
+    // …and the next report takes the card away.
+    at(1460);
+    expect(card.hidden).toBe(true);
+  });
+
   it('counts down each second, then plays the next episode on the same addon', async () => {
     const { label, played, at } = setup({ credits: CREDITS });
     at(1450);
@@ -248,6 +283,27 @@ describe('the countdown', () => {
     expect(played[0]!.finished).toBe(true);
   });
 
+  it('draws the countdown as a line that runs down with it, and stops drawing it while it holds', async () => {
+    const { card, state, at } = setup({ credits: CREDITS });
+    at(1450);
+    expect(card.attrs['data-counting']).toBe('');
+    expect(card.vars['--next-up-left']).toBe('1');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(card.vars['--next-up-left']).toBe('0.7');
+    state.paused = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    // Held, the line keeps where it got to.
+    expect(card.vars['--next-up-left']).toBe('0.7');
+  });
+
+  it('shows the episode\'s code and its name apart, the name to read first', () => {
+    const { card, at } = setup({ credits: CREDITS });
+    at(1450);
+    const part = (name: string) => card.all().find((el) => el.classes.has(name))!;
+    expect(part('next-up-code').textContent).toBe('E2');
+    expect(part('next-up-code').hidden).toBe(false);
+  });
+
   it('says when what it counts down to comes from the queue, not the series', () => {
     const film = { id: 'tt9', type: 'movie', name: 'Film', genres: [], origins: [] } as unknown as Title;
     vi.mocked(queueTarget).mockResolvedValue({ title: film, episode: undefined } as never);
@@ -255,6 +311,20 @@ describe('the countdown', () => {
     host.upNext = () => ({ kind: 'queue', item: { id: 'q1', title: film, episode: null, addedAt: 0 } });
     at(1450);
     expect(label.textContent).toBe('watching.queue.from-queue · player.next-up.countdown {"seconds":10}');
+  });
+
+  it("says when the next episode starts a new season, but not for the next one in the same season", () => {
+    const opener: EpisodeRef = { season: 2, episode: { id: 'tt1:2:1', number: 1, title: 'Episode 1', released: '2020-01-01' } };
+    const { label, at } = setup({ credits: CREDITS, next: opener });
+    at(1450);
+    expect(label.textContent).toBe('player.next-up.new-season-countdown {"season":2,"seconds":10}');
+    const same = setup({ credits: CREDITS });
+    same.at(1450);
+    expect(same.label.textContent).toBe('player.next-up.countdown {"seconds":10}');
+    // A special (season 0) isn't a new season.
+    const special = setup({ credits: CREDITS, next: { season: 0, episode: { id: 'tt1:0:1', number: 1, title: 'Special', released: '2020-01-01' } } });
+    special.at(1450);
+    expect(special.label.textContent).toBe('player.next-up.countdown {"seconds":10}');
   });
 
   it('holds while paused and while a panel is open', async () => {

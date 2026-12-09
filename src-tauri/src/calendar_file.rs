@@ -4,7 +4,7 @@
 
 use tauri::AppHandle;
 
-use crate::backup::chrono_date;
+use crate::backup::dated_name;
 use crate::library::now_ms;
 
 /// A Radar of a few hundred releases is well under this.
@@ -22,11 +22,12 @@ fn is_calendar(text: &str) -> bool {
 /// Asks where to save the calendar (Downloads suggested), writes it, and
 /// returns the path, or `None` if the person cancelled.
 #[tauri::command]
-pub async fn calendar_export_save(app: AppHandle, text: String) -> Result<Option<String>, String> {
+/// `utc_offset`: the page's `getTimezoneOffset()`, so the file is named after the person's day.
+pub async fn calendar_export_save(app: AppHandle, text: String, utc_offset: Option<i64>) -> Result<Option<String>, String> {
     if !is_calendar(&text) {
         return Err("invalid calendar".into());
     }
-    let Some(path) = crate::dialog::save_ics(&app, &format!("orbit-release-radar-{}", chrono_date(now_ms()))).await else { return Ok(None) };
+    let Some(path) = crate::dialog::save_ics(&app, &dated_name("orbit-release-radar", now_ms(), utc_offset)).await else { return Ok(None) };
     std::fs::write(&path, text).map_err(|_| "err.file.save")?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }

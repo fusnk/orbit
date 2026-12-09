@@ -18,6 +18,7 @@
  */
 import { FUN_KEY, parseFun } from '../lib/fun';
 import { settings } from '../lib/ipc';
+import { isMac } from '../lib/platform';
 import { FUN_LANGUAGES, funText, isFunLanguage, type FunLanguageId } from './fun-locales';
 import { en, type MessageKey } from './locales/en';
 
@@ -78,14 +79,30 @@ const LOADERS: Record<Exclude<LanguageId, 'en'>, () => Promise<Strings>> = {
   ar: () => import('./locales/ar').then((m) => m.ar),
   he: () => import('./locales/he').then((m) => m.he),
 };
+/**
+ * A catalog as a Mac shows it: the strings were written on Windows and say "this PC" (Backup,
+ * Diagnostics, downloads, local servers…), which on a Mac is "this Mac", and install ffmpeg with
+ * winget, which on a Mac is Homebrew. Done once per catalog as
+ * it loads, not in `t`, which runs thousands of times a page. Languages that say "computer" keep it.
+ */
+export function forMac(strings: Strings): Strings {
+  const out: Strings = {};
+  for (const [key, text] of Object.entries(strings)) {
+    out[key] = text?.replace(/\bPCs\b/g, 'Macs').replace(/\b(PC|pc)\b/g, 'Mac').replace(/ПК/g, 'Mac').replace('winget install ffmpeg', 'brew install ffmpeg');
+  }
+  return out;
+}
+
+const ENGLISH: Strings = isMac ? forMac(en) : en;
 /** The catalogs loaded so far; a language not loaded (yet) reads as English. */
-const CATALOGS: Partial<Record<LanguageId, Strings>> = { en };
+const CATALOGS: Partial<Record<LanguageId, Strings>> = { en: ENGLISH };
 
 /** Loads `id`'s catalog once; if it can't be loaded, that language reads as English. */
 export async function loadLanguage(id: LanguageId): Promise<void> {
   if (CATALOGS[id]) return;
   try {
-    CATALOGS[id] = await LOADERS[id as Exclude<LanguageId, 'en'>]();
+    const strings = await LOADERS[id as Exclude<LanguageId, 'en'>]();
+    CATALOGS[id] = isMac ? forMac(strings) : strings;
   } catch (err) {
     console.warn(`Could not load the ${id} strings`, err);
   }
@@ -206,7 +223,7 @@ export const hasMessage = (key: string): key is MessageKey => Object.hasOwn(en, 
 
 /** `key` in the current language (English if missing), with `{name}` placeholders filled. */
 export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = fun ? funString(fun, key) : (CATALOGS[current]?.[key] ?? (en as Record<string, string>)[key] ?? key);
+  const text = fun ? funString(fun, key) : (CATALOGS[current]?.[key] ?? ENGLISH[key] ?? key);
   if (!vars) return text;
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in vars ? formatVar(vars[name]!, name) : whole));
 }
@@ -214,7 +231,7 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
 function funString(id: FunLanguageId, key: string): string {
   let text = funStrings.get(key);
   if (text === undefined) {
-    const english = (en as Record<string, string>)[key];
+    const english = ENGLISH[key];
     text = english === undefined ? key : funText(id, key, english);
     funStrings.set(key, text);
   }
@@ -222,7 +239,7 @@ function funString(id: FunLanguageId, key: string): string {
 }
 
 /** `key` in every language Orbit has loaded (all of them after `loadEveryCatalog`), e.g. to read a search typed in any of them. */
-export const everyTranslation = (key: MessageKey): string[] => LANGUAGES.map((l) => CATALOGS[l.id]?.[key] ?? (en as Record<string, string>)[key] ?? key);
+export const everyTranslation = (key: MessageKey): string[] => LANGUAGES.map((l) => CATALOGS[l.id]?.[key] ?? ENGLISH[key] ?? key);
 
 /** Placeholders that name a thing rather than count: a year, an id, a season or episode number ("S1 · E1100", not "E1,100"). */
 const LABEL_NUMBERS = new Set(['id', 'year', 'season', 'episode', 'number']);
@@ -244,8 +261,30 @@ const formatVar = (v: string | number, name: string) => (typeof v === 'number' ?
 /** A number with one decimal as the language writes it (ratings: "7.1", "7,1"). */
 export const formatDecimal = (value: number): string => numberFormat('decimal', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value);
 
-/** Names as a list the language writes it: "Drama, Crime" in English, "Drama et Crime" in French. */
-export const formatList = (items: readonly string[]): string => listFormat().format(items);
+/**
+ * Names as a list the language writes it: "Drama, Crime" in English, "Drama et Crime" in French. In a
+ * right-to-left language each name is isolated (FSI…PDI), so Latin ones that weren't translated keep
+ * their order and don't run into the Arabic "و" ("وRomance", "Sienaو Agudong").
+ */
+export const formatList = (items: readonly string[]): string => joinList(isRtl() ? items.map((item) => `\u2068${item}\u2069`) : items).join('');
+
+/**
+ * Elements (links, buttons) as a list the language writes it, with its own separators between them: "Drama, Crime"
+ * in English, "Drama وCrime" in Arabic. A list built with a hard-coded ", " put a Latin comma between Arabic words.
+ * Give each element a `dir` of its own (or make it a <bdi>) so a name in another script keeps its place.
+ */
+export function joinList<T>(items: readonly T[]): (T | string)[] {
+  const parts = listFormat().formatToParts(items.map((_, i) => String(i)));
+  return parts.map((part, i) => {
+    if (part.type === 'element') return items[Number(part.value)]!;
+    // Arabic's "and" (و) is written onto the next word; onto an English name ("Thriller", "Netflix") it read as part
+    // of it, against the name before. A space keeps it a word of its own there.
+    const next = parts[i + 1];
+    const nextItem = next?.type === 'element' ? items[Number(next.value)] : undefined;
+    const nextText = typeof nextItem === 'string' ? nextItem : typeof Node !== 'undefined' && nextItem instanceof Node ? (nextItem.textContent ?? '') : '';
+    return part.value.endsWith('و') && !/^\u2068?[\u0600-\u06FF]/.test(nextText.trim()) ? `${part.value} ` : part.value;
+  });
+}
 
 let listFormatFor: { tag: string; format: Intl.ListFormat } | undefined;
 /** Short unit lists, except where they're joined by a space or nothing (Russian, Japanese, Chinese…): then the language's "and" list, so names don't run together. */

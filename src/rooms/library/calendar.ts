@@ -14,9 +14,9 @@
 import type { GenreKey } from '../../catalog/explore';
 import { allowedTitles } from '../../catalog/parental';
 import { calendarDay, calendarFilms, CALENDAR_SHOWS, parseCalendarFilter, RELEASE_KINDS, showsFilms, type CalendarFilter, type FilmRelease } from '../../catalog/release-calendar';
-import { discoveredReleases, savedFilmReleases, type Discovered } from '../../catalog/release-dates';
-import { episodeDay, featuredRelease, RADAR_SCOPES, radarReleases, upcomingCount, type RadarRank, type RadarScope } from '../../catalog/release-radar';
-import { airTimesOn, exactAirTime, loadAirTimes } from '../../catalog/air-times';
+import { discoveredReleases, savedFilmReleases, savedIdOf, type Discovered } from '../../catalog/release-dates';
+import { episodeDay, featuredRelease, fromToday, RADAR_SCOPES, radarReleases, upcomingCount, type RadarRank, type RadarScope } from '../../catalog/release-radar';
+import { airTimesOn, exactAirTime, loadAirTimes, withStreamingDays } from '../../catalog/air-times';
 import { loadMeta } from '../../catalog/service';
 import { favouriteGenres, taste } from '../../catalog/taste';
 import { isShowType, type Title } from '../../catalog/titles';
@@ -29,7 +29,7 @@ import { connectTmdbButton, errorText, retryWhenOnline } from '../../components/
 import { settings, withDialog } from '../../lib/ipc';
 import { settleWithin } from '../../lib/timeout';
 import { firstDayOfWeek, leadingDays, weekdayOrder } from '../../lib/week-start';
-import { libraryEntries } from '../../library/library';
+import { libraryEntries, libraryEntry } from '../../library/library';
 import { profileSetting } from '../../library/profiles';
 import { episodeName, hiddenFor } from '../../library/spoilers';
 import { recentlyWatched } from '../../library/watch';
@@ -66,6 +66,42 @@ export const calendarSources = () =>
 let upcoming: number | undefined;
 /** What the Release Radar tab counts: your releases coming (see `upcomingCount`), once known. */
 export const calendarCount = (): number | undefined => upcoming;
+/** Whether `countCalendar` is already at work, and who to tell: the page that asked last (an earlier one may be gone). */
+let counting = false;
+let countListener: ((count: number) => void) | null = null;
+/** When counting last failed (offline, an addon down): not asked again on every draw for a while. */
+let countFailedAt = 0;
+const COUNT_RETRY_MS = 5 * 60_000;
+
+/**
+ * Works out the Release Radar tab's number before the Radar is first opened. The tab showed none until then and a
+ * number after, in the same session. The same lookups the Radar makes for the filter it would use (remembered for it),
+ * counted as its `draw` counts them.
+ */
+export function countCalendar(onCount: (count: number) => void): void {
+  countListener = onCount;
+  if (upcoming !== undefined || counting || Date.now() - countFailedAt < COUNT_RETRY_MS) return;
+  counting = true;
+  void Promise.all([profileSetting(FILTER_KEY), airings()])
+    .then(async ([{ value }, episodes]) => {
+      const current = known.filter ?? parseCalendarFilter(value);
+      if (current.scope !== 'matched' && showsFilms(current) && known.films === undefined) {
+        const found = await savedFilmReleases(libraryEntries().map((e) => e.title)).catch(() => undefined);
+        if (found !== undefined && known.films === undefined) known.films = found ? filmItems(found, 0) : 'connect';
+      }
+      // The Radar opened meanwhile and counted.
+      if (upcoming !== undefined) return;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      upcoming = upcomingCount([...episodes, ...(Array.isArray(known.films) ? known.films : [])], current, today);
+      countListener?.(upcoming);
+    })
+    .catch((err: unknown) => {
+      countFailedAt = Date.now();
+      console.warn('Could not count Release Radar', err);
+    })
+    .finally(() => (counting = false));
+}
 
 let cache: { key: string; airings: Promise<RadarItem[]> } | null = null;
 
@@ -82,7 +118,8 @@ function airings(): Promise<RadarItem[]> {
         const full = await settleWithin(loadMeta(t.type, t.id), META_TIMEOUT_MS, null);
         // Exact air times, when they're looked up (Settings → General → Notifications).
         if (full) await settleWithin(loadAirTimes(full), META_TIMEOUT_MS, false);
-        return full;
+        // A show that streams before its TV airing is on the day it streams.
+        return full && withStreamingDays(full);
       }),
     )).then((metas) => {
       if (metas.includes(null) && cache?.airings === load) cache = null;
@@ -302,14 +339,18 @@ export function createCalendar(options: RadarActions & { month: Date; onMonth(mo
           )
         : '';
     // Saves what the Radar shows (this scope and filter) as an .ics file for any calendar app.
+    // From today on: the list runs oldest first, and the file keeps at most 2,000.
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const upcoming = fromToday(shown, today);
     const exportButton =
       view === 'radar'
-        ? h('button', { class: 'button glass small', 'data-focus-id': 'calendar-export', disabled: !shown.length, title: t('radar.export.hint') }, icon('download'), t('radar.export'))
+        ? h('button', { class: 'button glass small', 'data-focus-id': 'calendar-export', disabled: !upcoming.length, title: t('radar.export.hint') }, icon('download'), t('radar.export'))
         : '';
     if (exportButton) {
       exportButton.addEventListener('click', () => {
-        const text = buildCalendar(calendarEvents(shown), t('radar.export.name'), new Date());
-        void withDialog('calendar_export_save', { text })
+        const text = buildCalendar(calendarEvents(upcoming), t('radar.export.name'), new Date());
+        void withDialog('calendar_export_save', { text, utcOffset: new Date().getTimezoneOffset() })
           .then((path) => path && toast(t('settings.common.saved-to', { path })))
           .catch((err: unknown) => toast(errorText(err)));
       });
@@ -330,7 +371,8 @@ export function createCalendar(options: RadarActions & { month: Date; onMonth(mo
     });
     const kinds = RELEASE_KINDS.map((kind) => {
       const on = current.kinds.includes(kind);
-      const chip = h('button', { class: 'chip', 'aria-pressed': String(on), 'data-focus-id': `calendar-kind-${kind}` }, t(KIND_LABELS[kind]));
+      // Each can be on or off, so an on one carries a tick and an off one is only outlined (both were filled pills).
+      const chip = h('button', { class: 'chip', 'aria-pressed': String(on), 'data-focus-id': `calendar-kind-${kind}` }, on ? icon('check') : '', t(KIND_LABELS[kind]));
       chip.addEventListener('click', () => setFilter({ ...current, kinds: RELEASE_KINDS.filter((k) => (k === kind ? !on : current.kinds.includes(k))) }));
       return chip;
     });
@@ -346,6 +388,8 @@ export function createCalendar(options: RadarActions & { month: Date; onMonth(mo
   function notes(current: CalendarFilter): HTMLElement[] {
     const lines = new Set<string>();
     const yours = current.scope !== 'matched';
+    /** The films lookup is only spoken of (a line, an action) where this view shows films. */
+    const films = yours && showsFilms(current) && current.kinds.length > 0;
     if (yours && !known.episodes && current.show !== 'movies') lines.add(t('titles.calendar.loading'));
     if (yours && showsFilms(current)) {
       if (!current.kinds.length) lines.add(t('calendar.films.no-kinds'));
@@ -360,7 +404,7 @@ export function createCalendar(options: RadarActions & { month: Date; onMonth(mo
       else if (state === 'error') lines.add(t('radar.error'));
       else if (state === 'no-taste' && current.scope === 'matched') lines.add(t('radar.matched.empty'));
     }
-    const shown = [known.films, ...found];
+    const shown = [...(films ? [known.films] : []), ...found];
     const out: HTMLElement[] = [...lines].map((line) => h('p', { class: 'muted radar-note' }, line));
     // Each line says what's missing; one action says what to do about it.
     if (shown.includes('error')) {
@@ -410,8 +454,14 @@ export function createCalendar(options: RadarActions & { month: Date; onMonth(mo
       refocus();
       return;
     }
-    const matched = items(known.matched)?.filter((r) => !skip.has(r.title.id));
-    const popular = items(known.popular)?.filter((r) => !skip.has(r.title.id));
+    // A film saved from the TMDB addon is the saved one here too (see savedIdOf), not a second copy under its IMDb id.
+    const asSaved = (r: RadarItem): RadarItem => {
+      const id = savedIdOf(r.title.id);
+      const own = id === r.title.id ? undefined : libraryEntry(id);
+      return own ? { ...r, title: own.title } : r;
+    };
+    const matched = items(known.matched)?.map(asSaved).filter((r) => !skip.has(r.title.id));
+    const popular = items(known.popular)?.map(asSaved).filter((r) => !skip.has(r.title.id));
     const releases = radarReleases(current.scope, { forYou: [...(known.episodes ?? []), ...(items(known.films) ?? [])], matched, popular }, current);
     shown = releases;
     const featured = featuredRelease(releases, today);

@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'الهاتف كجهاز تحكم',
   'remote.settings.enabled': 'الهاتف كجهاز تحكم',
-  'remote.settings.enabled-hint': 'تحكّم في Orbit من متصفح هاتفك على شبكة Wi-Fi نفسها: التشغيل والإيقاف المؤقت والتقديم والصوت والترجمة والبحث وأسهم للتنقل. يبقى مفعّلًا حتى توقفه أو تغلق Orbit.',
+  'remote.settings.enabled-hint': 'تحكّم في Orbit من متصفح هاتفك على شبكة Wi-Fi نفسها، أو شاهد على الهاتف نفسه: تشغيل وإيقاف مؤقت وتقديم وصوت وترجمات وبحث وأسهم للتنقل. يبقى مفعّلًا، حتى عند إعادة تشغيل Orbit، إلى أن توقفه.',
   'remote.settings.scan': 'امسح الرمز بكاميرا هاتفك لإقرانه.',
   'remote.settings.or-type': 'أو افتح {address} على هاتفك وأدخل هذا الرمز:',
   'remote.settings.code': 'رمز الإقران',

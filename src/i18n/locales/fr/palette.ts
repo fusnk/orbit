@@ -4,6 +4,7 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.label': 'Palette de commandes',
   'palette.placeholder': 'Rechercher des titres, réglages, add-ons et actions',
   // Group headings
+  'palette.group.context': 'Ce titre',
   'palette.group.recent': 'Récents',
   'palette.group.suggested': 'Suggestions',
   'palette.group.yours': 'Vos contenus',
@@ -41,9 +42,14 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.action.install-addon': 'Installer un add-on…',
   'palette.action.addon-updates': 'Rechercher des mises à jour des add-ons',
   // The key hints along the bottom
+  'palette.context.library-add': 'Le garder pour plus tard',
+  'palette.context.library-remove': 'Le retirer de votre liste',
+  'palette.context.download': 'En garder une copie hors ligne',
+  'palette.context.more': 'Choisir une source, ajouter à une liste, et plus',
   'palette.hint.move': 'Déplacer',
   'palette.hint.open': 'Ouvrir',
   'palette.hint.groups': 'Groupe suivant',
+  'palette.hint.filter': 'Filtrer',
   'palette.hint.close': 'Fermer',
   // Other words people may type for each Settings category
   'palette.keywords.general': 'langue démarrage ouvrir fermer fenêtre zone de notification échelle zoom animations effets accessibilité alertes notifications sauvegarde restaurer diagnostic journaux importer trakt letterboxd',

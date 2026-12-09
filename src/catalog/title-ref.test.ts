@@ -72,4 +72,23 @@ describe('resolveTitleRef', () => {
     vi.mocked(loadMeta).mockRejectedValueOnce({ kind: 'timeout' }).mockResolvedValueOnce(null);
     await expect(resolveTitleRef({ kind: 'imdb', id: 'tt0133093' })).resolves.toBeNull();
   });
+
+  it("is the show for a show's id, though the addon also answers it as a film (Cinemeta: Dexter's id as Greed)", async () => {
+    vi.mocked(invoke).mockRejectedValue('no TMDB key');
+    vi.mocked(loadMeta).mockReset();
+    const greed = { id: 'tt0773262', type: 'movie', name: 'Dexter', year: 1924, genres: [], origins: [] };
+    const dexter = { id: 'tt0773262', type: 'series', name: 'Dexter', genres: [], origins: [], seasons: [{ number: 1, episodes: [{ season: 1, number: 1, title: 'Dexter' }] }] };
+    vi.mocked(loadMeta).mockImplementation(async (type) => (type === 'movie' ? greed : dexter) as never);
+    await expect(resolveTitleRef({ kind: 'imdb', id: 'tt0773262' })).resolves.toMatchObject({ type: 'series', name: 'Dexter' });
+  });
+
+  it("is a film for a film's id, and never another IMDb id's title", async () => {
+    vi.mocked(invoke).mockRejectedValue('no TMDB key');
+    vi.mocked(loadMeta).mockReset();
+    const matrix = { id: 'tt0133093', type: 'movie', name: 'The Matrix', genres: [], origins: [] };
+    vi.mocked(loadMeta).mockImplementation(async (type) => (type === 'movie' ? matrix : null) as never);
+    await expect(resolveTitleRef({ kind: 'imdb', id: 'tt0133093' })).resolves.toMatchObject({ name: 'The Matrix' });
+    vi.mocked(loadMeta).mockImplementation(async (type) => (type === 'movie' ? { ...matrix, id: 'tt0015881', name: 'Greed' } : null) as never);
+    await expect(resolveTitleRef({ kind: 'imdb', id: 'tt0133093' })).resolves.toBeNull();
+  });
 });

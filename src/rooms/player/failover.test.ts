@@ -6,7 +6,7 @@ vi.mock('../../components/toast', () => ({ toast: vi.fn() }));
 vi.mock('./next-up', () => ({ nextSource: vi.fn() }));
 
 import type { Title } from '../../catalog/titles';
-import { createEarlyStopRetry, createLiveReconnect, EARLY_RETRY_RESET_S, endedEarly, endOfFile, LIVE_RECONNECT_WINDOW_MS, LIVE_RECONNECTS, looksLikePlaceholder } from './failover';
+import { createEarlyStopRetry, EARLY_RETRY_RESET_S, endedEarly, endOfFile, looksLikePlaceholder } from './failover';
 
 const movie: Title = { id: 'tt1', type: 'movie', name: 'Film', genres: [], origins: [] };
 const episode = { season: 1, episode: { id: 'tt2:1:1', number: 1, title: 'Pilot' } };
@@ -25,6 +25,28 @@ describe('debrid placeholders', () => {
   it('trusts a runtime that says the title really is that short', () => {
     expect(looksLikePlaceholder({ title: { ...movie, runtime: '3 min' } }, 170)).toBe(false);
     expect(looksLikePlaceholder({ title: { ...movie, runtime: '120 min' } }, 170)).toBe(true);
+  });
+
+  it("takes a debrid service's two-minute 'Not ready yet' slate for one (Dexter S1E2 on ElfHosted)", () => {
+    const dexter: Title = { id: 'tt0773262', type: 'series', name: 'Dexter', genres: [], origins: [], runtime: '53 min' };
+    const ep = { season: 1, episode: { id: 'tt0773262:1:2', number: 2, title: 'Crocodile' } };
+    expect(looksLikePlaceholder({ title: dexter, episode: ep }, 120)).toBe(true);
+    // A sitcom's too, and a movie's.
+    expect(looksLikePlaceholder({ title: { ...dexter, runtime: '22 min' }, episode: ep }, 120)).toBe(true);
+    expect(looksLikePlaceholder({ title: { ...movie, runtime: '1h 58min' } }, 120)).toBe(true);
+    // No runtime: the 4.2 GB the addon listed can't be two minutes of video.
+    expect(looksLikePlaceholder({ title: { ...dexter, runtime: undefined }, episode: ep, source: { videoSize: 4.2e9 } }, 120)).toBe(true);
+  });
+
+  it('keeps short real things: shorts, short episodes, small files and unknowns', () => {
+    const show: Title = { id: 'tt9', type: 'series', name: 'Shorts', genres: [], origins: [], runtime: '7 min' };
+    const ep = { season: 1, episode: { id: 'tt9:1:1', number: 1, title: 'One' } };
+    expect(looksLikePlaceholder({ title: show, episode: ep }, 6 * 60)).toBe(false);
+    expect(looksLikePlaceholder({ title: show, episode: ep }, 120)).toBe(false);
+    expect(looksLikePlaceholder({ title: { ...show, runtime: undefined }, episode: ep, source: { videoSize: 40e6 } }, 120)).toBe(false);
+    expect(looksLikePlaceholder({ title: { ...show, runtime: undefined }, episode: ep }, 120)).toBe(false);
+    // Past five minutes it's the file, whatever the runtime says (a cut episode, a wrong runtime).
+    expect(looksLikePlaceholder({ title: { ...show, runtime: '60 min' }, episode: ep }, 6 * 60)).toBe(false);
   });
 
   it('leaves live TV, catch-up, trailers and unknown lengths alone', () => {
@@ -122,21 +144,3 @@ describe('reopening a stream that stopped early', () => {
   });
 });
 
-describe('a live channel whose stream ended', () => {
-  it('is reconnected a few times, then given up on until the window passes', () => {
-    const live = createLiveReconnect();
-    for (let i = 0; i < LIVE_RECONNECTS; i++) expect(live.reconnect('orbit-tv://a/1', i * 1000)).toBe(true);
-    expect(live.reconnect('orbit-tv://a/1', 10_000)).toBe(false);
-    // Minutes later the first drops no longer count.
-    expect(live.reconnect('orbit-tv://a/1', LIVE_RECONNECT_WINDOW_MS + 1000)).toBe(true);
-  });
-
-  it('starts over for another channel, and after trying again by hand', () => {
-    const live = createLiveReconnect();
-    for (let i = 0; i < LIVE_RECONNECTS; i++) live.reconnect('orbit-tv://a/1', i);
-    expect(live.reconnect('orbit-tv://a/2', 10)).toBe(true);
-    for (let i = 0; i < LIVE_RECONNECTS; i++) live.reconnect('orbit-tv://a/2', 20 + i);
-    live.reset();
-    expect(live.reconnect('orbit-tv://a/2', 30)).toBe(true);
-  });
-});

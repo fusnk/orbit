@@ -4,7 +4,7 @@ import { escCount } from './unlock';
 import { gather, GATHER_MS } from './seek-bubble';
 import { parseSkipModes, runsToEnd } from './skip';
 import { parseSoundMode } from './sound';
-import { fadeFor, searchList, sourcesFrom } from './search-list';
+import { searchRows, sourcesFrom } from './search-list';
 import { finishTime, nextTimeMode, parseTimeMode, timeReadout } from './time-readout';
 
 describe('time readout', () => {
@@ -118,6 +118,20 @@ describe('hold for 2×', () => {
     vi.useRealTimers();
   });
 
+  it('already faster than 2×, holding keeps that speed and its pill says so', () => {
+    vi.useFakeTimers();
+    const pill: (number | undefined)[] = [];
+    const speeds: number[] = [];
+    const hold = createHoldSpeed({ enabled: () => true, actNow: () => false, togglePause: () => {}, speed: () => 2.5, setSpeed: (s) => speeds.push(s), boosting: (on, speed) => on && pill.push(speed) });
+    hold.press(' ');
+    vi.advanceTimersByTime(HOLD_MS);
+    expect(speeds).toEqual([]);
+    expect(pill).toEqual([2.5]);
+    hold.release(' ');
+    expect(speeds).toEqual([2.5]);
+    vi.useRealTimers();
+  });
+
   it('losing focus mid-hold undoes the speed without pausing', () => {
     const { hold, calls } = setup();
     hold.press(' ');
@@ -180,17 +194,15 @@ describe('source search list', () => {
     { key: 'c', name: 'Gamma' },
   ];
 
-  it('puts answered addons first, in the order they answered, and centres the first still asking', () => {
+  it('keeps the person\'s addon order while they answer, so no row moves', () => {
     const answered = new Map([['c', { key: 'c', name: 'Gamma', state: 'found' as const, count: 4 }]]);
-    const { rows, active } = searchList(addons, answered);
-    expect(rows.map((r) => `${r.key}:${r.state}`)).toEqual(['c:found', 'a:asking', 'b:asking']);
-    expect(active).toBe(1);
+    expect(searchRows(addons, answered).map((r) => `${r.key}:${r.state}`)).toEqual(['a:asking', 'b:asking', 'c:found']);
+    expect(searchRows([], new Map())).toEqual([]);
   });
 
-  it('centres the last row once everyone has answered', () => {
-    const answered = new Map(addons.map((a) => [a.key, { ...a, state: 'empty' as const }]));
-    expect(searchList(addons, answered).active).toBe(2);
-    expect(searchList([], new Map()).active).toBe(0);
+  it('keeps an answer from an addon that isn\'t listed, last', () => {
+    const answered = new Map([['z', { key: 'z', name: 'Zeta', state: 'failed' as const }]]);
+    expect(searchRows(addons, answered).map((r) => r.key)).toEqual(['a', 'b', 'c', 'z']);
   });
 
   it('counts what one addon brought, from the merged list', () => {
@@ -199,11 +211,6 @@ describe('source search list', () => {
     expect(sourcesFrom({ type: 'partial', origin, items: [item(['a']), item(['a', 'b']), item(['b'])] } as never)).toBe(2);
   });
 
-  it('fades rows with their distance from the centre', () => {
-    expect(fadeFor(0)).toBe(1);
-    expect(fadeFor(-1)).toBeCloseTo(0.7);
-    expect(fadeFor(9)).toBe(0.12);
-  });
 });
 
 describe('lock', () => {

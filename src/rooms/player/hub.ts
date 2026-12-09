@@ -39,6 +39,20 @@ export interface HubChips {
   /** Turns the pinned info on or off; returns whether it's on now. */
   toggleInfo(): boolean;
   shortcuts?: () => void;
+  /** Saves the scene on screen as a moment, and the key that does it too; left out where moments can't be saved. */
+  saveMoment?: { run(): void; key: string };
+  /** Rows for what a layout keeps off its bar (Stage's queue, shuffle and lock), after the views. */
+  actions?: readonly HubAction[];
+}
+
+/** A row that does something (or opens a view the bar's button would): Stage's "More". */
+export interface HubAction {
+  focusId: string;
+  label: string;
+  iconName: IconName;
+  /** What it is now (Shuffle: on or off). */
+  value?: string;
+  run(): void;
 }
 
 /** `hidden`: entries with nothing to show (Chapters, for a file without any). */
@@ -70,9 +84,20 @@ export function hubView(values: HubValues, open: (kind: PanelKind) => void, hidd
     shortcuts.addEventListener('click', extras.shortcuts);
     footer.append(shortcuts);
   }
+  // An action, not a view: its key (as the shortcuts sheet draws it) where a row's chevron goes.
+  const moment = extras?.saveMoment;
+  const save = moment
+    ? h('button', { class: 'hub-row', 'data-focus-id': 'hub-moment' }, icon('plus'), h('span', { class: 'hub-row-text' }, h('span', { class: 'hub-row-label' }, t('watching.moments.save'))), moment.key ? h('kbd', { class: 'hub-row-key' }, moment.key) : '')
+    : '';
+  if (save && moment) save.addEventListener('click', moment.run);
+  const actions = (extras?.actions ?? []).map((action) => {
+    const b = h('button', { class: 'hub-row', 'data-focus-id': action.focusId }, icon(action.iconName), h('span', { class: 'hub-row-text' }, h('span', { class: 'hub-row-label' }, action.label), action.value ? h('span', { class: 'hub-row-value' }, action.value) : ''));
+    b.addEventListener('click', () => action.run());
+    return b;
+  });
   return [
     h('div', { class: 'hub-grid' }, ...TILES.map(([kind, iconName]) => entry(kind, iconName, 'hub-tile'))),
-    h('div', { class: 'hub-rows' }, ...ROWS.filter(([kind]) => !hidden.includes(kind)).map(([kind, iconName]) => entry(kind, iconName, 'hub-row'))),
+    h('div', { class: 'hub-rows' }, ...ROWS.filter(([kind]) => !hidden.includes(kind)).map(([kind, iconName]) => entry(kind, iconName, 'hub-row')), ...actions, save),
     footer,
   ];
 }

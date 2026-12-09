@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': "空白的搜索框会轮流显示搜索示例。",
   'fun.settings.seasonal': "节日点缀",
   'fun.settings.seasonal-hint': "万圣节、感恩节和圣诞节期间：标志旁的小图案、首页和作品页更温暖的光晕、首页的节日影片，以及几句应景的加载语。开启“减少视觉效果”时，图案和光晕会隐藏。",
+  'fun.settings.snow': "圣诞飘雪",
+  'fun.settings.snow-hint': "圣诞期间，页面上会缓缓飘雪，海报顶部还会积上一点雪。播放器中从不显示。需要开启“节日点缀”。开启“减少动态效果”时雪会停下，开启“减少视觉效果”时两者都会隐藏。",
   'fun.seasonal.halloween': "万圣节快乐",
   'fun.seasonal.winter': "节日快乐",
   'fun.seasonal.thanksgiving': "感恩节快乐",

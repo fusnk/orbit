@@ -13,6 +13,12 @@ export const livetv: Catalog<typeof source> = {
   'livetv.surf.until': 'do {time}',
   'livetv.surf.next': 'Potom',
   'livetv.surf.no-guide': 'Pro tento kanál není program',
+  'livetv.recover.tuning': 'Ladění…',
+  'livetv.recover.reconnecting': 'Obnovování připojení…',
+  'livetv.recover.again-in': 'Další pokus za {seconds} s',
+  'livetv.recover.feed': 'Zkouší se jiný stream: {name}',
+  'livetv.recover.failed-title': '{name} se nedaří naladit',
+  'livetv.recover.failed-body': 'Orbit to zkoušel asi minutu. Váš poskytovatel může mít potíže, nebo kanál právě nevysílá.',
   // Seznam kanálů vedle přehrávače
   'livetv.channels.title': 'Kanály',
   'livetv.channels.button': 'Kanály',

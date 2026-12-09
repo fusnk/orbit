@@ -7,6 +7,7 @@
  * watching, and how recommendations are pooled.
  */
 import * as v from 'valibot';
+import { cutText } from '../lib/cut-text';
 import { settings } from '../lib/ipc';
 import { profileSetting } from '../library/profiles';
 import { dayNumber, genreKeyOf, GENRES, type GenreKey } from './explore';
@@ -92,7 +93,7 @@ const prepend = (list: readonly string[], id: string, max: number) => [id, ...li
 export const withUp = (t: Taste, title: Pick<Title, 'id' | 'type' | 'name'>): Taste =>
   title.type !== 'movie' && title.type !== 'series'
     ? t
-    : { ...t, up: [{ id: title.id, type: title.type === 'series' ? ('series' as const) : ('movie' as const), name: title.name.slice(0, 300) }, ...t.up.filter((s) => s.id !== title.id)].slice(0, MAX_SEEDS), down: t.down.filter((id) => id !== title.id) };
+    : { ...t, up: [{ id: title.id, type: title.type === 'series' ? ('series' as const) : ('movie' as const), name: cutText(title.name, 300) }, ...t.up.filter((s) => s.id !== title.id)].slice(0, MAX_SEEDS), down: t.down.filter((id) => id !== title.id) };
 /** A thumbs up taken back: no longer a seed. */
 export const withoutUp = (t: Taste, id: string): Taste => ({ ...t, up: t.up.filter((s) => s.id !== id) });
 /** Thumbs down: never featured again (and no longer a seed). */
@@ -161,8 +162,11 @@ export function interleave(lists: readonly (readonly Title[])[], skip: (title: T
   return out;
 }
 
+/** Whether TMDB can recommend from a title: a movie or series by IMDb id, or by TMDB id as the TMDB addon names them (see `recommendationsFor`). */
+export const recommendable = (title: Pick<Title, 'id' | 'type'>): boolean => /^(?:tt|tmdb:)\d+$/.test(title.id) && (title.type === 'movie' || title.type === 'series');
+
 /** Seeds for recommendations: thumbs up first, then recently watched and saved titles, each once. */
 export function seedsFrom(up: readonly Seed[], recent: readonly Pick<Title, 'id' | 'type' | 'name'>[], max: number): Pick<Title, 'id' | 'type' | 'name'>[] {
   const seen = new Set<string>();
-  return [...up, ...recent.filter((t) => /^tt\d+$/.test(t.id) && (t.type === 'movie' || t.type === 'series'))].filter((s) => !seen.has(s.id) && seen.add(s.id)).slice(0, max);
+  return [...up, ...recent.filter(recommendable)].filter((s) => !seen.has(s.id) && seen.add(s.id)).slice(0, max);
 }

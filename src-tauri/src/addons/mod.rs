@@ -278,6 +278,21 @@ fn ensure_pref(conn: &Connection, profile: &str, key: &str) -> rusqlite::Result<
     Ok(())
 }
 
+/// For a backup's "sign in again" list (see backup.rs): each addon `profile` uses, built-ins left out, as its
+/// name, its host, and whether its sealed address opens on this computer (never, without a `cipher`).
+pub(crate) fn for_backup(conn: &Connection, profile: &str, cipher: Option<&aes_gcm::Aes256Gcm>) -> rusqlite::Result<Vec<(String, String, bool)>> {
+    let source = linked_to(conn, profile)?.map_or_else(|| profile.to_string(), |(id, _)| id);
+    Ok(visible(conn, &source)?
+        .into_iter()
+        .filter(|a| !a.built_in)
+        .map(|a| {
+            let readable = cipher.is_some_and(|c| open_url(c, &a.key, a.owner.as_deref(), &a.sealed).is_ok());
+            let name = serde_json::from_str::<Value>(&a.manifest).ok().and_then(|m| m.get("name")?.as_str().map(str::to_owned)).unwrap_or_default();
+            (name, a.display_host, readable)
+        })
+        .collect())
+}
+
 fn to_installed(a: Visible, profile: &str, cipher: Option<&aes_gcm::Aes256Gcm>) -> InstalledAddon {
     let url_readable = cipher.is_some_and(|c| open_url(c, &a.key, a.owner.as_deref(), &a.sealed).is_ok());
     let owned = a.owner.as_deref() == Some(profile);
@@ -441,7 +456,7 @@ pub async fn addon_list(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> 
     {
         match reseal_legacy(&mut conn, cipher) {
             Ok(_) => RESEALED.store(true, std::sync::atomic::Ordering::Relaxed),
-            Err(err) => eprintln!("Could not re-seal older addon URLs: {err:?}"),
+            Err(err) => crate::diagnostics::warn(&format!("addons: could not re-seal older addresses: {err:?}")),
         }
     }
     let profile = reading_profile(&conn, &active)?;
@@ -790,6 +805,22 @@ pub async fn art_fetch(url: String) -> Result<tauri::ipc::Response, AddonError> 
     Ok(tauri::ipc::Response::new(bytes))
 }
 
+/// The most a badge pack's JSON may be: a list of a few dozen names and addresses.
+const BADGE_PACK_LIMIT: usize = 256 * 1024;
+
+/// Fetches a badge pack's JSON (Settings → Appearance → Badge pack) from a
+/// public https address, under the artwork rules (no local or private hosts).
+/// The page reads it as data (lib/badge-pack.ts); its pictures are fetched
+/// one by one with `art_fetch`.
+#[tauri::command]
+pub async fn badge_pack_fetch(url: String) -> Result<String, AddonError> {
+    let url = Url::parse(&url).map_err(|_| AddonError::InvalidUrl { reason: "not-url" })?;
+    net::check_artwork_url(&url)?;
+    let text = net::fetch_text(url, BADGE_PACK_LIMIT, ART_TIMEOUT).await?;
+    serde_json::from_str::<serde_json::Value>(&text).map_err(|_| AddonError::InvalidResponse { issues: vec!["not JSON".into()] })?;
+    Ok(text)
+}
+
 #[cfg(any(test, fuzzing))]
 pub(crate) fn fuzz_input(data: &[u8]) {
     net::fuzz_input(data);
@@ -1131,3 +1162,6 @@ mod tests {
         assert_eq!(linked_to(&conn, "kid").unwrap(), None);
     }
 }
+
+#[cfg(test)]
+mod coverage_tests;

@@ -2,20 +2,23 @@
 //! carries, or the 6-digit code typed by hand), the sessions paired phones
 //! hold, the lockout after wrong guesses, and each session's command rate.
 //!
-//! Everything here lives in memory only. Turning the remote off or closing
-//! Orbit forgets every phone, so a session can never outlive the server or be
-//! read back from disk.
+//! Sessions are kept as their SHA-256 only, so what's saved for the next start
+//! (mod.rs, while the remote is on when Orbit closes) can't be used to pair:
+//! a phone keeps its pairing across restarts, and turning the remote off
+//! still forgets every phone.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
 
 /// How long a pairing code (and the QR code's token) works once shown.
 pub const PAIRING_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// Phones paired at once. A household needs a few; a cap bounds what a leak could add.
 pub const MAX_DEVICES: usize = 4;
 /// A session unused this long ends (the phone pairs again).
-pub const SESSION_IDLE: Duration = Duration::from_secs(12 * 60 * 60);
+pub const SESSION_IDLE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// No session lasts longer than this, however often it's used.
-pub const SESSION_MAX: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+pub const SESSION_MAX: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Wrong codes or tokens before pairing closes. With 6 digits that's a 5 in a
 /// million chance per pairing window, and the person has to open a new one in
 /// Orbit before anyone can try again.
@@ -57,12 +60,26 @@ impl Pairing {
 }
 
 struct Session {
+    /// The session token's SHA-256, in hex.
     token: String,
     created: Instant,
     seen: Instant,
+    /// Age and idle time from before Orbit last started (a session saved then), added to `created`'s and `seen`'s.
+    aged: Duration,
+    idled: Duration,
     /// Commands left in the bucket, and when it was last topped up.
     allowance: f64,
     topped_up: Instant,
+}
+
+impl Session {
+    fn age(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.created) + self.aged
+    }
+
+    fn idle(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.seen) + self.idled
+    }
 }
 
 #[derive(Default)]
@@ -71,6 +88,18 @@ pub struct Guard {
     sessions: Vec<Session>,
     failures: u32,
     locked: bool,
+}
+
+/// A session as saved for the next start: its token's hash, and when it was made and last used (Unix seconds).
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct Saved {
+    hash: String,
+    created: u64,
+    seen: u64,
+}
+
+fn hash(token: &str) -> String {
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, token.as_bytes()).as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Compares two secrets without stopping at the first difference, so the
@@ -125,26 +154,28 @@ impl Guard {
             return Err(PairError::Full);
         }
         self.pairing = None;
-        self.sessions.push(Session { token: session, created: now, seen: now, allowance: COMMAND_BURST, topped_up: now });
+        self.sessions.push(Session { token: hash(&session), created: now, seen: now, aged: Duration::ZERO, idled: Duration::ZERO, allowance: COMMAND_BURST, topped_up: now });
         Ok(())
     }
 
     fn expire(&mut self, now: Instant) {
-        self.sessions.retain(|s| now.saturating_duration_since(s.seen) < SESSION_IDLE && now.saturating_duration_since(s.created) < SESSION_MAX);
+        self.sessions.retain(|s| s.idle(now) < SESSION_IDLE && s.age(now) < SESSION_MAX);
     }
 
     /// The live session `token` names, which counts as using it.
     fn find(&mut self, token: &str, now: Instant) -> Option<&mut Session> {
         self.expire(now);
+        let token = hash(token);
         // Every session is compared (no early exit), as in `same`.
         let mut found = None;
         for (i, s) in self.sessions.iter().enumerate() {
-            if same(&s.token, token) {
+            if same(&s.token, &token) {
                 found = Some(i);
             }
         }
         let session = &mut self.sessions[found?];
         session.seen = now;
+        session.idled = Duration::ZERO;
         Some(session)
     }
 
@@ -171,7 +202,8 @@ impl Guard {
     /// Whether there was such a session.
     pub fn forget(&mut self, token: &str) -> bool {
         let before = self.sessions.len();
-        self.sessions.retain(|s| !same(&s.token, token));
+        let token = hash(token);
+        self.sessions.retain(|s| !same(&s.token, &token));
         self.sessions.len() < before
     }
 
@@ -183,6 +215,27 @@ impl Guard {
     pub fn devices(&mut self, now: Instant) -> usize {
         self.expire(now);
         self.sessions.len()
+    }
+
+    /// The live sessions, to save for the next start (`wall` is the clock's time at `now`).
+    pub fn saved(&mut self, now: Instant, wall: SystemTime) -> Vec<Saved> {
+        self.expire(now);
+        let at = |ago: Duration| wall.checked_sub(ago).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+        self.sessions.iter().map(|s| Saved { hash: s.token.clone(), created: at(s.age(now)), seen: at(s.idle(now)) }).collect()
+    }
+
+    /// Sessions saved at the last close, back (those still within their time; at most `MAX_DEVICES`).
+    pub fn restore(&mut self, saved: Vec<Saved>, now: Instant, wall: SystemTime) {
+        let unix = wall.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        // How long ago, from the clock: not as an `Instant`, which can't reach back before the PC started.
+        let ago = |secs: u64| Duration::from_secs(unix.saturating_sub(secs));
+        for s in saved {
+            let hex = s.hash.len() == 64 && s.hash.bytes().all(|b| b.is_ascii_hexdigit());
+            if hex && self.sessions.len() < MAX_DEVICES && !self.sessions.iter().any(|x| x.token == s.hash) {
+                self.sessions.push(Session { token: s.hash, created: now, seen: now, aged: ago(s.created), idled: ago(s.seen), allowance: COMMAND_BURST, topped_up: now });
+            }
+        }
+        self.expire(now);
     }
 }
 
@@ -307,6 +360,37 @@ mod tests {
         assert!(g.forget(&session(1)));
         assert!(!g.forget(&session(1)));
         assert!(!g.session(&session(1), now));
+    }
+
+    #[test]
+    fn a_session_saved_and_restored_still_works_and_only_its_hash_is_kept() {
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let mut g = open(now);
+        g.pair(Offer::Code("123456"), session(1), now).unwrap();
+        let saved = g.saved(now, wall);
+        let json = serde_json::to_string(&saved).unwrap();
+        assert!(!json.contains(&session(1)), "the token itself is never saved: {json}");
+        // Orbit restarts an hour later.
+        let mut next = Guard::default();
+        let later = now + Duration::from_secs(3600);
+        next.restore(serde_json::from_str(&json).unwrap(), later, wall + Duration::from_secs(3600));
+        assert!(next.session(&session(1), later));
+        assert!(!next.session(&session(2), later));
+        // Saved too long ago: gone.
+        let mut stale = Guard::default();
+        stale.restore(serde_json::from_str(&json).unwrap(), later, wall + SESSION_IDLE + Duration::from_secs(1));
+        assert_eq!(stale.devices(later), 0);
+        // Older than the PC's own clock reaches back (it restarted since): still counted from when it was made.
+        let mut old = Guard::default();
+        let month_ago = wall.duration_since(UNIX_EPOCH).unwrap().as_secs() - SESSION_MAX.as_secs() + 60;
+        old.restore(vec![Saved { hash: saved[0].hash.clone(), created: month_ago, seen: month_ago + SESSION_MAX.as_secs() - 24 * 3600 }], now, wall);
+        assert!(old.session(&session(1), now));
+        assert!(!old.session(&session(1), now + Duration::from_secs(61)), "past 30 days");
+        // Odd entries are dropped.
+        let mut odd = Guard::default();
+        odd.restore(vec![Saved { hash: "x".into(), created: 0, seen: 0 }], later, wall);
+        assert_eq!(odd.devices(later), 0);
     }
 
     #[test]

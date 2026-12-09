@@ -52,9 +52,18 @@ export type DeviceKind = v.InferOutput<typeof Kind>;
 
 export const OFF: ConnectStatus = { running: false, name: null, kind: 'pc', expiresIn: null, locked: false, prompt: null, devices: [], maxDevices: 0 };
 
+/** Names in alphabetical order as people read it: Rust compares bytes, which puts "living room" and "Éric's PC" after "Zed's PC". */
+const NAME_ORDER = new Intl.Collator();
+
+/** Rust's order (devices.rs `list`: paired ones first, those online first; then the others), each by name. */
+const listOrder = (a: ConnectDevice, b: ConnectDevice): number =>
+  Number(b.paired) - Number(a.paired) || (a.paired ? Number(b.online) - Number(a.online) : 0) || NAME_ORDER.compare(a.name, b.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+
 export function parseConnectStatus(payload: unknown): ConnectStatus {
   const parsed = v.safeParse(StatusSchema, payload);
-  return parsed.success ? parsed.output : OFF;
+  if (!parsed.success) return OFF;
+  parsed.output.devices.sort(listOrder);
+  return parsed.output;
 }
 
 /** Devices to play on or control: paired and online. */
@@ -141,16 +150,16 @@ const HANDOFF_LATE = 120;
 
 /**
  * Whether another device has started what was handed to it (`at`: the second it was handed over at,
- * null from the start): it plays something new since `before` (what it played when asked), from that
- * moment. Accepting the title isn't enough: it may still fail to find it, and this device keeps playing until then.
+ * null from the start): it plays it from that moment (something new since `before`, what it played
+ * when asked, or the same, at that moment). Accepting the title isn't enough: it may still fail to find it, and this device keeps playing until then.
  */
 export function handoffStarted(before: RemotePlayback | null, now: RemotePlayback | null, at: number | null): boolean {
   if (!now) return false;
   const near = (position: number | null) => at === null || (position !== null && position >= at - HANDOFF_EARLY && position <= at + HANDOFF_LATE);
   if (at !== null && (now.playback.position === null || !near(now.playback.position))) return false;
   if (!before || before.title !== now.title || before.detail !== now.detail) return true;
-  // The same as before: only if it has moved to the moment handed over.
-  return at !== null && !near(before.playback.position);
+  // The same as before: playing at the moment handed over (moved there, or already there: nothing for it to change).
+  return at !== null;
 }
 
 /** "1:02:03" or "2:03". */

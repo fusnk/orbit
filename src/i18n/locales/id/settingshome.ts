@@ -39,6 +39,7 @@ export const settingshome: Catalog<typeof source> = {
   'settingshome.updates.idle-manual-auto': 'Orbit hanya memeriksa saat Anda minta, dan memasang pembaruan saat Anda keluar.',
   'settingshome.updates.checking': 'Memeriksa pembaruan…',
   'settingshome.updates.up-to-date': 'Orbit sudah versi terbaru.',
+  'settingshome.updates.no-build': 'Belum ada pembaruan untuk komputer ini. Orbit akan memeriksa lagi nanti.',
   'settingshome.updates.downloading': 'Mengunduh Orbit {version}…',
   'settingshome.updates.failed': 'Tidak dapat memeriksa pembaruan. Coba lagi nanti.',
   'settingshome.updates.download-failed': 'Tidak dapat mengunduh Orbit {version}. Orbit akan mencoba lagi nanti.',

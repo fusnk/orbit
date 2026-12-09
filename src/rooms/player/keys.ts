@@ -5,12 +5,20 @@
  * keyboard's media keys and the number keys (0–9 jump to 0–90%, unless one is
  * mapped to something) are fixed. Holding play/pause plays at 2× while held.
  */
+import { START_KEY } from '../../app/gamepad';
+import { wrapTab } from '../../components/layers';
 import { isEditing } from '../../app/spatial';
 import { t } from '../../i18n';
 import { actionForEvent, firstKey, keymap, scopeOf, type ActionId } from '../../lib/keymap';
 import { isAndroid } from '../../lib/platform';
 
 export const VOLUME_STEP = 5;
+
+/** A volume key's next level: on the 5% grid (71 goes to 75 or 70, not 76 or 66), within 0 and `max`. */
+export function nextVolume(from: number, direction: 1 | -1, max: number): number {
+  const onGrid = direction > 0 ? Math.floor(from / VOLUME_STEP) * VOLUME_STEP + VOLUME_STEP : Math.ceil(from / VOLUME_STEP) * VOLUME_STEP - VOLUME_STEP;
+  return Math.min(max, Math.max(0, onGrid));
+}
 
 /** A control's tooltip with its current key, e.g. "Mute (M)"; just the label when the action has no key. */
 export function withKey(label: string, action: ActionId): string {
@@ -66,6 +74,9 @@ export interface KeyTarget {
   /** Number keys: jump to this fraction of the video (when they're on in Settings and it can seek). */
   jumpTo(fraction: number): boolean;
   setVolume(level: number): void;
+  /** A volume key or ← → on the slider: a step on the 5% grid. While muted, Down lowers the level and stays muted,
+      Up unmutes at the level it had (neither jumps the sound back on louder than it was). */
+  stepVolume(direction: 1 | -1): void;
   setMuted(muted: boolean): void;
   /** The volume pop-up stands in for the controls (Settings → Playback): volume keys leave them hidden. */
   volumePopup(): boolean;
@@ -75,6 +86,8 @@ export interface KeyTarget {
   playNext(): void;
   playPrevious(): void;
   screenshot(): void;
+  /** Saves the scene on screen to the title's moments (library/moments.ts). */
+  saveMoment(): void;
   /** Subtitle or audio timing, one step earlier (-1) or later (1). */
   nudgeDelay(kind: 'audio' | 'sub', direction: 1 | -1): void;
   cycleFit(): void;
@@ -90,6 +103,8 @@ export interface KeyTarget {
   /** Esc or Back in a panel: up one level, or closed. */
   panelBack(): void;
   lock(): void;
+  /** `A`: the About sheet (plot, cast, More like this) opens over the video, or closes. */
+  toggleAbout(): void;
   /** `code` is the physical key, so its key-up matches even if Shift came up first ("?" would come up as "/"). */
   toggleShortcuts(code: string): void;
 }
@@ -99,7 +114,6 @@ const isPlayerAction = (id: ActionId): id is PlayerAction => scopeOf(id) === 'pl
 
 /** What each action does, and whether holding its key repeats it. */
 function actions(p: KeyTarget): Record<PlayerAction, { repeat?: true; run(): void }> {
-  const volumeBy = (step: number) => p.setVolume((p.status().volume ?? 100) + step);
   return {
     // Run with the key, so holding it can speed up (see playPause).
     'player.play-pause': { run: () => {} },
@@ -109,8 +123,8 @@ function actions(p: KeyTarget): Record<PlayerAction, { repeat?: true; run(): voi
     'player.seek-forward-small': { repeat: true, run: () => p.fineSeek(1) },
     'player.speed-down': { run: () => p.stepSpeed(-1) },
     'player.speed-up': { run: () => p.stepSpeed(1) },
-    'player.volume-up': { repeat: true, run: () => volumeBy(VOLUME_STEP) },
-    'player.volume-down': { repeat: true, run: () => volumeBy(-VOLUME_STEP) },
+    'player.volume-up': { repeat: true, run: () => p.stepVolume(1) },
+    'player.volume-down': { repeat: true, run: () => p.stepVolume(-1) },
     'player.mute': { run: () => p.setMuted(!p.status().muted) },
     'player.fullscreen': { run: () => p.setFullscreen(!p.fullscreen()) },
     'player.pip': { run: () => p.togglePip() },
@@ -127,9 +141,11 @@ function actions(p: KeyTarget): Record<PlayerAction, { repeat?: true; run(): voi
     'player.chapter-next': { run: () => p.chapter(1) },
     'player.fit': { run: () => p.cycleFit() },
     'player.screenshot': { run: () => p.screenshot() },
+    'player.moment': { run: () => p.saveMoment() },
     'player.next': { run: () => p.playNext() },
     'player.previous': { run: () => p.playPrevious() },
     'player.lock': { run: () => p.lock() },
+    'player.about': { run: () => p.toggleAbout() },
     'player.shortcuts': { run: () => {} },
   };
 }
@@ -143,7 +159,20 @@ export function playerKeyHandler(p: KeyTarget): (event: KeyboardEvent) => void {
     // Keys meant for something over the player (e.g. the source picker) aren't ours.
     if (event.target instanceof Node && event.target !== document.body && !p.view.contains(event.target)) return;
     const active = document.activeElement;
+    // Tab keeps to an open panel or sheet, as the arrows do (`data-nav-trap`): it went on to the bars behind it, where
+    // the next arrow seeked instead of moving through the panel.
+    if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      const trap = [p.panel, ...p.regions].find((el) => el.hasAttribute('data-nav-trap') && !el.hidden && el.checkVisibility());
+      if (trap) {
+        p.showControls();
+        wrapTab(trap, event);
+        return;
+      }
+    }
     const inPanel = inRegion(active);
+    // The bars faded with one of their buttons still focused (Tab, Enter or a closed panel left it there): arrows
+    // seek and change the volume again, as with nothing focused, instead of moving that hidden focus.
+    const stranded = p.controlsHidden() && !inPanel && !!active && (p.bar.contains(active) || p.top.contains(active));
     const claim = () => {
       event.preventDefault();
       event.stopPropagation();
@@ -171,7 +200,7 @@ export function playerKeyHandler(p: KeyTarget): (event: KeyboardEvent) => void {
     if (plain && active === p.volume && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       p.showControls();
       claim();
-      p.setVolume((p.status().volume ?? 100) + (event.key === 'ArrowRight' ? VOLUME_STEP : -VOLUME_STEP));
+      p.stepVolume(event.key === 'ArrowRight' ? 1 : -1);
       return;
     }
     const action = actionForEvent(keymap(), 'player', event, true);
@@ -189,7 +218,10 @@ export function playerKeyHandler(p: KeyTarget): (event: KeyboardEvent) => void {
     // With a control focused, arrows move between controls; in a panel, other keys work its items (Space activates).
     // On the seek bar, ↑ ↓ leave it (they'd change the volume, and a remote could never get back to the controls).
     const leavesTimeline = (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !!active && p.timeline.contains(active);
-    if (event.key.startsWith('Arrow') ? inControls(active) || leavesTimeline : inPanel) return;
+    // The key that opened a panel closes it again, as A and ? already do for theirs (not while typing in one).
+    const ownToggle = (action === 'player.tracks' || action === 'player.transcript') && p.panel.contains(active) && !isEditing(event.target);
+    if (event.key.startsWith('Arrow') ? !stranded && (inControls(active) || leavesTimeline) : inPanel && !ownToggle) return;
+    if (stranded && event.key.startsWith('Arrow') && active instanceof HTMLElement) active.blur();
     claim();
     const { repeat, run: act } = run[action];
     if (event.repeat && !repeat) return;
@@ -214,7 +246,9 @@ function numberKey(event: KeyboardEvent): number | null {
 function fixedKey(event: KeyboardEvent, p: KeyTarget, claim: () => void): boolean {
   switch (event.key) {
     // Keyboard media keys (while Orbit is the active window), even inside a panel.
+    // A controller's Start (gamepad.ts) too: outside the player it opens the command palette.
     case 'MediaPlayPause':
+    case START_KEY:
       p.showControls();
       claim();
       p.setPaused(!p.status().paused);
@@ -259,9 +293,16 @@ function fixedKey(event: KeyboardEvent, p: KeyTarget, claim: () => void): boolea
     // A remote's Back button is Escape here too, so it closes a panel before it leaves the player.
     case 'BrowserBack':
     case 'Escape':
+      // Typing in Japanese or Chinese, Escape cancels the candidate word: it's the field's, not the player's.
+      if (event.isComposing) return true;
       // A slider being adjusted (see components/slider.ts) takes Escape first: it stops adjusting.
       if (document.activeElement instanceof HTMLElement && document.activeElement.dataset.adjusting === 'true') return true;
       p.showControls();
+      // Held, it closes one thing, as Backspace does: a repeat would step through every panel level and then leave full screen.
+      if (event.repeat) {
+        if (p.panelOpen() || p.pip() || p.fullscreen()) claim();
+        return true;
+      }
       // Esc closes an overlay, goes up a level in a panel, then leaves picture in picture or full screen; otherwise it's Back.
       if (p.dismiss()) {
         claim();

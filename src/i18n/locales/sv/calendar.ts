@@ -16,7 +16,7 @@ export const calendar: Catalog<typeof source> = {
   'calendar.films.connect': 'Anslut TMDB för att se när filmer släpps (Inställningar → Konton & tjänster).',
   'calendar.films.error': 'Kunde inte läsa in filmernas premiärdatum.',
   'radar.eyebrow': 'Premiärradar',
-  'radar.heading': 'Din nästa besatthet släpps om',
+  'radar.heading': 'Din nästa besatthet släpps snart',
   'radar.subtitle': 'Nya avsnitt och filmer, dag för dag: från serierna du följer till det alla kommer att prata om.',
   'radar.scope.label': 'Släpp att visa',
   'radar.scope.for-you': 'För dig',

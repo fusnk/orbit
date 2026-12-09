@@ -13,7 +13,19 @@
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks';
 import { emit } from '@tauri-apps/api/event';
 import * as data from './app-data';
+import recordedSearches from '../../src/catalog/fixtures/cinemeta-search.json';
 import type { AppTest } from './orbit-test';
+
+/** TMDB taglines for the sample titles (`tmdb_extras`); null is a title TMDB has none for. */
+const TAGLINES = [
+  'The key to the future lies in the past.',
+  'Some doors should stay closed.',
+  null,
+  'Every tide brings something back.',
+  'When the whole town keeps a secret, the truth has nowhere left to hide, and someone always pays for it in the end.',
+  'Nobody leaves the county.',
+  null,
+];
 
 const params = new URLSearchParams(location.search);
 
@@ -35,6 +47,10 @@ const store = new Map<string, unknown>(
     'streaming.region': 'US',
     // No launch ident over the first page.
     fun: { intro: false },
+    // Past the move off the Looks cut on 2026-11-20 (theme/looks-cut.ts): the menu and player stay as a test sets them.
+    'appearance.looks-cut': true,
+    // Past the move to the Stage player on 2026-12-04 (theme/stage-switch.ts) likewise.
+    'player.stage-switch': true,
     // A few changed preferences that change nothing on screen, so "Reset this section" lists them (rather than "nothing to reset").
     'general.close': 'tray',
     'playback.same-source': false,
@@ -50,7 +66,7 @@ const store = new Map<string, unknown>(
  */
 const newInstall = params.has('new-install');
 if (newInstall) {
-  for (const key of ['onboarding.done', 'onboarding.checklist', 'home.welcome-dismissed', 'profiles.last', 'streaming.region']) store.delete(key);
+  for (const key of ['onboarding.done', 'onboarding.checklist', 'home.welcome-dismissed', 'profiles.last', 'streaming.region', 'appearance.looks-cut', 'player.stage-switch']) store.delete(key);
   data.profiles.splice(0, data.profiles.length, { ...data.profiles[0]!, name: 'Me' });
 }
 
@@ -69,7 +85,7 @@ if (lookId) {
   const look = findLook(lookId);
   if (!look) throw new Error(`No Look "${lookId}"`);
   store.set('theme', look.theme);
-  store.set('appearance', { ...look.appearance, ...(look.scale ? { scale: look.scale } : {}) });
+  store.set('appearance', { ...look.appearance });
   store.set('theme.layout', { ...look.nav });
   store.set('player.layout', { ...look.player });
   if (look.fonts) store.set('theme.fonts', look.fonts);
@@ -109,6 +125,63 @@ if (offline) {
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
 }
 
+/**
+ * `real-search`: Cinemeta answers searches as it really did (src/catalog/fixtures/cinemeta-search.json, its film
+ * and show lists for each recorded query), and those titles' metas with their popularity. Null for anything else.
+ */
+type RecordedRow = [id: string, name: string, year: string, popularity?: number | null, rating?: string | null];
+
+function realSearch(path: string): unknown {
+  const queries = recordedSearches.queries as unknown as Record<string, { m: RecordedRow[]; s: RecordedRow[] }>;
+  const titles = new Map<string, unknown>();
+  const metaOf = (type: string, [id, name, year, popularity, rating]: RecordedRow) => ({ id, type, name, releaseInfo: year || undefined, imdbRating: rating ?? undefined, popularity: popularity ?? undefined, poster: data.art('poster', name), background: data.art('background', name), genres: [] });
+  // A title found by several queries: the recording that has its popularity (only the first 6 of each list do).
+  for (const answer of Object.values(queries)) for (const [list, type] of [[answer.m, 'movie'], [answer.s, 'series']] as const) for (const row of list) if (row[3] !== undefined || !titles.has(`${type}/${row[0]}`)) titles.set(`${type}/${row[0]}`, metaOf(type, row));
+  const search = /^\/catalog\/(movie|series)\/top\/search=([^/]+)\.json$/.exec(path);
+  if (search) {
+    const answer = queries[decodeURIComponent(search[2]!).toLowerCase()];
+    const list = answer ? (search[1] === 'movie' ? answer.m : answer.s) : [];
+    // A search answer carries neither rating nor popularity, as Cinemeta's doesn't.
+    return { metas: list.map((row) => ({ ...(metaOf(search[1]!, row) as object), imdbRating: undefined, popularity: undefined })) };
+  }
+  const meta = /^\/meta\/(movie|series)\/([^/]+)\.json$/.exec(path);
+  return meta && titles.has(`${meta[1]}/${meta[2]}`) ? { meta: titles.get(`${meta[1]}/${meta[2]}`) } : null;
+}
+
+/** A page of a never-ending Cinemeta catalog (`perf-catalog`), or null for anything but a browse catalog. */
+function perfCatalog(path: string): { metas: unknown[] } | null {
+  const match = /^\/catalog\/(movie|series)\/([^/]+)(?:\/([^.]*))?\.json$/.exec(path);
+  if (!match) return null;
+  const [, type, id, rest] = match;
+  const args = new URLSearchParams(rest ?? '');
+  if (args.has('search')) return null;
+  const skip = Number(args.get('skip') ?? 0);
+  const genre = args.get('genre') ?? '';
+  // `perf-art`: the art comes from a real server (tests/perf/art-server.mjs, reached as perfnet.orbit.test) instead of
+  // sw.ts, so the browser's own connection limits and cancelled downloads apply as with a real image host.
+  const art = params.has('perf-art') ? 'https://perfnet.orbit.test' : 'https://perfart.orbit.test';
+  const GENRES = ['Action', 'Drama', 'Comedy', 'Thriller', 'Sci-Fi', 'Horror', 'Romance', 'Animation', 'Crime', 'Mystery'];
+  const metas = Array.from({ length: 100 }, (_, i) => {
+    const n = skip + i;
+    const tag = `${type}-${id}-${genre || 'all'}-${n}`;
+    const name = `Perf ${type === 'movie' ? 'Film' : 'Show'} ${id} ${genre} ${n}`.replace(/\s+/g, ' ');
+    return {
+      id: `tt8${String(Math.abs([...tag].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7)) % 1e7).padStart(7, '0')}${n}`,
+      type,
+      name,
+      poster: `${art}/poster/${tag}.jpg`,
+      background: `${art}/background/${tag}.jpg`,
+      // Most of Cinemeta's titles carry one; Crimson's landscape cards show it over the backdrop.
+      logo: n % 4 === 3 ? undefined : `${art}/logo/${tag}.png`,
+      description: 'A made-up title for measuring how Discover scrolls. '.repeat(3),
+      releaseInfo: String(1980 + (n % 45)),
+      imdbRating: ((n * 37) % 90 / 10).toFixed(1),
+      genres: [GENRES[n % GENRES.length]!, GENRES[(n + 3) % GENRES.length]!],
+    };
+  });
+  return { metas };
+}
+
 /** The connection comes back (after `offline`): commands and pictures work again and the page hears `online`. */
 async function reconnect(): Promise<boolean> {
   for (let i = faults.length - 1; i >= 0; i--) if (faults[i]!.offline) faults.splice(i, 1);
@@ -126,6 +199,12 @@ async function reconnect(): Promise<boolean> {
   return settled();
 }
 if (noArt) navigator.serviceWorker.controller?.postMessage({ noArt: true });
+// `slow-art=<ms>`: every backdrop arrives that long after it's asked for (sw.ts), as on slow Wi-Fi; set once the start page is drawn.
+const slowArtMs = Number(params.get('slow-art') ?? 0);
+// `slow-cards=<ms>`: likewise every other picture (posters, logos, episode stills), as a CDN a few hundred ms away.
+const slowCardsMs = Number(params.get('slow-cards') ?? 0);
+// `flaky-art`: each picture's first download fails (sw.ts), as when an art host drops its connection mid-scroll.
+const flakyArt = params.has('flaky-art');
 
 /**
  * Services whose Rust commands fail with a code rather than a sentence (tmdb.rs `get`, letterboxd.rs, awards.rs):
@@ -134,6 +213,7 @@ if (noArt) navigator.serviceWorker.controller?.postMessage({ noArt: true });
 const CODED: [prefix: string, code: string, coded: Record<string, string>][] = [
   ['tmdb_', 'tmdb', { network: 'unreachable', timeout: 'timeout', 'http:401': 'signed-out', 'http:429': 'busy', 'rate-limited': 'busy', http: 'unreachable', 'too-large': 'unreachable' }],
   ['letterboxd_', 'letterboxd', { network: 'unreachable', timeout: 'unreachable', http: 'unreachable', 'rate-limited': 'unreachable', 'too-large': 'unreachable' }],
+  ['award_wins', 'wikidata', { network: 'unreachable', timeout: 'timeout', http: 'unreachable', 'rate-limited': 'unreachable', 'too-large': 'unreachable' }],
   ['explore_award', 'wikidata', { network: 'unreachable', timeout: 'timeout', http: 'unreachable', 'rate-limited': 'unreachable', 'too-large': 'unreachable' }],
 ];
 
@@ -156,8 +236,9 @@ async function fault(mode: string, cmd: string, real: () => unknown): Promise<un
     case 'error': throw arg ?? 'something went wrong (layout fixture)';
     // An addon address Rust refused: `scheme` (not https), `redirect` (sent somewhere else), `local` (the home network).
     case 'blocked': throw { kind: 'blocked', reason: arg ?? 'redirect' };
-    // A row the database couldn't write (a locked or full disk), as Rust's AddonError::Storage.
-    case 'storage': throw { kind: 'storage', message: 'database is locked (layout fixture)' };
+    // A row the database couldn't write (a locked or full disk), as Rust's AddonError::Storage; `storage:<code>` with
+    // Rust's code for it instead (`storage:err.file.save`: a file the person chose couldn't be written).
+    case 'storage': throw { kind: 'storage', message: arg ?? 'database is locked (layout fixture)' };
     // Not JSON at all (an HTML error page from a proxy), or JSON of the wrong shape.
     case 'junk': return addon ? '<html><body>502 Bad Gateway</body></html>' : { junk: true, metas: 'nope' };
     case 'wrong-shape': return addon ? JSON.stringify({ metas: [{ id: 42, name: null }], streams: 'none', meta: [], subtitles: {} }) : [{ nonsense: 1 }];
@@ -175,6 +256,7 @@ async function fault(mode: string, cmd: string, real: () => unknown): Promise<un
     }
     case 'hang': return new Promise(() => {});
     case 'slow': await new Promise((r) => setTimeout(r, Number(arg ?? 5000))); return real();
+    case 'slow-error': await new Promise((r) => setTimeout(r, Number(arg ?? 5000))); throw 'something went wrong (layout fixture)';
     default: throw new Error(`Unknown fault mode "${mode}"`);
   }
 }
@@ -192,6 +274,17 @@ function faultFor(cmd: string, args: unknown, entry = false): string | null {
 
 /** `signed-in`: Stremio, AniList, Jellyfin, Plex and two debrid services answer as signed in (made-up accounts). */
 const signedIn = params.has('signed-in');
+/** `sign-ins`: what a restored backup listed (backup.rs `backup_sign_ins`), with a long addon name to wrap. */
+let signInsOwed: { kind: string; name?: string; host?: string }[] = params.has('sign-ins')
+  ? [
+      { kind: 'addon', name: 'Torrentio', host: 'torrentio.strem.fun' },
+      { kind: 'addon', name: 'AIOStreams | ElfHosted (Real-Debrid, TorBox and every other service at once)', host: 'aiostreams.elfhosted.com' },
+      { kind: 'debrid', name: 'realdebrid' },
+      { kind: 'iptv', name: 'Home provider', host: 'line.example.tv' },
+      { kind: 'tmdb' },
+      { kind: 'plex', name: 'Living room', host: 'plex.home.example' },
+    ]
+  : [];
 
 /** Commands asked that have no answer here (they got null). */
 const unanswered = new Set<string>();
@@ -242,6 +335,27 @@ async function artBytes(seed: string): Promise<ArrayBuffer> {
   return (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer();
 }
 
+/**
+ * The picture the page itself would show from `url` (tests/ui/sw.ts draws it), as Rust would hand its bytes over:
+ * an SVG drawn as PNG at its own size, as an artwork host would send a raster.
+ */
+async function servedArtBytes(url: string): Promise<ArrayBuffer> {
+  const response = await fetch(url);
+  if (!response.ok) return Promise.reject({ kind: 'network' });
+  const blob = await response.blob();
+  if (!blob.type.includes('svg')) return blob.arrayBuffer();
+  const image = new Image();
+  image.src = URL.createObjectURL(blob);
+  try {
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.naturalWidth || 300, image.naturalHeight || 150);
+    canvas.getContext('2d')!.drawImage(image, 0, 0);
+    return await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer();
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+}
+
 /** Commands that only tell Rust something (or whose null answer is the real one when a service is off). */
 const QUIET = [
   'tmdb_set_language', 'tray_labels', 'theme_image_prune', 'download_schedule_set', 'remote_now_playing', 'diagnostics_startup', 'diagnostics_log',
@@ -270,7 +384,7 @@ const BUILTINS: Record<string, (typeof data.addons)[number]> = {
 // The installed addons (Rust's list): none yet on a new install, until the built-ins are.
 if (newInstall) data.addons.splice(0);
 /** Without a TMDB token Rust answers its TMDB commands with null before reaching the network (tmdb.rs, awards.rs). */
-const noToken = (cmd: string) => newInstall && ((cmd.startsWith('tmdb_') && cmd !== 'tmdb_token_saved' && cmd !== 'tmdb_set_token') || cmd === 'explore_award');
+const noToken = (cmd: string) => newInstall && ((cmd.startsWith('tmdb_') && cmd !== 'tmdb_token_saved' && cmd !== 'tmdb_set_token') || cmd === 'explore_award' || cmd === 'award_wins');
 const noTvSources = faultFor('iptv_sources', {}) === 'empty';
 /**
  * `tv-many`: a provider's list as big ones come, 20,000 channels in 400 groups (one group very long),
@@ -296,8 +410,15 @@ const manyGroups = manyChannels && {
 };
 /** `addons-off=cinemeta,film-archive`: those installed addons start turned off. */
 for (const key of (params.get('addons-off') ?? '').split(',').filter(Boolean)) data.addons.find((a) => a.key === key)!.enabled = false;
+/** `downloads=two-copies`: The Archivist saved a second time, in another quality: one film with two copies. */
+if (params.get('downloads') === 'two-copies') data.downloads.push({ ...data.downloads[0]!, id: 'd3', identity: 'd3-identity', label: '2160p · HDR · 18 GB', doneBytes: 1.8e10, totalBytes: 1.8e10 });
 /** `odd-titles`: titles with missing artwork and details, very long or right-to-left names, and odd episode lists (app-data.ts). */
 if (params.has('odd-titles')) data.addOddTitles();
+if (params.get('streams') === 'other-show') data.addSpinOff();
+/** `tmdb-ids`: a show its addon names by TMDB id, "tmdb:61889" (app-data.ts TMDB_ID_SHOW). */
+if (params.has('tmdb-ids')) data.addTmdbIdShow();
+/** `no-genres`: no title has genres (addons and TMDB alike), as some addons' titles come. */
+if (params.has('no-genres')) for (const m of data.allTitles) m.genres = [];
 
 const answers: Record<string, (args: Args) => unknown> = {
   settings_get: ({ key }) => store.get(key as string) ?? null,
@@ -336,8 +457,27 @@ const answers: Record<string, (args: Args) => unknown> = {
     // `streams=<kind>`: Sample Streams answers oddly (see streamVariant).
     const variant = params.get('streams');
     if (variant && key === 'sample-streams') return JSON.stringify(data.streamVariant(variant, path as string));
+    // `perf-catalog`: Cinemeta's browse catalogs never run out (100 made-up titles a page, real-sized JPEG posters
+    // and backdrops from sw.ts), for measuring long Discover sessions (tests/perf/).
+    if (params.has('perf-catalog') && key === 'cinemeta') {
+      const made = perfCatalog(path as string);
+      // `slow-catalog=<ms>`: every page after the first takes that long, as a busy addon's does.
+      const slowCatalogMs = Number(params.get('slow-catalog') ?? 0);
+      if (made && slowCatalogMs && /skip=/.test(path as string)) return new Promise((resolve) => setTimeout(() => resolve(JSON.stringify(made)), slowCatalogMs));
+      if (made) return JSON.stringify(made);
+    }
+    if (params.has('real-search') && key === 'cinemeta') {
+      const real = realSearch(path as string);
+      if (real) return JSON.stringify(real);
+    }
     const answer = data.addonAnswer(key as string, path as string);
     if (answer === null) throw { kind: 'not-found' };
+    // `full-art`: a title's full details name its backdrop by another address than the catalog did (as Cinemeta's
+    // catalog and TMDB's details do), so the title page's banner is handed a new picture once they're in.
+    const meta = (answer as { meta?: { background?: string } | null }).meta;
+    if (params.has('full-art') && meta?.background) return JSON.stringify({ meta: { ...meta, background: `${meta.background}&full=1` } });
+    // `trailer=<address>`: every title's details list a trailer, and trailer_preview (below) answers that file.
+    if (params.has('trailer') && meta) return JSON.stringify({ meta: { ...meta, trailers: [{ source: 'sampleTrail', type: 'Trailer' }] } });
     return JSON.stringify(answer);
   },
   // The address is checked as Rust's parse_transport_url does; any good one answers a made-up addon named after its host.
@@ -347,7 +487,11 @@ const answers: Record<string, (args: Args) => unknown> = {
     const builtIn = BUILTINS[url as string];
     if (builtIn) {
       if (!data.addons.includes(builtIn)) data.addons.push(builtIn);
-      return builtIn;
+      if (builtIn.urlReadable) return builtIn;
+      // Its saved address can't be opened, so Rust doesn't know it as this URL: it's saved again as a new row.
+      const again = data.addons.find((a) => a.key === `${builtIn.key}-again`) ?? { ...builtIn, key: `${builtIn.key}-again`, urlReadable: true };
+      if (!data.addons.includes(again)) data.addons.push(again);
+      return again;
     }
     const at = transportUrl(String(url));
     const key = (replace as string | undefined) ?? addonUrls.get(at.href) ?? `added-${addonUrls.size + 1}`;
@@ -368,7 +512,7 @@ const answers: Record<string, (args: Args) => unknown> = {
 
   // The profile's things
   library_list: () => data.library,
-  watch_list: () => (emptyProfile ? { titles: [], progress: [] } : data.watchList()),
+  watch_list: () => (emptyProfile ? { titles: [], progress: [] } : data.watchList(params.has('rewatch'))),
   list_all: () => data.lists,
   rating_all: () => data.ratings,
   favourite_episode_all: () => data.favouriteEpisodes,
@@ -401,9 +545,16 @@ const answers: Record<string, (args: Args) => unknown> = {
   tmdb_list: ({ list }) => data.tmdbTitles(list === 'movies-today' ? data.mix(data.movies, 7).slice(0, 10) : list === 'series-today' ? data.mix(data.shows, 5).slice(0, 10) : data.mix(data.allTitles, 11).slice(0, 20)),
   tmdb_recommendations: ({ imdbId }) => data.tmdbTitles(data.mix(data.allTitles, Number(String(imdbId).slice(-2)) + 3).filter((m) => m.id !== imdbId).slice(0, 12)),
   tmdb_services: () => data.services,
+  // TVmaze knows no exact air times by default (`streams-early` gives some); to the app that's the same as no answer.
+  tvmaze_air_times: () => [],
   tmdb_streaming: ({ service }) => data.tmdbTitles(data.mix(data.allTitles, String(service).length + 13).slice(0, 20)),
   tmdb_service_page: ({ service, kind, page: n }) => page(data.tmdbTitles(data.mix(kind === 'series' ? data.shows : data.movies, String(service).length + 2)), n),
   tmdb_source_page: ({ source, page: n }) => page(data.tmdbTitles(data.tmdbDiscover(source as Parameters<typeof data.tmdbDiscover>[0])), n),
+  // The same winners as explore_award, newest first; every third won more than once (a show's "×3").
+  award_wins: () =>
+    [...data.movies]
+      .sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating))
+      .map((movie, i) => ({ imdbId: movie.id, year: Number(movie.released.slice(0, 4)), wins: i % 3 === 0 ? 3 - (i % 2) : 1 })),
   explore_award: ({ page: n }) => page(data.tmdbTitles([...data.movies].sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating))), n),
   // A title TMDB doesn't know: an empty cast, as Rust answers.
   tmdb_cast: ({ imdbId }) => {
@@ -411,13 +562,15 @@ const answers: Record<string, (args: Args) => unknown> = {
     return m ? data.cast(m) : [];
   },
   tmdb_person: ({ id }) => {
-    const known = data.mix(data.allTitles, Number(id) % 50).slice(0, 8);
+    // Never seed 0 (id 500, the first person a search finds): it left the list in order, films only, no shows.
+    const known = data.mix(data.allTitles, Number(id) % 50 || 7).slice(0, 8);
     return { name: known[0]!.cast[Number(id) % 6] ?? 'Ava Calloway', biography: 'An actor known for quiet, careful performances in drama and thrillers, and the occasional comedy.', birthday: '1984-03-12', deathday: null, placeOfBirth: 'Dublin, Ireland', photo: data.tmdbArt('face', 'person'), knownFor: data.tmdbTitles(known) };
   },
   tmdb_search_people: ({ query }) => data.allTitles.flatMap((m) => m.cast).filter((n, i, all) => all.indexOf(n) === i && n.toLowerCase().includes(String(query).toLowerCase())).slice(0, 6).map((name, i) => ({ id: 500 + i, name, photo: data.tmdbArt('face', name), knownFor: data.allTitles.filter((m) => m.cast.includes(name)).slice(0, 3).map((m) => m.name) })),
   tmdb_title_collection: () => ({ franchise: null }),
   tmdb_genre_art: ({ genres }) => Object.fromEntries((genres as number[]).map((g) => [String(g), data.mix(data.movies, g % 90).slice(0, 3).map((m) => data.tmdbArt('background', m.name))])),
   tmdb_movie_certifications: () => ({ country: 'US', certifications: ['G', 'PG', 'PG-13', 'R', 'NC-17'] }),
+  tmdb_title_by_id: ({ id }) => (`tmdb:${String(id)}` === data.TMDB_ID_SHOW.id ? data.tmdbTitles([data.byName('Blackwater County')!]) : []),
   tmdb_find_title: ({ imdbId }) => {
     const m = data.byId.get(imdbId as string);
     return m ? data.tmdbTitles([m]) : [];
@@ -431,6 +584,8 @@ const answers: Record<string, (args: Args) => unknown> = {
       logos: [{ name: m.name, logo: data.tmdbArt('logo', m.name) }],
       name: null,
       overview: null,
+      // Most titles have a tagline, a few don't (TMDB leaves many blank), and one runs long.
+      tagline: TAGLINES[Number(m.id.slice(-2)) % TAGLINES.length],
       votes: 1200 + Number(m.id.slice(-2)) * 37,
       status: m.type === 'movie' ? 'released' : m.status === 'Ended' ? 'ended' : 'returning',
       companies: ['Northlight Pictures', 'Harbour Films'],
@@ -467,6 +622,11 @@ const answers: Record<string, (args: Args) => unknown> = {
     ],
   }),
 
+  // `sign-ins`: a backup from another computer was restored here; Settings → General lists what to sign in to again.
+  // Dismiss forgets what the backup listed and leaves what can't be opened here (the Plex server).
+  backup_sign_ins: () => signInsOwed,
+  backup_sign_ins_dismiss: () => void (signInsOwed = signInsOwed.filter((s) => s.kind === 'plex')),
+
   // Status of services that are off (or, with `signed-in`, accounts made up here: never real ones)
   stremio_signed_in: () => signedIn,
   stremio_account: () => (signedIn ? { email: 'sam.longname-for-testing@example.com' } : null),
@@ -476,17 +636,36 @@ const answers: Record<string, (args: Args) => unknown> = {
   stremio_browser_login: () => null,
   stremio_addons: () => [{ index: 0, host: 'addon.example.com', official: false, manifest: { id: 'com.example.sample', version: '1.0.0', name: 'Sample addon', types: ['movie'], resources: ['stream'] } }],
   stremio_install_addon: () => null,
+  // AI subtitle translation: no key saved; any key is taken, and the service lists two models.
+  subtrans_key_saved: () => false,
+  subtrans_set_key: () => null,
+  subtrans_forget_key: () => null,
+  subtrans_models: () => ['gemma-3-12b', 'qwen3-8b'],
   // `updates`: this build updates itself, and every check finds a new Orbit downloading (its events come from `emit`).
   update_status: () => ({ enabled: params.has('updates'), busy: false, ready: null }),
   update_check: () => (params.has('updates') ? { state: 'downloading', version: '9.9.9' } : { state: 'off' }),
   remote_status: () => ({ running: false, address: null, pairUrl: null, code: null, expiresIn: null, qr: null, devices: 0, maxDevices: 3, locked: false }),
+  // Turned on, the remote runs, with no pairing code (the section says the code expired, beside its buttons).
+  remote_start: () => ({ running: true, address: null, pairUrl: null, code: null, expiresIn: null, qr: null, devices: 0, maxDevices: 3, locked: false }),
   anilist_status: () => (signedIn ? { configured: true, account: { id: 4821, name: 'SamWatchesEverything', avatar: null }, enabled: true, connected: true, error: null } : { configured: false, account: null, enabled: false, connected: false, error: null }),
+  simkl_status: () => (signedIn ? { configured: true, account: { name: 'SamWatchesEverything' }, enabled: true, connected: true, error: null } : { configured: true, account: null, enabled: false, connected: false, error: null }),
+  // A sign-in that waits for its code for as long as the test looks.
+  simkl_begin: () => ({ userCode: 'K7QD-M2XR', url: 'https://simkl.com/pin', interval: 5, expiresIn: 900 }),
+  simkl_poll: () => 'pending',
+  simkl_cancel: () => null,
   connect_status: () => ({ running: false, name: null, kind: 'pc', expiresIn: null, locked: false, prompt: null, devices: [], maxDevices: 0 }),
   wallpaper_get: () => wallpaper,
   // The bytes come as the raw body, as Rust takes them.
   wallpaper_set: (bytes) => void (wallpaper = (bytes as unknown as Uint8Array).slice().buffer),
   wallpaper_clear: () => void (wallpaper = new ArrayBuffer(0)),
-  art_fetch: ({ url }) => artBytes(url as string),
+  // `real-art`: a badge pack's pictures from raw.githubusercontent.com are fetched for real (to see a person's own pack).
+  art_fetch: ({ url }) =>
+    params.has('real-art') && /^https:\/\/raw\.githubusercontent\.com\//.test(String(url))
+      ? fetch(String(url)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject({ kind: 'network' })))
+      : /^https:\/\/[^/]*orbit\.test\//.test(String(url))
+        ? servedArtBytes(String(url))
+        : artBytes(url as string),
+  badge_pack_fetch: () => Promise.reject({ kind: 'network' }),
   download_art: ({ id }) => artBytes(String(id)),
   // Each addon's manifest fetched again, as Rust answers: one entry per addon, failing on its own (offline, an
   // unreadable address, or `fail.addon_refresh_fetch:<key>=<mode>`) rather than the whole command failing.
@@ -519,7 +698,14 @@ const answers: Record<string, (args: Args) => unknown> = {
     const kind = params.get('debrid-problem');
     return { accounts: answers.debrid_accounts!({}), problems: kind ? [{ provider: 'realdebrid', kind, retryIn: kind === 'rate-limited' ? 30 : null }] : [] };
   },
+  // `cloud-problem=<kind>`: neither debrid account could list its files (My Library → My cloud).
+  debrid_items: () => {
+    const kind = params.get('cloud-problem');
+    return { items: [], problems: kind ? ['realdebrid', 'torbox'].map((provider) => ({ provider, kind, retryIn: null })) : [] };
+  },
   jellyfin_status: () => (signedIn ? { serverName: 'Living Room Jellyfin Server', userName: 'Sam', host: 'http://192.168.1.20:8096', insecure: true } : null),
+  // Signing in to Jellyfin works with any server and login (not the first time: Home already has its row).
+  jellyfin_connect: ({ server, username }) => ({ status: { serverName: 'Living Room Jellyfin Server', userName: String(username), host: String(server), insecure: true }, first: false }),
   plex_status: () => (signedIn ? { serverName: 'Basement Plex Media Server', userName: 'sam.plex', host: 'https://plex.example.com:32400', insecure: false } : null),
   deep_link_take: () => null,
 
@@ -539,13 +725,34 @@ const answers: Record<string, (args: Args) => unknown> = {
  * addons, no TMDB key, nothing watched or saved. First-run setup opens over Home.
  */
 if (params.has('fresh')) {
-  for (const key of ['onboarding.done', 'onboarding.checklist', 'home.welcome-dismissed', 'profiles.last', 'general.close', 'playback.same-source', 'player.number-jump', 'player.subtitle-forced-only']) store.delete(key);
+  for (const key of ['onboarding.done', 'onboarding.checklist', 'home.welcome-dismissed', 'profiles.last', 'general.close', 'playback.same-source', 'player.number-jump', 'player.subtitle-forced-only', 'appearance.looks-cut', 'player.stage-switch']) store.delete(key);
   data.profiles.splice(0, data.profiles.length, { ...data.profiles[0]!, name: 'Me' });
   data.addons.splice(0, data.addons.length, ...data.addons.filter((a) => a.builtIn));
   for (const list of [data.library, data.lists, data.ratings, data.favouriteEpisodes, data.collections, data.downloads, data.tvSources] as unknown[][]) list.splice(0);
   answers.watch_list = () => ({ progress: [], titles: [] });
   answers.tmdb_token_saved = () => false;
 }
+
+/** `no-tmdb`: no TMDB token saved (Settings → Accounts shows the key field). */
+if (params.has('no-tmdb')) answers.tmdb_token_saved = () => false;
+
+/**
+ * `streams-early=<days>`: TVmaze (exact air times) has every show's episodes out that many days
+ * before the addon's date, with no time of day, as for a show that streams before its TV airing.
+ * Turn the lookup on with `set.alerts.air-times=true`.
+ */
+if (params.has('streams-early')) {
+  const early = Number(params.get('streams-early') || 2) * 86_400_000;
+  answers.tvmaze_air_times = ({ id }) =>
+    (data.shows.find((m) => m.id === id)?.videos ?? []).map((v) => {
+      const day = new Date(Date.parse(v.released.slice(0, 10)) - early).toISOString().slice(0, 10);
+      return { season: v.season, episode: v.episode, at: Date.parse(`${day}T12:00:00Z`), day, timed: false };
+    });
+}
+
+/** `trailer=<address>`: trailers play this video (a page address, e.g. a file under tests/ui/). */
+const trailerFile = params.get('trailer');
+if (trailerFile) answers.trailer_preview = () => ({ video: trailerFile, audio: null });
 
 mockWindows('main');
 mockIPC(
@@ -581,6 +788,8 @@ function onScreen(el: Element): boolean {
   const box = el.getBoundingClientRect();
   if (!(box.width > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth)) return false;
   if (!el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true })) return false;
+  // A page kept behind the one shown is see-through, not `visibility: hidden` (router.ts `keep`).
+  if (el.closest('.outlet > :not(.view-shown)')) return false;
   // Clipped away by a scrolling ancestor (a rail, a list in the banner)?
   for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
     if (getComputedStyle(at).overflow === 'visible') continue;
@@ -625,9 +834,10 @@ async function settled(ms = 8000): Promise<boolean> {
 /** Shows a top-level page, as its nav item does (Settings by its shortcut, which isn't in the nav). */
 async function go(room: string): Promise<boolean> {
   if (room === 'settings') {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: true, bubbles: true, cancelable: true }));
+    const mac = /\bMacintosh\b/.test(navigator.userAgent);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }));
   } else {
-    const item = document.querySelector<HTMLElement>(`.nav-item[data-room="${CSS.escape(room)}"]`);
+    const item = document.querySelector<HTMLElement>(`.titlebar [data-room="${CSS.escape(room)}"]`);
     if (!item) throw new Error(`No page "${room}"`);
     item.click();
   }
@@ -688,7 +898,13 @@ const helpers: AppTest = {
     if (room && room !== 'home') await go(room);
     const title = params.get('title');
     if (title) await openTitle(title);
-    return settled();
+    const done = await settled();
+    if (slowArtMs || slowCardsMs || flakyArt) await new Promise((resolve) => {
+      const answered = new MessageChannel();
+      answered.port1.onmessage = resolve;
+      navigator.serviceWorker.controller?.postMessage({ slowArt: slowArtMs, slowCards: slowCardsMs, ...(flakyArt ? { flakyArt: true } : {}) }, [answered.port2]);
+    });
+    return done;
   })(),
 };
 window.orbitTest = helpers as Window['orbitTest'];

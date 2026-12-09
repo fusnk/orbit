@@ -21,9 +21,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Title } from '../../catalog/titles';
 import { toast } from '../../components/toast';
+import { withImdbId } from '../../catalog/tmdb';
 import { animeIdentity } from '../../library/anilist-rules';
 import { t } from '../../i18n';
 import { h } from '../../lib/dom';
+import { icon, type IconName } from '../../components/icons';
 import { settings } from '../../lib/ipc';
 import { isAndroid } from '../../lib/platform';
 import type { EpisodeRef } from '../detail/title-actions';
@@ -32,7 +34,7 @@ import './graduated.css';
 import { addSeek, learnedSkips, offeredIntro, RUN_GAP_MS, skippedIntro, type SeekRun } from './learned-skips';
 import { formatTime } from './format';
 import { createSkipTransition } from './skip-transition';
-import { ANISKIP_KEY, aniSkipSegments, buttonDue, landing, parseAniSkip, parseSkipButtonDelay, parseSkipLanding, parseSmoothSkip, SKIP_BUTTON_DELAY_KEY, SKIP_LANDING_KEY, SMOOTH_SKIP_KEY } from './skip-tuning';
+import { ANISKIP_KEY, aniSkipSegments, buttonDue, introDbSegments, landing, parseAniSkip, parseSkipButtonDelay, parseSkipLanding, parseSmoothSkip, SKIP_BUTTON_DELAY_KEY, SKIP_LANDING_KEY, SMOOTH_SKIP_KEY } from './skip-tuning';
 import { activeSegment, AUTO_SKIP_DELAY_KEY, autoSkipLeft, chapterSegments, merge, normalize, parseAutoSkipDelay, parseSkipModes, runsToEnd, skipProminence, SKIP_LABELS, tucked, UNDO_MS, undoOffered, type Chapter, type LooseSegment, type Segment, type SkipModes, type SkipUndo } from './skip';
 
 export interface SkipHost {
@@ -117,7 +119,7 @@ export function createSkipController(host: SkipHost) {
     if (!counting) return;
     autoSkipped.add(counting.key);
     stopCounting();
-    if (shown && !button.hidden) button.textContent = SKIP_LABELS[shown.kind];
+    if (shown && !button.hidden) setLabel(SKIP_LABELS[shown.kind], 'skipAhead');
   };
   function stopCounting(): void {
     counting = undefined;
@@ -125,6 +127,18 @@ export function createSkipController(host: SkipHost) {
   }
 
   const button = h('button', { class: 'skip-segment', hidden: true });
+  /**
+   * ✕ beside the pill: this segment plays on without the offer. Inside the button so it hides, fades and moves
+   * with it everywhere (a panel, the pause screen, PiP, the lock); a click on it never reaches the button's own.
+   * The pointer's way to say no: keys leave the pill alone, and it steps back with the controls anyway.
+   */
+  const dismissMark = h('span', { class: 'skip-dismiss', title: t('player.controls.close'), 'aria-hidden': 'true' }, icon('close'));
+  /** Segments whose offer was dismissed: not offered (nor skipped automatically) again for this film or episode, whatever the source. */
+  const dismissed = new Set<string>();
+  /** The pill's words, with the icon for what it does in front (Skip ⏩, Back ⟲, Next episode ⏭). */
+  function setLabel(text: string, iconName: IconName): void {
+    button.replaceChildren(icon(iconName, { filled: iconName !== 'rewind' }), h('span', { class: 'skip-segment-label' }, text), dismissMark);
+  }
   /** Android: the label the player screen's own Skip button has, which stands in for this one there. */
   let mirrored: string | null = null;
   const mirror = (label: string | null) => {
@@ -170,7 +184,8 @@ export function createSkipController(host: SkipHost) {
     autoSkipped.add(taken.key);
     host.seek(taken.to);
   }
-  button.addEventListener('click', () => {
+  button.addEventListener('click', (event) => {
+    if ((event.target as Element).closest('.skip-dismiss')) return dismiss();
     if (undo) takeBack(undo);
     else if (offersNext) host.playNext();
     else if (shown) {
@@ -179,10 +194,22 @@ export function createSkipController(host: SkipHost) {
     }
   });
 
+  /** ✕: the way back's offer goes, or this segment's (and its countdown: it plays on). */
+  function dismiss(): void {
+    if (undo) clearUndo();
+    else if (shown) {
+      const key = keyOf(shown);
+      dismissed.add(key);
+      if (counting?.key === key) stopCounting();
+      autoSkipped.add(key);
+    }
+    refresh();
+  }
+
   /** Where the intro, recap and credits are (the file's chapters, then TheIntroDB, then AniSkip: see skip.ts), and the learned intro if that's used. */
   function parts(): { all: Segment[]; learned: Segment | undefined } {
     const duration = host.position().duration ?? 0;
-    const known = merge(merge(normalize(chapterSegments(chapters, duration), duration), normalize(online, duration)), aniSkipSegments(anime, duration));
+    const known = merge(merge(normalize(chapterSegments(chapters, duration), duration), introDbSegments(online, duration)), aniSkipSegments(anime, duration));
     const intro = learn && series && looked && !known.some((s) => s.kind === 'intro') ? learnedSkips.get(series) : undefined;
     const learned = intro && normalize([offeredIntro(intro)], duration)[0];
     return { all: learned ? merge(known, [learned]) : known, learned };
@@ -208,12 +235,21 @@ export function createSkipController(host: SkipHost) {
   function refresh(): void {
     const { timePos, duration, started } = host.position();
     if (undo && !undoOffered(undo, timePos, Date.now())) clearUndo();
+    // Landed on the next segment, one to skip without asking (a recap straight before the intro):
+    // that skip goes ahead, rather than the next one playing while the way back is on offer.
+    if (undo && started && timePos !== null) {
+      const { all, learned } = parts();
+      const ahead = activeSegment(all, timePos);
+      const key = ahead && keyOf(ahead);
+      // A learned intro is only ever offered (see below), so the way back stays for it.
+      if (ahead && ahead !== learned && key !== undo.key && modes[ahead.kind] === 'auto' && !dismissed.has(key!) && !autoSkipped.has(key!)) clearUndo();
+    }
     if (undo) {
       // The way back stands in for any other button while it's offered.
       stopCounting();
       button.hidden = false;
       button.removeAttribute('data-tucked');
-      button.textContent = t('pstream.skip.back', { time: formatTime(undo.to) });
+      setLabel(t('pstream.skip.back', { time: formatTime(undo.to) }), 'rewind');
       button.dataset.prominence = skipProminence(0, 0, Infinity, reducedMotion());
       mirror(button.textContent);
       return;
@@ -221,7 +257,7 @@ export function createSkipController(host: SkipHost) {
     const { all, learned } = parts();
     let segment = started && timePos !== null ? activeSegment(all, timePos) : undefined;
     if ((segment?.kind === 'credits' || segment?.kind === 'preview') && host.creditsHandedOff()) segment = undefined;
-    if (segment && modes[segment.kind] === 'off') segment = undefined;
+    if (segment && (modes[segment.kind] === 'off' || dismissed.has(keyOf(segment)))) segment = undefined;
     // Just skipped (and landed before its end, or about to seek): not offered again.
     if (segment && landed?.key === keyOf(segment) && (landed.pending || (timePos !== null && timePos >= landed.at - 0.5))) segment = undefined;
     const next = segment && duration && runsToEnd(segment, duration) ? host.next() : null;
@@ -263,7 +299,7 @@ export function createSkipController(host: SkipHost) {
       mirror(null);
       return void (shownFor = undefined);
     }
-    button.textContent = left ? t('playerplus.skip.auto-in', { label: SKIP_LABELS[segment.kind], seconds: left }) : (next ?? SKIP_LABELS[segment.kind]);
+    setLabel(left ? t('playerplus.skip.auto-in', { label: SKIP_LABELS[segment.kind], seconds: left }) : (next ?? SKIP_LABELS[segment.kind]), next && !left ? 'next' : 'skipAhead');
     mirror(button.textContent);
     const key = keyOf(segment);
     if (shownFor?.key !== key) shownFor = { key, at: timePos };
@@ -325,6 +361,7 @@ export function createSkipController(host: SkipHost) {
       stopCounting();
       clearUndo();
       autoSkipped = new Set();
+      dismissed.clear();
       online = [];
       anime = [];
       landed = undefined;
@@ -334,10 +371,11 @@ export function createSkipController(host: SkipHost) {
       looked = true;
       const id = ++asked;
       const lookups: Promise<void>[] = [];
-      // TheIntroDB knows titles by IMDb id; specials (season 0) aren't numbered like the database's.
-      if (lookup && /^tt\d+$/.test(title.id) && episode?.season !== 0) {
+      const askIntroDb = (imdbId: string) => invoke<LooseSegment[]>('skip_segments', { imdbId, season: episode?.season ?? null, episode: episode?.episode.number ?? null });
+      // TheIntroDB knows titles by IMDb id (the TMDB addon's "tmdb:" titles are looked up under theirs); specials (season 0) aren't numbered like the database's.
+      if (lookup && /^(?:tt|tmdb:)\d+$/.test(title.id) && episode?.season !== 0) {
         lookups.push(
-          invoke<LooseSegment[]>('skip_segments', { imdbId: title.id, season: episode?.season ?? null, episode: episode?.episode.number ?? null })
+          (/^tt\d+$/.test(title.id) ? askIntroDb(title.id) : withImdbId(title).then(({ id: imdbId }) => (/^tt\d+$/.test(imdbId) ? askIntroDb(imdbId) : [])))
             .then((found) => {
               if (id === asked) online = found;
             })

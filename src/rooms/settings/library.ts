@@ -1,4 +1,4 @@
-/** Settings → Home & Library: the Anime tab and story arcs, Continue Watching, spoilers, and Home's rows. (Alerts and importing history are under General; title logos under Appearance.) */
+/** Settings → Home & Library: the Anime tab and story arcs, Continue Watching, spoilers, Home's rows, and blocked titles. (Alerts and importing history are under General; title logos under Appearance.) */
 import { animeTabShown, setAnimeTabShown } from '../../app/anime-tab';
 import { createSwitch } from '../../components/switch';
 import { refreshWatchedMarks } from '../../components/watched-marks';
@@ -11,6 +11,7 @@ import { homeRowsSection } from '../home/editor';
 import { CONTINUE_DAYS_CHOICES, setWatchPrefs, WATCHED_AT_CHOICES, watchPrefs } from '../../library/watch';
 import { chapter, choices, row } from './playback';
 import { showDependents, spoilerScopeShown } from './dependent-rows';
+import { blockedSection } from './blocked';
 
 function failed(err: unknown): void {
   console.error('Could not save setting', err);
@@ -76,5 +77,6 @@ export function libraryPanel(): HTMLElement {
     spoilerSwitch('unaired', t('spoilers.unaired'), t('spoilers.unaired-hint')),
     scope,
     homeRowsSection(),
+    blockedSection(),
   );
 }

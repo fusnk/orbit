@@ -16,6 +16,8 @@ describe('flagFor', () => {
     expect(flagFor('pob')).toBe('br');
     expect(flagFor('pt')).toBe('pt');
     expect(flagFor('es-419')).toBe('mx');
+    // Crunchyroll's tag for Latin American Spanish: LA is Laos, which is never meant.
+    expect(flagFor('es-LA')).toBe('mx');
     expect(flagFor('es')).toBe('es');
     expect(flagFor('zh-Hant')).toBe('tw');
     expect(flagFor('zht')).toBe('tw');

@@ -25,8 +25,8 @@ function provides(review: AddonReview): string[] {
   const lines: string[] = [];
   const { catalogs } = review;
   if (catalogs.count) {
-    const rest = catalogs.count - catalogs.names.length;
-    const names = rest > 0 ? `${list(catalogs.names)} ${tn('integrations.review.more', rest)}` : list(catalogs.names);
+    // "and 2 more" only for names not listed: "Popular" for movies and for series is one name.
+    const names = catalogs.more > 0 ? `${list(catalogs.names)} ${tn('integrations.review.more', catalogs.more)}` : list(catalogs.names);
     lines.push(tn('integrations.review.catalogs', catalogs.count, { names }));
   }
   if (review.meta) lines.push(t('integrations.review.meta'));

@@ -6,8 +6,9 @@ vi.mock('../lib/ipc', () => ({
 }));
 vi.mock('../library/profiles', () => ({ profileSetting: async (prefix: string) => ({ key: `${prefix}.main`, value: saved.get(`${prefix}.main`) ?? null }) }));
 
+import { LANGUAGES } from '../i18n';
 import { countryOfDay, genreKeyOf, parseLayout, serviceGenre, yearsAgo } from './explore';
-import { favouriteActor, favouriteGenres, genrePairOfDay, interleave, MAX_HIDDEN, parseTaste, seedsFrom, taste, updateTaste, withDown, withHidden, withList, withoutList, withUp } from './taste';
+import { favouriteActor, favouriteGenres, genrePairOfDay, interleave, MAX_HIDDEN, parseTaste, recommendable, seedsFrom, taste, updateTaste, withDown, withHidden, withList, withoutList, withUp } from './taste';
 import { isNewRelease, type Title } from './titles';
 
 const title = (id: string, extra: Partial<Title> = {}): Title => ({ id, type: 'movie', name: id, genres: [], origins: [], ...extra });
@@ -69,7 +70,9 @@ describe('reading history', () => {
   it('pairs favourite genres, a different pair each day', () => {
     expect(genrePairOfDay(['drama'], 0)).toBeNull();
     const favourites = ['drama', 'thriller', 'history'] as const;
-    const days = [0, 1, 2, 3].map((d) => genrePairOfDay(favourites, d * DAY));
+    // Local noon on 1 January 1970 and the days after: a day is the local calendar's.
+    const noon = new Date(1970, 0, 1, 12).getTime();
+    const days = [0, 1, 2, 3].map((d) => genrePairOfDay(favourites, noon + d * DAY));
     expect(days[0]).toEqual(['drama', 'thriller']);
     expect(days[1]).toEqual(['drama', 'history']);
     expect(days[3]).toEqual(days[0]);
@@ -93,6 +96,12 @@ describe('reading history', () => {
     expect(interleave(lists, (t) => t.id === 'tt2', 2).map((t) => t.id)).toEqual(['tt1', 'tt4']);
     expect(seedsFrom([{ id: 'tt1', type: 'movie', name: 'A' }], [title('tt1'), title('local:x'), title('tt5', { type: 'series' }), title('tt6')], 2).map((s) => s.id)).toEqual(['tt1', 'tt5']);
   });
+
+  it("seeds recommendations from a show the TMDB addon names by TMDB id (they're looked up under its IMDb id)", () => {
+    expect(seedsFrom([], [title('tmdb:1399', { type: 'series' }), title('kitsu:1', { type: 'series' }), title('tt6')], 3).map((s) => s.id)).toEqual(['tmdb:1399', 'tt6']);
+    expect(recommendable({ id: 'tmdb:603', type: 'movie' })).toBe(true);
+    expect(recommendable({ id: 'tmdb:603', type: 'tv' })).toBe(false);
+  });
 });
 
 describe('Discover settings and tables', () => {
@@ -103,9 +112,18 @@ describe('Discover settings and tables', () => {
 
   it('picks the country of the day', () => {
     expect(countryOfDay('it', 0)).toBe('IT');
-    expect(countryOfDay('en', 0)).toBe('IT');
-    expect(countryOfDay('en', DAY)).toBe('FR');
+    const noon = new Date(1970, 0, 1, 12).getTime();
+    expect(countryOfDay('en', noon)).toBe('IT');
+    expect(countryOfDay('en', noon + DAY)).toBe('FR');
     expect(yearsAgo(Date.UTC(2026, 9, 5), 2)).toBe('2024-10-05');
+  });
+
+  it('gives every interface language but English its own country, every day', () => {
+    expect([countryOfDay('ja', 0), countryOfDay('ko', 0), countryOfDay('zh', 0), countryOfDay('tr', 0)]).toEqual(['JP', 'KR', 'CN', 'TR']);
+    const noon = new Date(1970, 0, 1, 12).getTime();
+    for (const { id } of LANGUAGES.filter((l) => l.id !== 'en')) {
+      for (let day = 0; day < 12; day++) expect(countryOfDay(id, noon + day * DAY), id).toBe(countryOfDay(id, noon));
+    }
   });
 });
 

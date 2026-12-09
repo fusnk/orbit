@@ -5,6 +5,7 @@
  * entry can't take down a whole catalog. Unknown keys are stripped.
  */
 import * as v from 'valibot';
+import { cutText } from '../lib/cut-text';
 import { AddonFailure } from './errors';
 import { withoutPlaceholders } from './placeholder';
 import { requestHeaders } from './proxy-headers';
@@ -34,7 +35,7 @@ export const decodeEntities = (s: string) =>
 const text = (max: number) =>
   v.pipe(
     v.string(),
-    v.transform((s) => decodeEntities(s).replace(CONTROL_CHARS, '').trim().slice(0, max)),
+    v.transform((s) => cutText(decodeEntities(s).replace(CONTROL_CHARS, '').trim(), max)),
   );
 
 const requiredText = (max: number) => v.pipe(text(max), v.minLength(1));
@@ -43,7 +44,7 @@ const requiredText = (max: number) => v.pipe(text(max), v.minLength(1));
 const rawText = (max: number) =>
   v.pipe(
     v.string(),
-    v.transform((s) => s.replace(CONTROL_CHARS, '').trim().slice(0, max)),
+    v.transform((s) => cutText(s.replace(CONTROL_CHARS, '').trim(), max)),
     v.minLength(1),
   );
 
@@ -229,7 +230,7 @@ export const ManifestSchema = v.pipe(
 /** A short value some addons send as a number (a year, a rating); empty becomes absent. */
 const shortValue = v.pipe(
   v.union([v.string(), v.number()]),
-  v.transform((value) => String(value).replace(CONTROL_CHARS, '').trim().slice(0, 32) || undefined),
+  v.transform((value) => cutText(String(value).replace(CONTROL_CHARS, '').trim(), 32) || undefined),
 );
 
 /** People lists arrive as arrays or as one comma-separated string. */
@@ -250,6 +251,9 @@ const previewEntries = {
   description: optional(text(4000)),
   releaseInfo: optional(shortValue),
   imdbRating: optional(shortValue),
+  // Not in the protocol, but Cinemeta sends it with every title's meta: how much it's watched, which search
+  // ranks by when two addons' lists (a film's and a show's) have to be put in one order.
+  popularity: optional(v.pipe(v.number(), v.finite(), v.minValue(0))),
   runtime: optional(text(32)),
   genres: optional(lenientArray(requiredText(60), 20)),
   links: optional(lenientArray(v.object({ name: requiredText(120), category: rawText(40) }), 200)),

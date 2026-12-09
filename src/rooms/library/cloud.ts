@@ -19,7 +19,7 @@ import { toast } from '../../components/toast';
 import { t } from '../../i18n';
 import { arrangeCloud, countByProvider, displayName, type CloudFilter, type CloudSort } from '../../lib/cloud-names';
 import { h } from '../../lib/dom';
-import { classify, errorState, errorText, fixButton } from '../../components/state-message';
+import { classify, errorState, errorText, fixButton, stateMessage } from '../../components/state-message';
 import { streamLabels } from '../../lib/stream-traits';
 import { baseName } from '../../lib/torrent-files';
 import {
@@ -46,6 +46,7 @@ import { createFilePicker, focusFilePicker } from '../player/file-picker';
 import type { PlayableSource } from '../player/panels';
 import { playAllowed } from '../profiles/parental';
 import { problemText } from '../settings/debrid';
+import { arm, confirmed } from '../../lib/confirm-press';
 
 const FILTERS: readonly (readonly [CloudFilter, string])[] = [
   ['all', t('cloud.filter.all')],
@@ -115,6 +116,15 @@ export function createCloudView(ctx: RoomContext): { element: HTMLElement; shown
     );
   }
 
+  /**
+   * Nothing listed because every account failed (a key refused, a provider down): the problems say so,
+   * so there are no account tabs counting "(0)" and no "Nothing in your cloud yet" beside them.
+   */
+  function allFailed(): boolean {
+    if (!listing || listing.items.length || !providers.length) return false;
+    return providers.every((p) => listing!.problems.some((q) => q.provider === p && q.kind !== 'restricted'));
+  }
+
   function drawControls(): void {
     const focused = document.activeElement instanceof HTMLElement && controls.contains(document.activeElement) ? document.activeElement.dataset.focusId : undefined;
     // The search is moved below, which drops its focus and ends its editing (the listing arriving while typing).
@@ -136,6 +146,11 @@ export function createCloudView(ctx: RoomContext): { element: HTMLElement; shown
         })),
       ),
     );
+    // Nothing to search, filter or sort: the error card below says what happened (empty, the bar isn't drawn).
+    if (allFailed()) {
+      controls.replaceChildren();
+      return;
+    }
     controls.replaceChildren(
       search,
       // With one account there's nothing to choose between.
@@ -154,6 +169,11 @@ export function createCloudView(ctx: RoomContext): { element: HTMLElement; shown
     const lines = (listing?.problems ?? []).map((p) => h('p', { class: 'cloud-problem' }, problemText(p, providerName(p.provider))));
     // A key that stopped working is fixed in Settings: offer the way there.
     const denied = (listing?.problems ?? []).some((p) => p.kind === 'denied') || (failed !== null && classify(failed, 'debrid').cause === 'signed-out');
+    // Every account failed: the error card in the list says it all (see `drawList`).
+    if (allFailed()) {
+      problems.replaceChildren();
+      return;
+    }
     problems.replaceChildren(...lines, failed !== null && listing ? h('p', { class: 'cloud-problem' }, errorText(failed, { service: 'debrid' })) : '', denied ? fixButton('debrid', ctx.go) : '');
   }
 
@@ -186,6 +206,17 @@ export function createCloudView(ctx: RoomContext): { element: HTMLElement; shown
       return;
     }
     const shown = arrangeCloud(listing.items, { query, provider, filter, sort });
+    if (allFailed()) {
+      const denied = listing.problems.some((p) => p.kind === 'denied');
+      const retry = h('button', { class: 'button' }, t('browse.search.retry'));
+      retry.addEventListener('click', () => void load(true));
+      const detail = h('div', {}, ...listing.problems.map((p) => h('p', { class: 'muted' }, problemText(p, providerName(p.provider)))));
+      const action = denied ? fixButton('debrid', ctx.go) : retry;
+      list.replaceChildren(stateMessage({ icon: denied ? 'lock' : 'info', title: t('states.cloud.failed'), detail, action, tone: 'error' }));
+      // Refresh (or another control) was focused and has gone with the bar: the card's button takes it.
+      if (document.activeElement === document.body && element.isConnected) action.focus({ preventScroll: true });
+      return;
+    }
     if (!listing.items.length) {
       list.replaceChildren(h('div', { class: 'library-empty' }, h('span', { class: 'library-empty-title' }, t('cloud.empty')), h('p', { class: 'muted' }, t('cloud.empty-body'))));
       return;
@@ -267,10 +298,12 @@ export function createCloudView(ctx: RoomContext): { element: HTMLElement; shown
     const button = h('button', { class: 'button danger' }, icon('trash'), label);
     button.addEventListener('click', () => {
       if (!button.dataset.armed) {
-        button.dataset.armed = 'true';
+        arm(button);
         button.lastChild!.textContent = t('cloud.delete-confirm', { provider: name });
         return;
       }
+      // The second press of a double-click isn't a second look.
+      if (!confirmed(button)) return;
       button.disabled = true;
       void deleteCloudItem(item.provider, item.id)
         .then(() => {
@@ -306,8 +339,8 @@ export function createCloudView(ctx: RoomContext): { element: HTMLElement; shown
     }
     const anchor = document.activeElement instanceof HTMLElement ? document.activeElement : status;
     openMenuFrom(anchor, [
-      { label: t('cloud.action.play'), action: () => void play(item, file, status, close) },
-      { label: t('cloud.action.download'), action: () => void download(item, file, status) },
+      { label: t('cloud.action.play'), action: () => void play(item, file, status, close), icon: 'play' },
+      { label: t('cloud.action.download'), action: () => void download(item, file, status), icon: 'download' },
     ]);
   }
 

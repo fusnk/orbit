@@ -38,6 +38,7 @@ use tauri::{AppHandle, Manager, State as Injected};
 use zeroize::Zeroize;
 
 use crate::db::Db;
+use crate::downloads::Failure;
 use crate::episode_files;
 use crate::keychain;
 use crate::library::now_ms;
@@ -172,6 +173,11 @@ fn valid_key(key: &str) -> bool {
 
 fn key_entry(provider: Provider, profile: &str) -> String {
     format!("{KEY_PREFIX}{}.{profile}", provider.key())
+}
+
+/// Each service and the keychain entry `profile`'s key for it would be (a backup's "sign in again" list, see backup.rs).
+pub(crate) fn key_entries(profile: &str) -> Vec<(&'static str, String)> {
+    Provider::ALL.into_iter().map(|p| (p.key(), key_entry(p, profile))).collect()
 }
 
 /// A profile's account with one provider.
@@ -683,22 +689,25 @@ pub async fn resolve(app: &AppHandle, profile: &str, address: &str) -> Result<St
     link_for(&app.state::<Debrid>(), profile, provider, &item, file).await.map(String::from).map_err(|e| describe(provider, &e))
 }
 
-/// Why a download's link couldn't be made.
-pub enum Unavailable {
-    /// The file (or the account's key) is gone.
-    Gone,
-    /// Try again later.
-    Failed,
-}
-
 /// The link a download job fetches, made each time it (re)starts: a link
 /// that expires mid-way is simply made again when the download resumes.
-pub async fn resolve_download(app: &AppHandle, profile: &str, address: &str) -> Result<String, Unavailable> {
-    let (provider, item, file) = parse_address(address).ok_or(Unavailable::Gone)?;
-    link_for(&app.state::<Debrid>(), profile, provider, &item, file).await.map(String::from).map_err(|e| match e {
-        Fail::Gone | Fail::Denied | Fail::NoKey => Unavailable::Gone,
-        _ => Unavailable::Failed,
-    })
+pub async fn resolve_download(app: &AppHandle, profile: &str, address: &str) -> Result<String, Failure> {
+    let (provider, item, file) = parse_address(address).ok_or(Failure::NotFound)?;
+    link_for(&app.state::<Debrid>(), profile, provider, &item, file).await.map(String::from).map_err(download_failure)
+}
+
+/// Why a download's link couldn't be made, for the Downloads page to word. Only a
+/// connection problem is `Network` (what it tries again when the connection comes back).
+fn download_failure(fail: Fail) -> Failure {
+    match fail {
+        Fail::Gone => Failure::CloudGone,
+        Fail::Denied | Fail::NoKey => Failure::CloudSignedOut,
+        Fail::RateLimited(_) => Failure::CloudBusy,
+        // A lapsed plan is a 403 (net.rs `forbidden`).
+        Fail::Status(status) => Failure::Http { status },
+        Fail::TooLarge | Fail::Invalid => Failure::Invalid,
+        Fail::Timeout | Fail::Network => Failure::Network,
+    }
 }
 
 #[cfg(any(test, fuzzing))]
@@ -738,6 +747,22 @@ pub(crate) fn fuzz_input(data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cloud_download_says_why_its_link_couldnt_be_made() {
+        // The file left the account, or the account's key stopped working: not "This download is gone".
+        assert_eq!(download_failure(Fail::Gone), Failure::CloudGone);
+        assert_eq!(download_failure(Fail::Denied), Failure::CloudSignedOut);
+        assert_eq!(download_failure(Fail::NoKey), Failure::CloudSignedOut);
+        // The provider refused (a lapsed plan is a 403) or asked to slow down: not "The connection dropped".
+        assert_eq!(download_failure(Fail::Status(403)), Failure::Http { status: 403 });
+        assert_eq!(download_failure(Fail::RateLimited(Duration::from_secs(30))), Failure::CloudBusy);
+        assert_eq!(download_failure(Fail::Invalid), Failure::Invalid);
+        assert_eq!(download_failure(Fail::TooLarge), Failure::Invalid);
+        // Only a connection problem is one (tried again when the connection comes back).
+        assert_eq!(download_failure(Fail::Network), Failure::Network);
+        assert_eq!(download_failure(Fail::Timeout), Failure::Network);
+    }
 
     #[test]
     fn addresses() {

@@ -179,8 +179,11 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: calc(34px * var(--ps));
-  height: calc(34px * var(--ps));
+  /* Five fit the column under the credits card (22% of the window): at a large size in a small window (150% at
+     960×600) the fifth ran under the synopsis beside it. */
+  --end-star: min(calc(34px * var(--ps)), calc((var(--end-width) - 8px) / 5));
+  width: var(--end-star);
+  height: var(--end-star);
   padding: 0;
   border: 0;
   border-radius: var(--radius-full);
@@ -190,8 +193,8 @@
 }
 
 .end-star .icon {
-  width: calc(24px * var(--ps));
-  height: calc(24px * var(--ps));
+  width: min(calc(24px * var(--ps)), var(--end-star) * 0.7);
+  height: min(calc(24px * var(--ps)), var(--end-star) * 0.7);
   stroke-width: 1.6;
 }
 

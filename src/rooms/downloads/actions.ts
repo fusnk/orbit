@@ -140,27 +140,31 @@ function failsAsWrongContent(videoId: string): Promise<boolean> {
   });
 }
 
-let finding = false;
+/** The films and episodes "Best source" is still finding a source for. */
+const finding = new Set<string>();
 
 /** Downloads the best-ranked source that fits Settings → Downloads → Max download quality. */
 export async function downloadBest(title: Title, episode?: EpisodeRef): Promise<void> {
-  // A second press while the first is still looking does nothing.
-  if (finding) return;
-  finding = true;
+  const videoId = episode?.episode.id ?? title.id;
+  // A second press while the first is still looking does nothing (another film or episode still looks).
+  if (finding.has(videoId)) return;
+  finding.add(videoId);
   let holding = true;
   toast(t('downloads.toast.finding'));
   try {
     const [cap, ranked] = await Promise.all([settings.get(QUALITY_KEY).catch(() => null), rankedSources(title, episode, new AbortController().signal)]);
     const candidates = downloadCandidates(ranked, parseMaxQuality(cap), title.type).slice(0, BEST_TRIES);
     if (!candidates.length) return toast(t('downloads.toast.none', { name: title.name }));
-    const videoId = episode?.episode.id ?? title.id;
     // A debrid source can answer with a short placeholder (a torrent it hasn't
     // cached); the next best is tried in its place, as playback's failover does.
     for (const [i, source] of candidates.entries()) {
       if (i > 0) toast(t('downloads.toast.trying-next'));
       if (!(await startDownload(title, episode, source, i > 0))) return;
       // Once queued it may wait a long while for its turn: another press can look meanwhile.
-      if (holding) finding = holding = false;
+      if (holding) {
+        finding.delete(videoId);
+        holding = false;
+      }
       if (!(await failsAsWrongContent(videoId))) return;
     }
     toast(t('downloads.toast.none-worked', { name: title.name }));
@@ -168,7 +172,7 @@ export async function downloadBest(title: Title, episode?: EpisodeRef): Promise<
     console.warn('Could not find a source to download', err);
     toast(t('downloads.toast.none', { name: title.name }));
   } finally {
-    if (holding) finding = false;
+    if (holding) finding.delete(videoId);
   }
 }
 
@@ -204,8 +208,8 @@ export function chooseDownload(title: Title, episode: EpisodeRef | undefined, ct
 /** "Best source" and "Choose a source…", for the Download button and menus. */
 export function downloadChoices(title: Title, episode: EpisodeRef | undefined, ctx: RoomContext): MenuItem[] {
   return [
-    { label: t('downloads.action.best'), action: () => void downloadBest(title, episode) },
-    { label: t('downloads.action.choose'), action: () => chooseDownload(title, episode, ctx) },
+    { label: t('downloads.action.best'), action: () => void downloadBest(title, episode), icon: 'download' },
+    { label: t('downloads.action.choose'), action: () => chooseDownload(title, episode, ctx), icon: 'sliders' },
   ];
 }
 

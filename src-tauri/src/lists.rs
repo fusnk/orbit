@@ -110,7 +110,7 @@ fn count(conn: &Connection, sql: &str, arg: &str) -> Result<i64, String> {
 #[tauri::command]
 pub async fn list_all(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> Result<Vec<CustomList>, String> {
     let profile = active.id()?;
-    all(&*db.lock()?, &profile).map_err(|e| e.to_string())
+    all(&*db.read()?, &profile).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -167,7 +167,15 @@ pub async fn list_add(db: State<'_, Db>, active: State<'_, ActiveProfile>, list_
     let profile = active.id()?;
     let conn = db.lock()?;
     owned(&conn, &profile, &list_id)?;
-    if count(&conn, "SELECT COUNT(*) FROM list_items WHERE list_id = ?1", &list_id)? >= MAX_ITEMS {
+    add(&conn, &list_id, &title_id, &json)
+}
+
+/// Adds a title, or refreshes its snapshot if the list has it already (even a full list).
+fn add(conn: &Connection, list_id: &str, title_id: &str, json: &str) -> Result<(), String> {
+    let others: i64 = conn
+        .query_row("SELECT COUNT(*) FROM list_items WHERE list_id = ?1 AND title_id <> ?2", params![list_id, title_id], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if others >= MAX_ITEMS {
         return Err(crate::user_error::coded("lists.item-limit", &[("max", &MAX_ITEMS.to_string())]));
     }
     conn.execute(
@@ -237,12 +245,13 @@ pub async fn list_import(db: State<'_, Db>, active: State<'_, ActiveProfile>, na
 /// suggested), writes it there and returns the path, or `None` if the person
 /// cancelled. Only JSON of a bounded size is written.
 #[tauri::command]
-pub async fn list_export_save(app: AppHandle, text: String) -> Result<Option<String>, String> {
+/// `utc_offset`: the page's `getTimezoneOffset()`, so the file is named after the person's day.
+pub async fn list_export_save(app: AppHandle, text: String, utc_offset: Option<i64>) -> Result<Option<String>, String> {
     if text.len() > MAX_EXPORT_BYTES {
         return Err("err.collections.export-too-large".into());
     }
     serde_json::from_str::<Value>(&text).map_err(|_| "invalid export")?;
-    let Some(path) = crate::dialog::save_json(&app, &format!("orbit-list-{}", crate::backup::chrono_date(now_ms()))).await else { return Ok(None) };
+    let Some(path) = crate::dialog::save_json(&app, &crate::backup::dated_name("orbit-list", now_ms(), utc_offset)).await else { return Ok(None) };
     std::fs::write(&path, text).map_err(|_| "err.file.save")?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
@@ -264,6 +273,20 @@ mod tests {
         assert!(owned(&conn, "kid", "l1").is_err() && owned(&conn, "main", "l1").is_ok());
         assert!(check_name("  ").is_err() && check_name(&"x".repeat(41)).is_err() && check_name(" Halloween ").unwrap() == "Halloween");
         assert_eq!(lists[0].description, "");
+    }
+
+    #[test]
+    fn a_full_list_still_refreshes_a_title_it_has() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        conn.execute("INSERT INTO lists (id, profile_id, name, created_at) VALUES ('l1', 'main', 'Everything', 1)", []).unwrap();
+        for i in 0..MAX_ITEMS {
+            add(&conn, "l1", &format!("tt{i}"), r#"{"name":"Old"}"#).unwrap();
+        }
+        add(&conn, "l1", "tt7", r#"{"name":"New"}"#).unwrap();
+        let name: String = conn.query_row("SELECT json_extract(title, '$.name') FROM list_items WHERE title_id = 'tt7'", [], |row| row.get(0)).unwrap();
+        assert_eq!(name, "New");
+        assert!(add(&conn, "l1", "tt999999", r#"{"name":"One more"}"#).is_err());
     }
 
     #[test]

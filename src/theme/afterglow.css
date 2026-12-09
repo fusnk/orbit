@@ -6,15 +6,15 @@
    :root[data-theme-style='afterglow'] so no other theme changes. Logical
    properties only, so right-to-left mirrors it. */
 
-/* ── Play: a copper gradient, slightly squarer than the stock pill ── */
+/* ── Play: a copper gradient, slightly squarer than the stock pill (a download's Play too) ── */
 
-:root[data-theme-style='afterglow'] .button.large.primary {
+:root[data-theme-style='afterglow'] :is(.button.large.primary, .download-actions .button.primary) {
   border-radius: 8px;
   background: linear-gradient(135deg, var(--color-accent-strong), var(--color-accent-lo));
   color: var(--color-accent-contrast);
 }
 
-:root[data-theme-style='afterglow'] .button.large.primary:hover:not(:disabled) {
+:root[data-theme-style='afterglow'] :is(.button.large.primary, .download-actions .button.primary):hover:not(:disabled) {
   background: linear-gradient(135deg, var(--color-accent-hi), var(--color-accent));
 }
 
@@ -22,6 +22,18 @@
 :root[data-theme-style='afterglow'] .hero-badge {
   background: rgb(244 240 232 / 0.14);
   box-shadow: inset 0 0 0 1px rgb(244 240 232 / 0.3);
+  color: #f4f0e8;
+}
+
+/* The greeting's full stop, the banner's current dot and a card's "New": ivory too. Copper on them made four
+   or five copper marks on one screen, and Play stopped being the one. */
+:root[data-theme-style='afterglow'] :is(.home-greeting-dot, .hero-dot[aria-current='true']) {
+  background: #f4f0e8;
+}
+
+:root[data-theme-style='afterglow'] .poster-badge.new-tag {
+  background: rgb(20 18 16 / 0.72);
+  box-shadow: inset 0 0 0 1px rgb(244 240 232 / 0.35);
   color: #f4f0e8;
 }
 
@@ -55,11 +67,19 @@
   box-shadow: none;
 }
 
-/* The line spans the name (the round Search button keeps its short one, nav-layouts.css). */
+/* The line spans the name. */
 :root[data-theme-style='afterglow']:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='dock'], [data-nav='arc']) .nav-indicator::after {
   inset-inline: var(--space-4);
   bottom: 2px;
   width: auto;
+  height: 2px;
+  border-radius: 1px;
+}
+
+/* The round Search button's would be wider than its icon. */
+:root[data-theme-style='afterglow']:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='dock'], [data-nav='arc']) .nav:has(.nav-item[data-room='search'].active) .nav-indicator::after {
+  inset-inline: 0;
+  width: 10px;
 }
 
 :root[data-theme-style='afterglow'][data-theme='dark'] .nav-item.active {

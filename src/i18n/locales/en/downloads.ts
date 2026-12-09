@@ -80,6 +80,7 @@ export const downloads = {
   'downloads.error.vault': 'The system keychain is locked, so the saved link can’t be opened.',
   'downloads.error.storage': 'Orbit couldn’t save the download’s details.',
   'downloads.error.not-found': 'This download is gone.',
+  'downloads.error.cloud-gone': 'This file is no longer in your debrid account.',
   'downloads.error.missing': 'The file was moved or deleted. Retry to download it again.',
   'downloads.error.invalid': 'This title can’t be downloaded.',
   'downloads.error.unknown': 'The download stopped unexpectedly. Try again.',

@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': "Het lege zoekveld toont om de beurt voorbeeldzoekopdrachten.",
   'fun.settings.seasonal': "Seizoensdetails",
   'fun.settings.seasonal-hint': "Rond Halloween, Thanksgiving en Kerstmis: een klein symbool bij het logo, een warmere gloed op Home en titelpagina’s, de films van de feestdag op Home en een paar feestelijke laadzinnetjes. Symbool en gloed zijn verborgen met Visuele effecten beperken aan.",
+  'fun.settings.snow': "Kerstsneeuw",
+  'fun.settings.snow-hint': "In de kersttijd valt er langzaam sneeuw over de pagina’s en ligt er een laagje sneeuw op de posters. Nooit in de speler. Vereist Seizoensdetails. De sneeuw stopt met vallen met Minder beweging aan; beide verdwijnen met Visuele effecten beperken.",
   'fun.seasonal.halloween': "Fijne Halloween",
   'fun.seasonal.winter': "Fijne feestdagen",
   'fun.seasonal.thanksgiving': "Fijne Thanksgiving",

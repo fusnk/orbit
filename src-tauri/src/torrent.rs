@@ -277,14 +277,20 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Debug builds only: `ORBIT_TORRENT_PEER=127.0.0.1:port` makes the engine use
+/// Debug builds and tests only: `ORBIT_TORRENT_PEER=127.0.0.1:port` makes the engine use
 /// that one peer and nothing else (no DHT, no trackers), so torrent playback
 /// can be tested against a local seeder without touching the internet.
 pub(crate) fn test_peer() -> Option<std::net::SocketAddr> {
-    if !cfg!(debug_assertions) {
+    if !cfg!(debug_assertions) && !cfg!(test) {
         return None;
     }
     std::env::var("ORBIT_TORRENT_PEER").ok()?.parse().ok().filter(|a: &std::net::SocketAddr| a.ip().is_loopback())
+}
+
+/// Whether the engine stays off the internet: no DHT and no trackers. With a test peer, and in every
+/// test build (`cargo test --release` included), so no test ever reaches real peers.
+pub(crate) fn offline() -> bool {
+    cfg!(test) || test_peer().is_some()
 }
 
 fn random_token() -> Result<String, String> {
@@ -303,11 +309,11 @@ impl Torrents {
             old.session.stop().await;
         }
         std::fs::create_dir_all(&self.cache).map_err(|e| e.to_string())?;
-        let test_peer = test_peer();
+        let offline = offline();
         let opts = SessionOptions {
             // DHT finds peers without trackers; its state isn't kept between runs.
-            dht: test_peer.is_none().then(|| librqbit::DhtSessionConfig { persistence: None, ..Default::default() }),
-            disable_trackers: test_peer.is_some(),
+            dht: (!offline).then(|| librqbit::DhtSessionConfig { persistence: None, ..Default::default() }),
+            disable_trackers: offline,
             listen: None,
             disable_upload: !upload,
             // Every name in a torrent is checked before its files are made (see `SafeNames`).
@@ -354,6 +360,47 @@ impl Torrents {
         }
         let engine = self.engine.lock().await;
         engine.as_ref().filter(|e| e.upload == upload).and_then(|e| e.current.clone()).filter(|h| h.info_hash().as_string() == info_hash)
+    }
+
+    /// Starts an open of `info_hash`, which overtakes any open or stop before it; returns its run
+    /// number (see `opens`).
+    fn begin_open(&self, info_hash: &str) -> u64 {
+        self.note_activity();
+        let run = self.opens.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Ok(mut wanted) = self.wanted.lock() {
+            *wanted = Some(info_hash.to_owned());
+        }
+        run
+    }
+
+    /// A stop meant for open `run` (see `stop_run`): it counts, and removes the torrent as
+    /// `stop_current` does, only if no open or stop came since, which would have replaced that
+    /// torrent. Returns whether it counted.
+    async fn stop_open(&self, run: u64) -> bool {
+        {
+            // Under `wanted`'s lock, which an open takes right after its number: one that comes
+            // meanwhile names its torrent after this, not before.
+            let Ok(mut wanted) = self.wanted.lock() else { return false };
+            if self.opens.compare_exchange(run, run + 1, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                return false;
+            }
+            *wanted = None;
+        }
+        let mut engine = self.engine.lock().await;
+        // An open that came meanwhile replaces the torrent itself (and puts its own in place
+        // under this lock, so only after this).
+        if self.opens.load(Ordering::SeqCst) != run + 1 {
+            return true;
+        }
+        if let Ok(mut playing) = self.playing.lock() {
+            *playing = None;
+        }
+        if let Some(e) = engine.as_mut()
+            && let Some(old) = e.current.take()
+        {
+            let _ = e.session.delete(TorrentIdOrHash::Hash(old.info_hash()), true).await;
+        }
+        true
     }
 
     /// Notes that torrents are in use; returns the mark `stop_if_idle` compares with.
@@ -472,7 +519,13 @@ pub struct TorrentStatus {
 /// which (see episode_files.rs); a file picked by hand comes without it.
 #[tauri::command]
 pub async fn torrent_open(app: AppHandle, torrents: State<'_, Torrents>, magnet: String, upload: bool, episode: Option<Wanted>) -> Result<String, String> {
-    let opened = open(&torrents, &magnet, upload, episode).await;
+    let opened = match parse_magnet(&magnet) {
+        Ok(link) => {
+            let run = torrents.begin_open(&link.info_hash);
+            open(&torrents, link, run, upload, episode).await
+        }
+        Err(e) => Err(e),
+    };
     // Nothing plays after a failed open: the session goes after the grace period, as after a stop.
     if opened.is_err() {
         stop_later(&app);
@@ -480,14 +533,23 @@ pub async fn torrent_open(app: AppHandle, torrents: State<'_, Torrents>, magnet:
     opened
 }
 
-async fn open(torrents: &Torrents, magnet: &str, upload: bool, episode: Option<Wanted>) -> Result<String, String> {
-    let link = parse_magnet(magnet)?;
-    let episode = episode.filter(Wanted::valid);
-    torrents.note_activity();
-    let run = torrents.opens.fetch_add(1, Ordering::SeqCst) + 1;
-    if let Ok(mut wanted) = torrents.wanted.lock() {
-        *wanted = Some(link.info_hash.clone());
+/// For the phone remote's stream (remote/phone_stream.rs): starts an open, as `torrent_open` does, and
+/// returns its run number, for `open_begun` and `stop_run`. Taken under the phone's own lock.
+pub(crate) fn begin_open(app: &AppHandle, link: &Magnet) -> u64 {
+    app.state::<Torrents>().begin_open(&link.info_hash)
+}
+
+/// Goes on with open `run` (see `begin_open`), as `torrent_open` does.
+pub(crate) async fn open_begun(app: &AppHandle, link: Magnet, run: u64, upload: bool, episode: Option<Wanted>) -> Result<String, String> {
+    let opened = open(&app.state::<Torrents>(), link, run, upload, episode).await;
+    if opened.is_err() {
+        stop_later(app);
     }
+    opened
+}
+
+async fn open(torrents: &Torrents, link: Magnet, run: u64, upload: bool, episode: Option<Wanted>) -> Result<String, String> {
+    let episode = episode.filter(Wanted::valid);
     let current = || torrents.opens.load(Ordering::SeqCst) == run;
     let kept = torrents.keep_if_same(&link.info_hash, upload).await;
     if kept.is_none() {
@@ -707,6 +769,14 @@ pub async fn torrent_stop(app: AppHandle, torrents: State<'_, Torrents>) -> Resu
     Ok(())
 }
 
+/// Stops open `run`'s torrent, as `torrent_stop` does, unless an open or stop came since (the PC's
+/// player playing its own torrent, say): the phone remote's stream stops only what it opened.
+pub(crate) async fn stop_run(app: &AppHandle, run: u64) {
+    if app.state::<Torrents>().stop_open(run).await {
+        stop_later(app);
+    }
+}
+
 /// Stops the session after `IDLE_GRACE` unless torrents are used again
 /// meanwhile: no DHT node or connections are kept with nothing playing.
 fn stop_later(app: &AppHandle) {
@@ -755,6 +825,12 @@ mod tests {
             path.push(name);
         }
         path
+    }
+
+    #[test]
+    fn tests_never_reach_real_peers() {
+        // Even a release build of the tests (`cargo test --release`): no DHT, no trackers.
+        assert!(offline());
     }
 
     #[test]
@@ -871,6 +947,32 @@ mod tests {
             assert!(torrents.stop_if_idle(seen).await);
             assert!(torrents.engine.lock().await.is_none());
             let _ = std::fs::remove_dir_all(&cache);
+        });
+    }
+
+    /// The phone remote's stream stops only the torrent it opened: once the PC's player has
+    /// opened (or stopped) one since, that one is left alone.
+    #[test]
+    fn a_stop_for_an_earlier_open_leaves_a_later_one_alone() {
+        const HASH_A: &str = "08ada5a7a6183aae1e09d831df6748d566095a10";
+        const HASH_B: &str = "6162636465666768696a6b6c6d6e6f7071727374";
+        tauri::async_runtime::block_on(async {
+            let torrents = Torrents::new(std::env::temp_dir().join("orbit-runs-test"));
+            let phone = torrents.begin_open(HASH_A);
+            assert!(torrents.stop_open(phone).await, "nothing since: it stops");
+            assert_eq!(torrents.wanted.lock().unwrap().as_deref(), None);
+            let phone = torrents.begin_open(HASH_A);
+            let pc = torrents.begin_open(HASH_B);
+            assert!(!torrents.stop_open(phone).await, "the PC's open came since");
+            // The PC's open is still the current one (not called off) and still wants its torrent.
+            assert_eq!(torrents.opens.load(Ordering::SeqCst), pc);
+            assert_eq!(torrents.wanted.lock().unwrap().as_deref(), Some(HASH_B));
+            assert!(torrents.stop_open(pc).await);
+            assert!(!torrents.stop_open(pc).await, "and only once");
+            // A stop from the PC since: nothing left for the phone's stop.
+            let phone = torrents.begin_open(HASH_A);
+            torrents.opens.fetch_add(1, Ordering::SeqCst);
+            assert!(!torrents.stop_open(phone).await);
         });
     }
 

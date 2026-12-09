@@ -36,7 +36,7 @@ vi.mock('../../lib/dom', () => ({
 vi.mock('../../i18n', () => ({ t: (key: string) => key }));
 vi.mock('../../components/icons', () => ({ icon: () => '' }));
 vi.mock('../../components/cards', () => ({ backdropImage: () => '', withHue: (el: unknown) => el }));
-vi.mock('../../catalog/titles', () => ({ fallbackHue: () => 0 }));
+vi.mock('../../catalog/titles', () => ({ fallbackHue: () => 0, displayYear: (year?: string) => year }));
 vi.mock('../../catalog/tmdb', () => ({ tmdbRating: () => undefined }));
 vi.mock('../../lib/art-hue', () => ({ artHue: async () => null }));
 vi.mock('../../theme/ambient', () => ({ setAmbientHue: () => {} }));

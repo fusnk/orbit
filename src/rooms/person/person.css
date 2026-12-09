@@ -54,3 +54,8 @@
 .person-page .facts-source {
   margin: 0;
 }
+
+/* "Known for" stood on the posters' tops with no room between, unlike every other row heading. */
+.person-known .section-title {
+  margin: 0 0 var(--space-4);
+}

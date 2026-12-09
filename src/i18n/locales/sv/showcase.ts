@@ -3,9 +3,11 @@ import type { Catalog } from '../types';
 
 export const showcase: Catalog<typeof source> = {
   'showcase.setting.label': 'Titelsida',
-  'showcase.setting.hint': 'Klassisk håller bilderna i ett kort. Skyltfönster breder ut dem över fönstret, med detaljerna i avsnitt nedanför.',
+  'showcase.setting.hint': 'Klassisk håller bilderna i ett kort. Skyltfönster breder ut dem över fönstret, med detaljerna i avsnitt nedanför. Panel lägger dem på ett blad över den suddade bilden, med avsnitten i en lista.',
   'showcase.setting.classic': 'Klassisk',
   'showcase.setting.showcase': 'Skyltfönster',
+  'showcase.setting.panel': 'Panel',
+  'panel.more': 'fler',
   'showcase.start-episode': 'Starta S{season} · A{episode}',
   'showcase.ends-at': 'Slutar {time}',
   'showcase.ends-at-hint': 'När den skulle sluta om du startade nu',

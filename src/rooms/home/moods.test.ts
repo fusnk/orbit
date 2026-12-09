@@ -44,6 +44,21 @@ describe('selectMood', () => {
     expect(ids(selectMood('short', input({ pool: titles })))).toEqual(['short-movie', 'sitcom']);
   });
 
+  it('Something short leaves out long-running shows, however short their episodes: Black Clover ran nine years', () => {
+    const titles = pool(
+      title('black-clover', { type: 'series', runtime: '25 min', year: '2017–2026' }),
+      title('long-sitcom', { type: 'series', runtime: '22 min', year: '2015–' }),
+      title('new-sitcom', { type: 'series', runtime: '22 min', year: '2026–' }),
+      title('short-run', { type: 'series', runtime: '30 min', year: '2024–2026' }),
+    );
+    expect(ids(selectMood('short', input({ pool: titles })))).toEqual(['new-sitcom', 'short-run']);
+  });
+
+  it('reads a running show\'s year kept in German words before ("seit 2015") as still running', () => {
+    const titles = pool(title('long-sitcom', { type: 'series', runtime: '22 min', year: 'seit 2015' }), title('new-sitcom', { type: 'series', runtime: '22 min', year: '2026–present' }));
+    expect(ids(selectMood('short', input({ pool: titles })))).toEqual(['new-sitcom']);
+  });
+
   it('leaves out what the person has started or finished', () => {
     const titles = pool(title('a', { runtime: '80 min' }), title('b', { runtime: '80 min' }));
     expect(ids(selectMood('short', input({ pool: titles, seen: new Set(['a']) })))).toEqual(['b']);
@@ -57,7 +72,16 @@ describe('selectMood', () => {
   it('Late night is horror and thrillers; Feel-good keeps them out', () => {
     const titles = pool(title('scary', { genres: ['Horror'] }), title('tense', { genres: ['Thriller'] }), title('funny', { genres: ['Comedy'] }), title('dark-comedy', { genres: ['Comedy', 'Horror'] }), title('cartoon', { genres: ['Animation'] }));
     expect(ids(selectMood('late-night', input({ pool: titles })))).toEqual(['scary', 'tense', 'dark-comedy']);
-    expect(ids(selectMood('feel-good', input({ pool: titles })))).toEqual(['funny', 'cartoon']);
+    expect(ids(selectMood('feel-good', input({ pool: titles })))).toEqual(['funny']);
+  });
+
+  it('Feel-good takes animation only when it is a comedy or for the family: Attack on Titan is not feel-good', () => {
+    const titles = pool(
+      title('attack-on-titan', { type: 'series', genres: ['Animation', 'Action', 'Adventure'] }),
+      title('animated-comedy', { genres: ['Animation', 'Comedy'] }),
+      title('family-film', { genres: ['Animation', 'Family', 'Adventure'] }),
+    );
+    expect(ids(selectMood('feel-good', input({ pool: titles })))).toEqual(['animated-comedy', 'family-film']);
   });
 
   it('dedupes titles across catalogs and interleaves by position', () => {

@@ -5,6 +5,7 @@ export const palette: Catalog<typeof source> = {
   'palette.label': 'コマンドパレット',
   'palette.placeholder': '作品、設定、アドオン、操作を検索',
   // Group headings
+  'palette.group.context': 'このタイトル',
   'palette.group.recent': '最近',
   'palette.group.suggested': 'おすすめ',
   'palette.group.yours': 'マイコンテンツ',
@@ -42,9 +43,14 @@ export const palette: Catalog<typeof source> = {
   'palette.action.install-addon': 'アドオンをインストール…',
   'palette.action.addon-updates': 'アドオンのアップデートを確認',
   // The key hints along the bottom
+  'palette.context.library-add': 'あとで見るために保存',
+  'palette.context.library-remove': 'リストから外す',
+  'palette.context.download': 'オフライン用にコピーを保存',
+  'palette.context.more': 'ソースを選ぶ、リストに追加など',
   'palette.hint.move': '移動',
   'palette.hint.open': '開く',
   'palette.hint.groups': '次のグループ',
+  'palette.hint.filter': '絞り込み',
   'palette.hint.close': '閉じる',
   // Other words people may type for each Settings category
   'palette.keywords.general': '言語 起動 開く 閉じる 終了 ウィンドウ トレイ 拡大 縮小 ズーム 動き 視覚効果 アクセシビリティ 通知 アラート バックアップ 復元 診断 ログ インポート trakt letterboxd',

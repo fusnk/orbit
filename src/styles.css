@@ -84,9 +84,8 @@ button {
   box-shadow: var(--focus-ring-contrast);
 }
 
-/* The menu keeps its ring inside the item (the bar clips outside it, see .nav-item:focus-visible);
-   TV mode draws its own. */
-:root:not([data-tv='on']) .nav-item.active:is(:focus-visible, :root[data-input='keys'] :focus) {
+/* The menu keeps its ring inside the item (the bar clips outside it, see .nav-item:focus-visible). */
+.nav-item.active:is(:focus-visible, :root[data-input='keys'] :focus) {
   box-shadow: inset 0 0 0 2px var(--color-bg), inset 0 0 0 4px var(--color-text);
 }
 
@@ -102,7 +101,8 @@ button {
   border-radius: 12px;
 }
 
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 
@@ -168,6 +168,118 @@ button {
 }
 
 :root[data-wallpaper='on'] .wallpaper {
+  display: block;
+}
+
+/* Settings only: the theme's fluted-glass light, blurred to soft colour (the
+   images are blurred ahead of time, so nothing is filtered per frame) and
+   dimmed toward the background so it reads as atmosphere, not a picture.
+   Only the themes that have one; the person's wallpaper wins, and Reduce
+   visual effects, the Settings backdrop switch and the player hide it. Every other page stays plain. */
+:root[data-theme-id='dark'] {
+  --settings-backdrop: url('./assets/settings-backdrops/dark.jpg');
+}
+
+:root[data-theme-id='light'] {
+  --settings-backdrop: url('./assets/settings-backdrops/light.jpg');
+}
+
+:root[data-theme-id='crimson'] {
+  --settings-backdrop: url('./assets/settings-backdrops/crimson.jpg');
+}
+
+:root[data-theme-id='royal'] {
+  --settings-backdrop: url('./assets/settings-backdrops/royal.jpg');
+}
+
+:root[data-theme-id='midnight'] {
+  --settings-backdrop: url('./assets/settings-backdrops/midnight.jpg');
+}
+
+:root[data-theme-id='glass'] {
+  --settings-backdrop: url('./assets/settings-backdrops/glass.jpg');
+}
+
+:root[data-theme-id='stremio'] {
+  --settings-backdrop: url('./assets/settings-backdrops/stremio.jpg');
+}
+
+:root[data-theme-id='ember'] {
+  --settings-backdrop: url('./assets/settings-backdrops/ember.jpg');
+}
+
+:root[data-theme-id='afterglow'] {
+  --settings-backdrop: url('./assets/settings-backdrops/afterglow.jpg');
+}
+
+/* How deep the dim goes, per theme: all over (edge) and again behind the settings column (centre).
+   The brightest pictures (Stremio's violet, Midnight's blue) dim deeper in the middle; Afterglow's and
+   Crimson's mostly black ones dim less at the edges so their light still shows; Glass's busy right
+   edge a little more. Light themes dim less: the picture is pale already. */
+:root[data-theme-id='stremio'] {
+  --settings-backdrop-centre: 0.62;
+}
+
+:root[data-theme-id='midnight'] {
+  --settings-backdrop-centre: 0.66;
+}
+
+:root[data-theme-id='crimson'] {
+  --settings-backdrop-edge: 0.45;
+  --settings-backdrop-centre: 0.62;
+}
+
+:root[data-theme-id='afterglow'] {
+  --settings-backdrop-edge: 0.45;
+  --settings-backdrop-centre: 0.4;
+}
+
+:root[data-theme-id='glass'] {
+  --settings-backdrop-edge: 0.6;
+}
+
+:root[data-theme='light'] {
+  --settings-backdrop-edge: 0.42;
+  --settings-backdrop-centre: 0.55;
+}
+
+.settings-backdrop {
+  /* Dimmed all over, then deeper again behind the settings, so the small grey
+     hints keep their contrast while the colour stays at the window's edges. */
+  --edge: var(--settings-backdrop-edge, 0.55);
+  --centre: var(--settings-backdrop-centre, 0.56);
+  --centre-x: 46%;
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+  background: var(--settings-backdrop) center / cover no-repeat;
+}
+
+/* Right to left the settings sit the other way round, so the deeper dim follows them. */
+:root[dir='rtl'] .settings-backdrop {
+  --centre-x: 54%;
+}
+
+.settings-backdrop::before,
+.settings-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.settings-backdrop::before {
+  background: var(--color-bg);
+  opacity: var(--edge);
+}
+
+.settings-backdrop::after {
+  background: radial-gradient(ellipse 80% 100% at var(--centre-x) 50%, var(--color-bg) 45%, transparent 100%);
+  opacity: var(--centre);
+}
+
+/* The same nine themes as the pictures above: a picture added there goes in this list too. */
+:root:is([data-theme-id='dark'], [data-theme-id='light'], [data-theme-id='crimson'], [data-theme-id='royal'], [data-theme-id='midnight'], [data-theme-id='glass'], [data-theme-id='stremio'], [data-theme-id='ember'], [data-theme-id='afterglow']):not([data-wallpaper='on'], [data-effects='reduced'], [data-settings-backdrop='off'], .player-open)[data-view~='settings'] .settings-backdrop {
   display: block;
 }
 
@@ -244,6 +356,10 @@ button {
   min-height: 0;
   overflow-x: clip;
   overflow-y: auto;
+  /* The page area: a page's own scroll box or stage fits its height, `100cqb` (settings.css, live.css, panel.css),
+     not the window's. That takes in the title bar, the offline and update banners, a floating pill's room (the
+     padding), which `100vh` didn't know about. Fixed popovers inside still follow the window. */
+  container-type: size;
   /* Scrolled by the compositor. On a display at 100% scaling Chromium otherwise
      scrolls a see-through scroller by repainting it every frame (to keep LCD
      text, which the page doesn't get anyway: it's drawn over the wallpaper),
@@ -251,21 +367,28 @@ button {
   will-change: scroll-position;
 }
 
-/* A page's main view kept in the page while another view shows (router.ts `keep`, inert there).
-   `content-visibility: hidden` skips drawing it but keeps its layout, so going back to Home or a
-   long grid only draws it again instead of laying out thousands of cards; out of the flow, it
-   takes no room. Its entrance animation is reset, so it settles in again each time it shows. */
+/* A page's main view kept in the page while another view shows (router.ts `keep`). Still laid out, so going back
+   to Home or a long grid only draws it again instead of laying out thousands of cards; out of the flow and contained
+   to no size, it takes no room, and nothing in it is drawn or reached by the mouse (it's clipped to that empty box).
+   Its entrance animation is reset, so it settles in again each time it shows.
+   Nothing here may pass down to every element inside (`visibility: hidden`, and `inert`, router.ts): either made the
+   browser restyle the whole page, every card of a long Discover grid and all of Home, on every page change.
+   `opacity` doesn't pass down.
+   Not `content-visibility: hidden` either: with that, the mouse wheel stopped scrolling the page shown partway down
+   (Discover after a title's Details), while scrolling it any other way still worked; the hidden page's old scrolling
+   regions kept catching the wheel (11-23). */
 .outlet > :not(.view-shown) {
   position: absolute;
   inset: 0 0 auto;
-  content-visibility: hidden;
+  contain: strict;
+  opacity: 0;
   animation: none;
 }
 
 /* A full-width cinematic banner runs to the window's edge: its scrollbar's
    lane would otherwise show a strip of the page colour beside the art.
    (Wheel, keys and touchpad still scroll, as in other streaming apps.) */
-:root[data-hero='cinematic'] .outlet:has(> .home.view-shown .hero) {
+:root[data-hero='cinematic'][data-view~='home'][data-view-hero='hero'] .outlet {
   scrollbar-width: none;
 }
 
@@ -283,6 +406,14 @@ button {
   align-items: center;
   height: var(--header-height);
   padding-inline-start: var(--space-5);
+}
+
+/* A Mac's own close, minimize and zoom buttons sit over the header's left end
+   (main_window.rs puts them level with the round buttons, 20px in): the header
+   starts after them. Left whatever the language's direction, like the buttons.
+   macOS hides them in full screen. */
+:root[data-platform='mac'] .titlebar:not(.fullscreen) {
+  padding-left: 92px;
 }
 
 .titlebar-start {
@@ -434,9 +565,8 @@ button {
 }
 
 /* Frosted glass over whatever scrolls or plays behind the bar: a blur of it,
-   a faint lit top edge and a soft shadow, so the pill floats over banners. */
+   a thin rim (the ring of Orbit's mark) and a soft shadow, so the pill floats over banners. */
 .nav {
-  --nav-highlight: color-mix(in srgb, var(--base-text) 10%, transparent);
   --nav-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.6);
   position: relative;
   display: flex;
@@ -446,14 +576,12 @@ button {
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-glass) 62%, transparent);
   box-shadow:
-    inset 0 1px 0 var(--nav-highlight),
     inset 0 0 0 1px var(--color-border-strong),
     var(--nav-shadow);
   backdrop-filter: blur(24px) saturate(1.4);
 }
 
 :root[data-theme='light'] .nav {
-  --nav-highlight: rgb(255 255 255 / 0.7);
   --nav-shadow: 0 10px 28px -14px color-mix(in srgb, var(--base-text) 35%, transparent);
   /* Denser: dark artwork behind light glass would sink its darker text. */
   background: color-mix(in srgb, var(--color-glass) 82%, transparent);
@@ -483,7 +611,7 @@ button {
   align-items: center;
   gap: 7px;
   height: 34px;
-  padding: 0 var(--space-4);
+  padding: 0 18px;
   border: 0;
   border-radius: var(--radius-full);
   background: transparent;
@@ -502,7 +630,6 @@ button {
 }
 
 .nav-item:not(.active):is(:hover, :focus-visible) {
-  background: var(--color-surface);
   color: var(--color-text);
 }
 
@@ -516,17 +643,17 @@ button {
   box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
-/* The active page's highlight: one element that nav.ts moves to the active
-   item (size and offset), so it glides between pages. Reduced motion zeroes
-   the durations, so it jumps. A touch of the accent tints and edges it, and
-   a short accent line sits under the name (beside it in the vertical layouts). */
+/* The active page's mark: one element that nav.ts moves to the active item
+   (size and offset), so it glides between pages. It draws no box, only the
+   moon from Orbit's mark under the name, in the accent; the name itself goes
+   from muted to full text. Reduced motion zeroes the durations, so it jumps.
+   The sidebar and icon rail keep a box (nav-layouts.css), and Looks draw
+   their own (Glass's lens, Crimson's red pill, Afterglow's copper line). */
 .nav-indicator {
   position: absolute;
   top: 0;
   left: 0;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface-overlay));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 28%, transparent);
   opacity: 0;
   pointer-events: none;
   transition:
@@ -548,12 +675,58 @@ button {
   content: '';
   position: absolute;
   inset-inline: 0;
-  bottom: 3px;
-  width: 14px;
-  height: 2px;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
   margin-inline: auto;
-  border-radius: 1px;
+  border-radius: 50%;
   background: var(--color-accent);
+}
+
+/* Pointing at another page shows where the moon would go: an empty ring,
+   the other half of the mark. Not on Search's round button (it lights up
+   instead) or where a Look draws a line or a box of its own. */
+:root:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='arc'], [data-theme-style='afterglow'], [data-theme-style='crimson'][data-nav='top']) .nav-item:not([data-room='search'])::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
+  margin-inline: auto;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--color-text-muted);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+:root:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='arc'], [data-theme-style='afterglow'], [data-theme-style='crimson'][data-nav='top']) .nav-item:not(.active, [data-room='search']):hover::after {
+  opacity: 1;
+}
+
+/* On the way to another page the moon draws out into a short streak and
+   settles round again where it lands. Only where it's the moon: the vertical
+   layouts and the Looks with lines of their own keep them as they are. */
+:root:not([data-nav='sidebar'], [data-nav='rail'], [data-nav='arc'], [data-theme-style='afterglow']) .nav-indicator.moving::after {
+  animation: nav-moon-travel var(--duration-drawer) var(--ease-drawer);
+}
+
+/* On a view pushed on a page (a title page opened from Home), the page it was
+   opened from stays marked, softer: "you're inside this", not "you're here".
+   No moon (nor a Look's own mark), and its name between the others' and the
+   full text, at their weight. By id, to stay above every Look's active colour. */
+#app .nav.pushed .nav-indicator {
+  opacity: 0;
+}
+
+#app .nav.pushed .nav-item.active {
+  color: color-mix(in srgb, var(--color-text) 60%, var(--color-text-muted));
+}
+
+@keyframes nav-moon-travel {
+  40% {
+    transform: scaleX(2.4);
+  }
 }
 
 /* ── Controls ─────────────────────────────────────────────────────────── */
@@ -591,6 +764,22 @@ button {
   cursor: default;
 }
 
+/* Pressed: the same small give as .button, on the other press-to-act controls that had no pressed state.
+   The scale property (not transform), so it adds to a lift or grow a Look gives them on hover; at once, as a
+   press should be. Cards and tiles give a little, small round controls more. */
+:is(.card, .cast-member, .search-spot, .search-genre, .source-chip):active {
+  scale: 0.98;
+}
+
+:is(.round-button, .rail-scroll, .ab-round, .ab-icon, .ab-profile, .live-star, .my-rating-like, .settings-profile-switch):active:not(:disabled) {
+  scale: 0.94;
+}
+
+/* Rows (an episode, a channel, a Settings category, a source) don't shrink: pressed, they take a firmer fill than hover's. */
+:is(.episode-row, .live-row, .live-group, .settings-nav-item, .source-button):active:not(:disabled, .active, [aria-current='true'], [aria-current='page']) {
+  background-color: color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+
 .button.large {
   height: var(--control-primary);
   padding: 0 var(--space-5);
@@ -607,6 +796,15 @@ button {
   background: var(--color-light-hover);
 }
 
+/* On artwork (Home's banner, a title page's top) the picture is always darkened under the words, in light themes
+   too (home.css, detail.css: --hero-fade), so the button that leads keeps the white fill it has in dark ones. With
+   the light theme's dark fill, Play and Continue sank into the dark art beside the quieter buttons. */
+[data-theme='light'] :is(.hero, .detail-hero) {
+  --color-on-light: #0b0a09;
+  --color-light: #ffffff;
+  --color-light-hover: #e6e1db;
+}
+
 .button.large.primary {
   padding-block: 0;
   padding-inline: 18px 22px;
@@ -621,6 +819,18 @@ button {
 
 .button.glass:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.22);
+}
+
+/* Light themes: a full-width banner washes toward the light page at its foot, and the quieter buttons there
+   (Details, +) kept a white tint: their white words fell to about 4.3:1 on the wash, under 2:1 on its lightest
+   part. There they sit on a dark plate instead (5:1 or more on the palest wash). An inset banner stays dark to
+   its edge, so its keep the white tint. */
+[data-theme='light'][data-hero='cinematic'] .hero .button.glass {
+  background: rgba(11, 10, 9, 0.5);
+}
+
+[data-theme='light'][data-hero='cinematic'] .hero .button.glass:hover:not(:disabled) {
+  background: rgba(11, 10, 9, 0.62);
 }
 
 .button.glass:focus-visible,
@@ -686,7 +896,8 @@ button {
   font-weight: 600;
 }
 
-.chip:hover:not(:disabled) {
+/* Not on the chosen one: hovered, it went grey with its dark text on it, as if switched off. */
+.chip:hover:not(:disabled, [aria-pressed='true']) {
   background: var(--color-surface-overlay);
 }
 
@@ -738,6 +949,32 @@ button {
   font-weight: 600;
 }
 
+/* A segment led by an icon (the title page's ♡ Favourites tab): the icon a little apart from its word, centred on it. */
+.segment:has(> .icon),
+.segment.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Hovered, an unchosen one gets a faint fill, well short of the chosen one's, and its words come up (it had no hover at all). */
+.segment:hover:not(:disabled, [aria-pressed='true'], [aria-selected='true']) {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* Pressed: the same small give as a .button, on chips and segments alike. */
+:is(.segment, .chip):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+:is(.segment, .chip) {
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    transform var(--duration-press) var(--ease);
+}
+
 /* A chosen segment: a pressed choice, or the chosen tab where segments switch views. */
 .segment:is([aria-pressed='true'], [aria-selected='true']) {
   background: var(--color-surface-overlay);
@@ -754,6 +991,11 @@ button {
   background: var(--color-surface-raised);
   color: var(--color-text);
   user-select: text;
+}
+
+/* Hovered, a faint edge says it takes typing (it had no hover); once editing, the accent edge takes over. */
+.text-field:hover:not(.editing, :disabled, :focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 
 .text-field.editing {
@@ -817,6 +1059,11 @@ button {
   border-radius: var(--radius-md);
   background: none;
   text-align: start;
+  /* Each card is its own stacking group. Its logo, corner badges and quick buttons carry a z-index, and without
+     this they were stacked page-wide: every card's raised pieces painted after every card's art, so Chromium
+     re-sorted the whole grid's pieces against each other (Layerize) each time a hover started or ended. In
+     Crimson's logo grid that was about 50 ms a frame while scrolling under a still mouse; now about 6. */
+  isolation: isolate;
 }
 
 /* `display: flex` would otherwise win over the hidden attribute, and a profile's content limit
@@ -849,6 +1096,17 @@ button {
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--color-text) 38%, transparent),
     0 20px 32px -14px rgba(0, 0, 0, 0.8);
+}
+
+/* A card's keyboard (or pad) ring goes round its picture, and lifts with it. Round the whole card it hugged the
+   name and year below with no room (the text touched its left edge), and the lifted picture poked out over its top. */
+:is(.poster-card, .continue-card, .landscape-card, .ranked-card):is(:focus-visible, :root[data-input='keys'] :focus) {
+  box-shadow: none;
+}
+
+:is(.poster-card, .continue-card, .landscape-card, .ranked-card):is(:focus-visible, :root[data-input='keys'] :focus) .frame {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 2px;
 }
 
 /* Reduce visual effects: the lift stays, without a big shadow repainted every hover. */
@@ -970,6 +1228,16 @@ button {
   color: var(--color-text);
 }
 
+/* "No artwork" only once there's really none: while a poster was still loading it flashed on every card of a
+   fresh search, as if the art were missing. The name alone holds the frame until the picture arrives. */
+.frame:has(> .art) .no-art-label {
+  visibility: hidden;
+}
+
+.frame:has(> .art[hidden]) .no-art-label {
+  visibility: visible;
+}
+
 .no-art-label {
   font-size: var(--font-size-2xs);
   font-weight: 600;
@@ -979,12 +1247,31 @@ button {
   color: color-mix(in srgb, var(--color-text-faint) 60%, var(--color-text-muted));
 }
 
-/* "Watched": a small check in a circle in the artwork's top corner (watched-marks.ts). */
-.watched-mark {
+/* The artwork's top end corner (corner-stack.ts): the watched check, a logo card's score and a Top 10 badge, one
+   under another a gap apart, so none covers another at any size, in any Look or direction. A badge that sits flush
+   in the corner reaches past the padding (crimson.css). */
+.corner-stack {
   position: absolute;
   z-index: 1;
-  top: var(--space-2);
-  inset-inline-end: var(--space-2);
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+/* The badges first, then the check, then the score, whichever came first. */
+.corner-stack > :is(.rank-badge, .top-ten-badge) {
+  order: -1;
+}
+
+.corner-stack > .poster-scores {
+  order: 1;
+}
+
+/* "Watched": a small check in a circle in the artwork's top corner (watched-marks.ts). */
+.watched-mark {
   display: grid;
   place-items: center;
   width: 22px;
@@ -1012,11 +1299,6 @@ button {
 
 .card.is-watched:is(:hover, :focus-visible) .art {
   filter: none;
-}
-
-/* Clear of the Top 10 badge Crimson puts in that corner (crimson.css). */
-:root[data-theme-style='crimson'] .ranked-frame .watched-mark {
-  top: 26px;
 }
 
 .poster-progress {
@@ -1291,6 +1573,20 @@ button {
     linear-gradient(0deg, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.32) 30%, transparent 60%);
 }
 
+/* A logo that faded into bright or busy art (title-logo.ts `markFaintLogo`: under 3:1 against it) gets more
+   shade low on its side. */
+.landscape-card.logo-low .still-shade {
+  background:
+    radial-gradient(ellipse 100% 90% at 0% 100%, rgba(0, 0, 0, 0.72), transparent 72%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.55) 35%, transparent 70%);
+}
+
+[dir='rtl'] .landscape-card.logo-low .still-shade {
+  background:
+    radial-gradient(ellipse 100% 90% at 100% 100%, rgba(0, 0, 0, 0.72), transparent 72%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.55) 35%, transparent 70%);
+}
+
 /* No backdrop: the sharp poster over its blurred copy moves to the far end, clear of the name. */
 .landscape-card .art.still-poster {
   padding: 10px 12px;
@@ -1321,7 +1617,9 @@ button {
   block-size: 100%;
   object-fit: contain;
   object-position: left bottom;
-  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6));
+  /* A tight dark edge first: thin or coloured letters on bright art (Dexter's red on a blue sky, The Rings of
+     Power's grey on a sunset) stood out from the art round them only by a little. */
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85)) drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6));
 }
 
 [dir='rtl'] .landscape-logo-img {
@@ -1329,7 +1627,7 @@ button {
 }
 
 :root[data-effects='reduced'] .landscape-logo-img {
-  filter: none;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.85));
 }
 
 .landscape-card.has-logo .landscape-logo-img {
@@ -1337,7 +1635,8 @@ button {
 }
 
 .landscape-logo-name,
-.top-ten-badge {
+.top-ten-badge,
+.rank-badge {
   display: none;
 }
 
@@ -1396,7 +1695,7 @@ button {
   padding: 3px 8px 4px;
   border-radius: 0;
   border-end-end-radius: 4px;
-  font-size: 10.5px;
+  font-size: var(--font-size-xs);
   font-weight: 800;
   letter-spacing: 0.02em;
   line-height: 1.35;
@@ -1474,6 +1773,12 @@ button {
   margin-inline-start: calc(-24px + 12px * var(--font-display-tracking));
 }
 
+/* A 1 is a narrow stem at the far side of its numeral's room: tucked under the poster like the wider numerals, only
+   its flag showed and the row seemed to start at 2 (showcase 12-08). It stands beside its poster instead. */
+.rank[data-rank='1'] + .ranked-frame {
+  margin-inline-start: var(--space-3);
+}
+
 .ranked-title {
   position: absolute;
   inset-inline-start: 10px;
@@ -1484,6 +1789,35 @@ button {
   line-height: 1.2;
   color: #fff;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8);
+}
+
+/* On a 1440p screen and up, the row of ten stopped at three quarters of the width, its posters a size made for
+   1080p: numeral and poster a quarter larger, so the ten span the page. */
+@media (min-width: 2000px) {
+  .rank {
+    font-size: calc(188px + 30px * var(--font-display-tracking));
+  }
+
+  .ranked-frame {
+    width: 155px;
+    margin-inline-start: calc(-30px + 15px * var(--font-display-tracking));
+  }
+
+  .rank[data-rank='1'] + .ranked-frame {
+    margin-inline-start: var(--space-4);
+  }
+
+  /* Its placeholders the same size, so the row doesn't change height as it loads. */
+  .ranked-skeleton {
+    width: 262px;
+    height: 232px;
+  }
+}
+
+/* A poster prints its own name (Cinemeta's and TMDB's do, near the bottom): the name over it read twice, one over
+   the other. It shows only where there's no poster to carry it. */
+.ranked-frame:has(.art.loaded) .ranked-title {
+  display: none;
 }
 
 /* No poster (or not yet): the name sits on the bare frame, so it takes the page's text colour (light themes too). */
@@ -1531,6 +1865,12 @@ button {
   gap: 14px;
 }
 
+/* A row that hides itself (offline, nothing to show) takes its heading with it, on every page. */
+.rail[hidden],
+.rail-header[hidden] {
+  display: none;
+}
+
 .rail-header {
   display: flex;
   align-items: center;
@@ -1540,8 +1880,10 @@ button {
 
 .rail-titles {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-3);
+  /* Where the name and its note don't fit side by side, the note goes under the name rather than both folding. */
+  gap: 2px var(--space-3);
 }
 
 /* Row headings speak in the display face (Search's title voice), a step up
@@ -1555,6 +1897,47 @@ button {
   letter-spacing: calc(-0.015em + 0.045em * var(--font-display-tracking));
   line-height: 1.1;
   text-wrap: balance;
+}
+
+/* A row about one title ("Because you watched" / "The Office"): a small picture of it, then the lead-in small
+   over its name. */
+.rail-titles-lead {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.rail-lead-art {
+  position: relative;
+  flex: none;
+  width: 80px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-raised);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-text) 16%, transparent);
+}
+
+.rail-titles-lead .rail-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rail-heading-kicker {
+  color: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.rail-heading-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rail-source {
@@ -1617,8 +2000,10 @@ button {
   opacity: 1;
 }
 
+/* Hidden, not removed: a row that fits keeps their room, so its See all lines up with the See all of the rows
+   that scroll (it sat 70px further right than theirs, a ragged edge down the page). */
 .rail:not(:has(.rail-track.more-before, .rail-track.more-after)) .rail-arrows {
-  display: none;
+  visibility: hidden;
 }
 
 .rail:not(:has(.rail-track.more-before)) .rail-scroll:first-child,
@@ -1646,8 +2031,100 @@ button {
   display: none;
 }
 
+/* A row held by the mouse and dragged (components/drag-scroll.ts): the closed hand while it's held, and no text
+   picked up on the way. The row has the pointer captured, so its cursor is the one shown over the cards too; a rule
+   reaching every card in it would restyle the whole row as the drag starts and ends (a dropped frame or two). */
+.drag-scrolling {
+  cursor: grabbing;
+  user-select: none;
+}
+
 .rail-track.continue {
   gap: var(--space-4);
+}
+
+/* ── Spotlight rows (spotlightCard): the one wide row among smaller ones ── */
+
+.rail-track.spotlight {
+  --spotlight-width: clamp(340px, 38vw, 720px);
+  gap: var(--space-5);
+}
+
+.rail-track.spotlight > :is(.landscape-card, .poster-skeleton, .see-all-tile) {
+  width: var(--spotlight-width);
+}
+
+/* The logo sits higher, clear of the pills under it. */
+.spotlight-card .landscape-logo {
+  inset-inline-start: var(--space-5);
+  bottom: calc(var(--space-4) + 32px + var(--space-3));
+  inline-size: 46%;
+  block-size: 32%;
+}
+
+/* As the landscape card's own rule for a name over a backdrop, so this one wins it. */
+.spotlight-card:not(.has-logo) .frame:not(:has(.still-poster)) .landscape-logo {
+  inline-size: calc(100% - 2 * var(--space-5));
+}
+
+/* More shade low on the left, where the logo and the pills sit. */
+.spotlight-card .still-shade {
+  background:
+    radial-gradient(ellipse 70% 85% at 0% 100%, rgba(0, 0, 0, 0.7), transparent 72%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.3) 38%, transparent 66%);
+}
+
+[dir='rtl'] .spotlight-card .still-shade {
+  background:
+    radial-gradient(ellipse 70% 85% at 100% 100%, rgba(0, 0, 0, 0.7), transparent 72%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.3) 38%, transparent 66%);
+}
+
+.spotlight-actions {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: var(--space-5);
+  bottom: var(--space-4);
+  display: flex;
+  gap: var(--space-2);
+}
+
+.spotlight-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding-inline: 14px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.62);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-hover) var(--ease);
+}
+
+.spotlight-pill.play {
+  background: #fff;
+  box-shadow: none;
+  color: #111;
+}
+
+.spotlight-pill:hover {
+  background: rgba(40, 40, 40, 0.8);
+}
+
+.spotlight-pill.play:hover {
+  background: #e9e6e2;
+}
+
+.spotlight-pill .icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  stroke: none;
 }
 
 .rail-track.ranked {
@@ -1814,7 +2291,8 @@ button {
 /* Floating side panel (sources), inset from the window edges. */
 .drawer {
   position: fixed;
-  top: var(--space-3);
+  /* Below the window's buttons when they're there (drawer.ts sets the line they end on). */
+  top: calc(var(--drawer-top, 0px) + var(--space-3));
   inset-inline-end: var(--space-3);
   bottom: var(--space-3);
   z-index: 51;
@@ -1836,6 +2314,14 @@ button {
 .drawer.open {
   opacity: 1;
   transform: none;
+}
+
+/* The window's buttons while a drawer is open, where the inert title bar's are (drawer.ts). */
+.drawer-caption {
+  position: fixed;
+  top: var(--y);
+  inset-inline-end: var(--end);
+  z-index: 52;
 }
 
 .toast {
@@ -1863,6 +2349,18 @@ button {
 .toast.show {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* A new message over one still showing (toast.ts): a small give, then back, so the change is seen. Durations are
+   tokens, so Reduce motion stills it. */
+.toast.show.renew {
+  animation: toast-renew calc(var(--duration-fast) * 2) var(--ease);
+}
+
+@keyframes toast-renew {
+  40% {
+    scale: 0.96;
+  }
 }
 
 /* A toast with a button (Undo): the button can be clicked while it shows. */
@@ -1941,19 +2439,19 @@ button {
 }
 
 /* Glass buttons on these pages, and in drawers (Connect's remote, Surprise
-   Me), sit on the page, not on artwork: on light themes their white text
+   Me) and on the profile screens, sit on the page, not on artwork: on light themes their white text
    would vanish into it (as on Discover, explore.css).
    A featured banner's (My Library's) does sit on artwork, so it stays glass. */
-:root[data-theme='light'] :is(.library, .downloads, .live, .collections-page, .list-page, .discover-head, .discover-bar, .drawer) .button.glass:not(.featured *) {
+:root[data-theme='light'] :is(.library, .downloads, .live, .collections-page, .list-page, .discover-head, .discover-bar, .drawer, .who) .button.glass:not(.featured *) {
   background: var(--color-surface-raised);
   color: var(--color-text);
 }
 
-:root[data-theme='light'] :is(.library, .downloads, .live, .collections-page, .list-page, .discover-head, .discover-bar, .drawer) .button.glass:not(.featured *):hover:not(:disabled) {
+:root[data-theme='light'] :is(.library, .downloads, .live, .collections-page, .list-page, .discover-head, .discover-bar, .drawer, .who) .button.glass:not(.featured *):hover:not(:disabled) {
   background: var(--color-surface-overlay);
 }
 
-:root[data-theme='light'] :is(.library, .downloads, .live, .collections-page, .list-page, .discover-head, .discover-bar, .drawer) .button.glass:not(.featured *):not(:focus-visible, [aria-pressed='true']) {
+:root[data-theme='light'] :is(.library, .downloads, .live, .collections-page, .list-page, .discover-head, .discover-bar, .drawer, .who) .button.glass:not(.featured *):not(:focus-visible, [aria-pressed='true']) {
   box-shadow: inset 0 0 0 1px var(--color-border);
 }
 
@@ -2025,11 +2523,15 @@ button {
   background: var(--color-surface-raised);
 }
 
+/* No logo: the initial on a plate in the addon's own colour (parts.ts `addonHue`), mixed into the theme's surface
+   so it sits right on light and dark alike. */
 .addon-logo.fallback {
   display: grid;
   place-items: center;
-  font-weight: 700;
-  color: var(--color-text-muted);
+  background: color-mix(in oklab, hsl(var(--addon-hue, 0) 55% 50%) 26%, var(--color-surface-raised));
+  color: color-mix(in oklab, hsl(var(--addon-hue, 0) 70% 60%) 60%, var(--color-text));
+  font-size: 18px;
+  font-weight: 800;
 }
 
 .addon-list,
@@ -2064,19 +2566,32 @@ button {
   font-size: var(--font-size-sm);
 }
 
+/* Name, then what it does (quieter), then where it lives and what it serves (quieter still). */
 .addon-description {
+  color: var(--color-text-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
+.addon-info .addon-meta {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+}
+
 .addon-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  gap: var(--space-1);
+  gap: var(--space-2);
   max-width: 50%;
+}
+
+/* Remove reads as the one destructive action in the row before it's armed (armed, it fills red like every danger button). */
+.addon-actions .button.danger:not([data-armed]) {
+  color: var(--color-danger-text);
 }
 
 .addon-details .back {
@@ -2155,6 +2670,14 @@ button {
 
 /* ── Menus ────────────────────────────────────────────────────────────── */
 
+/* Under a popover (a menu, the genre picker): catches the mouse for the page behind, which stays interactive
+   rather than `inert` (components/layers.ts). Under the popover, which comes after it at the same level. */
+.layer-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
 .menu {
   position: fixed;
   z-index: 70;
@@ -2191,6 +2714,43 @@ button {
   background: var(--color-surface-overlay);
 }
 
+/* A picture before the label (a long menu like a title's ⋯ is read by shape first). */
+.menu-item:has(> .menu-icon) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.menu-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.menu-icon > .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.menu-item:hover > .menu-icon,
+.menu-item:focus-visible > .menu-icon {
+  color: var(--color-text);
+}
+
+/* A new section: a rule above it, never above the first item. */
+.menu-item.divided:not(:first-child) {
+  position: relative;
+  margin-top: 9px;
+}
+
+.menu-item.divided:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  inset-inline: var(--space-3);
+  top: -5px;
+  border-top: 1px solid var(--color-border);
+}
+
 .menu-group {
   display: flex;
   flex-direction: column;
@@ -2210,6 +2770,11 @@ button {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* With a picture before its label too, it lines up with its neighbours' labels. */
+.menu-item[aria-checked]:has(> .menu-icon) {
+  gap: var(--space-3);
 }
 
 .menu-item[aria-checked] > .icon {
@@ -2289,6 +2854,11 @@ button {
   font-weight: 600;
 }
 
+/* A switch that does nothing yet (Taglines before a TMDB token) doesn't look like one that works. */
+.switch:disabled {
+  opacity: 0.45;
+}
+
 .switch.wide {
   justify-content: space-between;
   width: 100%;
@@ -2302,7 +2872,8 @@ button {
   height: 22px;
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--base-text) 16%, transparent);
-  transition: background 200ms var(--ease);
+  /* Tokens, so Reduce motion stills it. */
+  transition: background-color var(--duration-hover) var(--ease);
 }
 
 .switch-knob {
@@ -2313,7 +2884,17 @@ button {
   height: 16px;
   border-radius: 50%;
   background: #fff;
-  transition: left 200ms var(--ease);
+  /* The logical side it's placed by (left in English, right in Arabic and Hebrew): "left" never moved it there. */
+  transition: inset-inline-start var(--duration-hover) var(--ease);
+}
+
+/* Hovered, the track firms up (it had no hover): off a shade lighter, on the accent's lighter tone. */
+.switch:hover:not(:disabled) .switch-track {
+  background: color-mix(in srgb, var(--base-text) 26%, transparent);
+}
+
+.switch[aria-checked='true']:hover:not(:disabled) .switch-track {
+  background: var(--color-accent-hi);
 }
 
 .switch[aria-checked='true'] .switch-track {
@@ -2442,6 +3023,16 @@ button {
   gap: var(--space-4) var(--space-3);
 }
 
+/* My Library → Continue Watching: the row's own cards (episode still, text under it) in a grid of their width. */
+.title-grid:has(> .continue-card) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-6) var(--space-4);
+}
+
+.title-grid > .continue-card {
+  width: auto;
+}
+
 /* A full-width boxed message (empty or failed grid). */
 .grid-message {
   display: flex;
@@ -2555,13 +3146,14 @@ button {
 
 /* Where the title bar floats over the page (the cinematic menu, Home's
    cinematic banner, the showcase title page), the banner floats just under
-   it instead of sliding beneath it. */
+   it instead of sliding beneath it. Not over a banner that isn't there (Discover
+   offline has none): it covered the page's own heading. */
 :root[data-nav='cinematic'] #app > .offline-banner,
-:root[data-hero='cinematic'] #app:has(.home.view-shown) > .offline-banner,
-#app:has(> .outlet > .detail.showcase) > .offline-banner,
+:root[data-hero='cinematic'][data-view~='home']:not([data-view-hero='empty']) #app > .offline-banner,
+:root[data-view~='detail'][data-view~='showcase'] #app > .offline-banner,
 :root[data-nav='cinematic'] #app > .update-banner,
-:root[data-hero='cinematic'] #app:has(.home.view-shown) > .update-banner,
-#app:has(> .outlet > .detail.showcase) > .update-banner {
+:root[data-hero='cinematic'][data-view~='home']:not([data-view-hero='empty']) #app > .update-banner,
+:root[data-view~='detail'][data-view~='showcase'] #app > .update-banner {
   position: absolute;
   inset: var(--header-height) 0 auto;
   z-index: 6;
@@ -2591,7 +3183,7 @@ button {
 
 /* "Orbit x.y.z is ready" and "What's new" share the offline banner's look.
    Both can't float in the same spot: while offline, the update banner waits. */
-#app:has(> .offline-banner):not(:has(> .offline-banner[hidden])) > .update-banner {
+#app > .offline-banner:not(.update-banner, [hidden]) + .offline-banner.update-banner {
   display: none;
 }
 
@@ -2671,6 +3263,26 @@ button {
   mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent 100%);
 }
 
+/* Right to left the row starts at the right, so "before" and "after" swap sides. */
+:root[dir='rtl'] .scroll-fade {
+  mask-image: linear-gradient(270deg, transparent 0, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent 100%);
+}
+
+/* A column that scrolls fades at its top and bottom the same way, over less: its items are short. */
+.scroll-fade-y {
+  --fade-before: 0px;
+  --fade-after: 0px;
+  mask-image: linear-gradient(180deg, transparent 0, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent 100%);
+}
+
+.scroll-fade-y.more-before {
+  --fade-before: 40px;
+}
+
+.scroll-fade-y.more-after {
+  --fade-after: 40px;
+}
+
 .scroll-fade.more-before {
   --fade-before: 72px;
 }
@@ -2688,7 +3300,7 @@ button {
    first, so these decorative fades go (edges are cut instead). The
    cinematic Home banner keeps its fade under the floating menu (home.css):
    its more specific rule wins, since rows would otherwise run under it. */
-:root[data-effects='reduced'] :is(.scroll-fade, .outlet.scrolled) {
+:root[data-effects='reduced'] :is(.scroll-fade, .scroll-fade-y, .outlet.scrolled) {
   mask-image: none;
 }
 
@@ -2781,6 +3393,27 @@ button {
   }
 }
 
+/* On a 1440p screen and up, 12–13px details beside cards a quarter larger read small: one step up, as the
+   rows and Settings grew (hover-info.ts places it by its drawn width). */
+@media (min-width: 2000px) {
+  .hover-info {
+    width: 400px;
+    padding: var(--space-5) var(--space-6);
+  }
+
+  .hover-info-title {
+    font-size: var(--font-size-lg);
+  }
+
+  .hover-info-meta {
+    font-size: var(--font-size-ui);
+  }
+
+  .hover-info-desc {
+    font-size: var(--font-size-md);
+  }
+}
+
 /* ── Addons panel tabs (Settings → Addons & Sources) ── */
 
 .addons-tabs {
@@ -2831,14 +3464,20 @@ button {
 /* Right to left, text from addons is often English: each piece takes its own
    direction from its first letters (so "49 min" and a sentence's full stop
    stay put), and is still aligned to the right like the rest of the page. */
-[dir='rtl'] :is(.card-title, .card-sub, .hero-title, .hero-desc, .hero-meta > span, .detail-title, .detail-desc, .detail-meta > span, .featured-title, .episode-title, .episode-desc, .rail-heading, .search-top-desc, .hover-info-title, .hover-info-desc, .surprise-description, .search-name-text, .download-name, .download-group-title, .calendar-show, .explore-tile-name) {
+[dir='rtl'] :is(.card-title, .card-sub, .hero-title, .hero-desc, .hero-meta > span, .detail-title, .detail-desc, .detail-tagline, .detail-meta > span, .featured-title, .episode-title, .episode-desc, .rail-heading, .search-top-desc, .hover-info-title, .hover-info-desc, .surprise-description, .search-name-text, .download-name, .download-group-title, .calendar-show, .explore-tile-name) {
   unicode-bidi: plaintext;
   text-align: right;
 }
 
-/* Regional streaming logos: flat artwork, no invented service brand assets. */
+/* Regional streaming logos: flat artwork, no invented service brand assets. They wrap as one group,
+   so a narrow line never leaves one logo alone on a line of its own. */
 .watch-badge-slot {
-  display: contents;
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+.watch-badge-slot:empty {
+  display: none;
 }
 .watch-badge {
   display: inline-flex;
@@ -2922,4 +3561,122 @@ button {
 :root[data-motion='reduce'] :is(.menu, .drawer, [role='dialog']) { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion='full']) :is(.menu, .drawer, [role='dialog']) { animation: none; transition: none; }
+}
+
+/* ── A badge pack's pictures (lib/badge-pack.ts, components/media-badge.ts) ──
+   As tall as the words they stand for and their own width, without the outline, fill or padding the
+   words' badge draws: the picture is the badge. Packs' pictures differ in shape, so a long one is held
+   to a few words' width. */
+img.pack-badge {
+  display: inline-block;
+  block-size: 1.6em;
+  inline-size: auto;
+  max-inline-size: 8em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  object-fit: contain;
+  vertical-align: middle;
+}
+
+.quality-badges:has(> .pack-badge) {
+  align-items: center;
+  gap: 8px;
+}
+
+/* The banner's line puts a dot between its words; a picture can't draw one, so a line with pictures has
+   none at all, only the gap, rather than dots in some places and not others. */
+.hero-tags .quality-badges:has(> .pack-badge) > .quality-badge::before {
+  content: none;
+}
+
+.hero-tags img.quality-badge.pack-badge {
+  block-size: 20px;
+  margin-inline-end: 0;
+}
+
+/* A source's words with a pack's pictures among them (streams.ts): a picture where the pack has one. */
+.source-spec.pictured {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+img.source-pack-badge {
+  block-size: 18px;
+}
+
+
+/* The player's picture label as a pack's picture: no box of its own. */
+.quality-badge.pictured {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.quality-badge.pictured > img.pack-badge {
+  block-size: 20px;
+}
+
+img.cinema-badge.pack-badge {
+  block-size: 22px;
+}
+
+/* ── The app's tooltips (components/tooltips.ts) ──────────────────────────
+   Small and quiet, in the Look's own panel colour, so it reads as Orbit's rather than Windows'. It fades in only;
+   it never moves. A shortcut's key sits beside the words as keycaps, as in the command palette. */
+.app-tip {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(320px, calc(100vw - var(--space-4)));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel-2);
+  box-shadow:
+    inset 0 0 0 1px var(--color-border-strong),
+    0 8px 24px -8px rgb(0 0 0 / 0.6);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: var(--space-5);
+  pointer-events: none;
+  animation: app-tip-in var(--duration-fast) var(--ease);
+}
+
+.app-tip[hidden] {
+  display: none;
+}
+
+.app-tip-keys {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.app-tip kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--space-5);
+  height: var(--space-5);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-overlay);
+  color: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-2xs);
+  font-weight: 700;
+  line-height: 1;
+}
+
+@keyframes app-tip-in {
+  from {
+    opacity: 0;
+  }
 }

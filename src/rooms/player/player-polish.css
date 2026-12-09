@@ -167,3 +167,16 @@
   backdrop-filter: none;
   background: rgba(16, 15, 14, 0.96);
 }
+
+/* Over the player, a toast ("Subtitles hidden", "Volume can't change…") drops in at the top, between the Back
+   button and the source pill: at the foot it sat on the control bar, over Play in Arc and Crimson and into the
+   title in Glass. */
+:root.player-open .toast {
+  top: var(--space-6);
+  bottom: auto;
+  transform: translate(-50%, calc(var(--space-2) * -1));
+}
+
+:root.player-open .toast.show {
+  transform: translate(-50%, 0);
+}

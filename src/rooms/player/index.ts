@@ -4,6 +4,7 @@
  * controls and their panels. mpv is the source of truth: the view sends
  * commands and renders whatever state `player://event` reports.
  */
+import { badgePicture, pictureKey } from '../../lib/badge-pack';
 import { AVOID_TRACKS_KEY, parseAvoidWords } from './tracks';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -15,15 +16,18 @@ import { favouriteHeart } from '../../components/favourite-heart';
 import { icon, showIcon, type IconName } from '../../components/icons';
 import { titleHeading } from '../../components/title-logo';
 import { toast } from '../../components/toast';
+import { runtimeMinutes } from '../../catalog/runtime';
 import { isRtl, t } from '../../i18n';
 import { quipLine } from '../../components/fun-lines';
+import { cutText } from '../../lib/cut-text';
 import { h } from '../../lib/dom';
 import { errorText, isOffline, playbackText } from '../../components/state-message';
 import { settings } from '../../lib/ipc';
 import { loadQueue, markStarted, onQueueChange, queueHead } from '../../library/queue';
 import { createOwnServerReporter } from '../../library/own-servers';
-import { recordProgress, resumePosition, watchRecord } from '../../library/watch';
+import { recordPlayback, resumePosition, watchRecord, type PlaybackSaves } from '../../library/watch';
 import { resumeFrom } from '../../library/media-server';
+import { loadMoments, momentsOfVideo, removeMoment, saveMoment, titleMoments } from '../../library/moments';
 import { playTitle } from '../detail/streams';
 import { mayPlay } from '../profiles/parental';
 import type { EpisodeRef } from '../detail/title-actions';
@@ -34,16 +38,18 @@ import { LEAVING_PROFILE } from '../../app/profile-switch';
 import { QUITTING } from '../../app/quit';
 import { firstKey } from '../../lib/keymap';
 import { createPlayerTooltips } from './tooltips';
-import { playerKeyHandler, VOLUME_STEP, withKey } from './keys';
+import { nextVolume, playerKeyHandler, VOLUME_STEP, withKey } from './keys';
 import { mergeLateSources } from './late-sources';
 import { AUTO_SYNC_KEY, clampVolume, DOUBLE_CLICK_SEEK_KEY, HDR_KEY, HDR_SUBTITLES_KEY, HOLD_BOOST_KEY, NUMBER_JUMP_KEY, parsePassthrough, parseSeekStep, PASSTHROUGH_FORMATS, PASSTHROUGH_KEY, pictureSide, SEEK_STEP_KEY, SMOOTH_MOTION_PREFIX, VOLUME_BOOST_KEY, VOLUME_BOOST_LEVEL_PREFIX, parseVolumeBoost, type VolumeBoostLevel } from './player-settings';
 import { profileSetting } from '../../library/profiles';
 import { createCheatSheet } from './cheat-sheet';
+import { createAboutSheet } from './about-sheet';
+import { createPersonPage } from '../person/person';
 import { createEpisodeDock, EPISODES_DOCKED_KEY } from './episode-dock';
 import { createGrayscalePause, GRAYSCALE_PAUSE_KEY } from './grayscale-pause';
 import { BOOST_SPEED, createHoldSpeed } from './hold-speed';
 import { createLock } from './lock';
-import { createSeekBubble } from './seek-bubble';
+import { createSeekBubble, GATHER_MS } from './seek-bubble';
 import { presetStep, speedLabel } from './speed';
 import { createSubtitleLift, liftFor } from './subtitle-lift';
 import { parseSoundMode } from './sound';
@@ -56,16 +62,19 @@ import { parseFit, type PlayableSource } from './panels';
 import { LEGACY_LOOK_KEY, parsePicture, parsePictureQuality, PICTURE_KEY, PICTURE_QUALITY_KEY, type PictureQuality } from './picture';
 import { rememberSource } from './last-source';
 import { whereKey } from './failed-sources';
+import { isSplitPart, noteMisnumbered, releaseTag, runsLong } from './misnumbered';
 import { createVolumePopup, parseVolumePopupPosition, VOLUME_POPUP_KEY, VOLUME_POPUP_POSITION_KEY } from './volume-popup';
+import { latestOnly } from './latest-only';
 import './player.css';
 import './playerplus.css';
 import './player-polish.css';
-import { createPlayerLayout } from './layout';
+import { createPlayerLayout, watchPlayerLayout } from './layout';
 import { createCinema } from './cinema';
 import { createEndScreen } from './end-screen';
 import { creditsStarted, FILM_END_KEY, leavesFinished, parseFilmEnd, playsFromStart } from './end-screen-rules';
 import { createDetail } from '../detail';
-import { createEarlyStopRetry, createFailover, createLiveReconnect, createPlace, endOfFile, looksLikePlaceholder } from './failover';
+import { createEarlyStopRetry, createFailover, createPlace, endOfFile, failureBlame, looksLikePlaceholder, SLATE_MAX_S, withHttpStatus } from './failover';
+import { createLiveRecovery } from './live-recovery';
 import { acceptsEvent } from './load-events';
 import { createPauseInfo } from './pause-info';
 import { createPreviews, PREVIEWS_KEY } from './previews';
@@ -73,19 +82,24 @@ import { audioLanguages, keyForCode, LANGUAGE_SETTINGS, languagesChange, mpvLang
 import { originalLanguage } from '../../catalog/extras';
 import { withTimeout } from '../../lib/timeout';
 import { createPresence, DISCORD_KEY } from './presence';
-import { BUTTON_KEYS, createMediaKeyGate, createMediaSession, isMediaButton, MEDIA_BUTTON_EVENT, MEDIA_SEEK_EVENT, mediaGroup, runMediaSeek, unnamed } from './media-session';
+import { BUTTON_KEYS, createMediaKeyGate, createMediaSession, isMediaButton, MEDIA_BUTTON_EVENT, MEDIA_SEEK_EVENT, mediaGroup, onThisPc, runMediaSeek, unnamed } from './media-session';
 import { resumePrompt } from './resume-prompt';
 import { canStepChapter } from './chapters';
-import { leavesFullscreen, topDragsWindow } from './fullscreen';
+import { backToFullscreen, leavesFullscreen, topDragsWindow } from './fullscreen';
 import { setPlayerOpen } from '../../app/player-gate';
 import { parseSkipModes, SKIP_MODES_KEY, type Chapter } from './skip';
 import { ADJUSTMENT_SETTINGS, createAdjustments } from './adjustments';
 import { createChannelSurf } from './channel-surf';
+import { createLiveStrip } from './live-strip';
+import { channelLogo, progressBar, progressOf } from '../../live/surf';
+import type { TvChannel, TvGuide } from '../../live/iptv';
 import { createSkipController } from './skip-controller';
+import { createContentAdvisory, noAdvisory } from './content-advisory';
 import { applySegmentColors, parseSegmentColors, SEGMENT_COLORS_KEY } from './skip-tuning';
 import { LEARN_SKIPS_KEY } from './learned-skips';
 import { shufflePlayed, startShuffle, type ShuffleSession } from './shuffle';
 import { createSleepTimer } from './sleep-timer';
+import { lastTime } from './last-time';
 import { AUDIO_NORMALIZE_KEY, subtitleStyle } from './subtitle-style';
 import type { TrackInfo } from './tracks';
 import { isTorrent, startTorrent, stopTorrent } from './torrent';
@@ -94,7 +108,7 @@ import { createTransport } from './transport';
 import { attachRemotePlayer, tellNowPlaying } from '../../app/remote-player';
 import { attachPlayOn, openRemoteControl } from '../../app/connect-ui';
 import { playMessage } from '../../lib/connect';
-import { isAndroid } from '../../lib/platform';
+import { isAndroid, isMac } from '../../lib/platform';
 import type { AudioOutputs } from './audio-device';
 
 export type { PlayableSource } from './panels';
@@ -125,7 +139,7 @@ type PlayerEvent = { load: number } & (
   | { kind: 'loaded' }
   | { kind: 'ready' }
   | { kind: 'ended' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; message: string; httpStatus?: number }
   // Android: the person left the native player screen (src-tauri/src/player/android.rs).
   | { kind: 'closed' }
   // Android: Channel up/down or next/previous on the remote, which the native player screen leaves to the page.
@@ -164,13 +178,17 @@ export interface PlayRequest {
    * player closes.
    */
   shuffle?: boolean | undefined;
-  /** Sent from another device (Orbit Connect): where to start, without asking about resuming. Used once. */
+  /** Sent from another device (Orbit Connect), or a saved moment: where to start, without asking about resuming. Used once. */
   start?: number | undefined;
   /** Sent from another device: the audio and subtitle languages it was playing with (Orbit's language keys), ahead of this profile's. */
   languages?: { audio: string | null; subtitle: string | null } | undefined;
+  /** The source was picked by hand (a source list, a torrent's files): it plays even if it runs long (see `looksTooLong`). */
+  byHand?: boolean | undefined;
 }
 
 /** Spec: cursor and controls hide after 2.8 s idle while playing. */
+/** The narrowest logo (width over height) the control bars show in place of the name; a stacked one keeps the name. */
+const BAR_LOGO_MIN_ASPECT = 2.4;
 const IDLE_MS = 2800;
 const VOLUME_KEY = 'player.volume';
 /** Distinguishes a click (play/pause) from the first half of a double-click (full screen). */
@@ -238,11 +256,26 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   let request = initial;
   let status: Status = { timePos: null, duration: null, paused: false, buffering: true, volume: null, muted: false, cacheTime: null, height: null, speed: null, passthrough: false, eof: false };
   let started = false;
+  /**
+   * A part of an episode the list splits in two ("Fun Run (1)") playing from a file far longer than the part:
+   * the release numbers each hour-long as one episode, so this is likely another episode (misnumbered.ts).
+   * Said once as it starts, with the source list a press away, and that release goes last for the show.
+   */
+  const checkNumbering = (duration: number, quiet = false): void => {
+    const { title, episode, source } = request;
+    if (!episode || request.live || request.replay || request.trailer || request.local || request.link) return;
+    if (!isSplitPart(episode.episode.title) || !runsLong(duration, runtimeMinutes(title.runtime))) return;
+    const tag = releaseTag({ filename: source.filename, description: source.meta });
+    if (tag) noteMisnumbered(title.id, tag);
+    if (!quiet) toast(t('player.misnumbered', { minutes: Math.round(duration / 60) }), { action: { label: t('player.error.another'), run: () => panels.toggle('source') } });
+  };
   /** The playing file's chapters (most streams have none). */
   let chapters: Chapter[] = [];
   /** Whether this file's length has been checked for a debrid placeholder, and whether it is one. */
   let lengthChecked = false;
   let placeholder = false;
+  /** Whether this file has been taken as the movie or episode playing (see `playing`). */
+  let confirmed = false;
   /** Whether the error up is the slow-start or stalled one (see `SLOW_ERROR`): it goes by itself should the source come through. */
   let slowShown = false;
   /** The error put aside for the source list ("Try another source"), and for which load. */
@@ -261,6 +294,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   let clickTimer: number | undefined;
   let saveTimer: number | undefined;
   let lastSave = 0;
+  /** This file's saves so far (see `recordPlayback`). */
+  let saves: PlaybackSaves = { saved: false };
   /** Counts loads, so a resume question left unanswered can't open an older request, and events from an older file are ignored. */
   let loads = 0;
   /** Stops the torrent progress line once the video shows (or another file loads). */
@@ -300,9 +335,25 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   let pictureQuality: PictureQuality = 'balanced';
   /** Settings → Playback: stay in full screen after closing the player. */
   let keepFullscreen = false;
+  /** In full screen as picture in picture began: it goes back to it as that ends. */
+  let pipFromFullscreen = false;
   /** Settings → Playback → Volume pop-up: shown for volume changes while the controls are hidden. */
   let volumePopupOn = false;
   const volumePopup = createVolumePopup();
+  /** Settings → Player → Content advisory at start (see content-advisory.ts). */
+  const advisory = createContentAdvisory(() => {
+    // Streaming's title block (title, year, summary) is up top left for the same first seconds: the list goes below it.
+    const frame = view.getBoundingClientRect();
+    const info = view.querySelector<HTMLElement>('.layout-info');
+    if (info && getComputedStyle(info).display !== 'none' && info.childElementCount) {
+      const at = info.getBoundingClientRect();
+      return { top: at.bottom - frame.top + 20, start: at.left - frame.left };
+    }
+    // Otherwise under the top bar, lined up with its first icon (the back arrow, its size set by the layout).
+    const icon = top.querySelector('.icon')?.getBoundingClientRect();
+    const bar = top.getBoundingClientRect();
+    return icon?.width ? { top: bar.bottom - frame.top + 8, start: icon.left - frame.left } : null;
+  });
   const cleanups: (() => void)[] = [];
   /** This session's shuffle, if a show is being shuffled. */
   let shuffle: ShuffleSession | undefined;
@@ -325,24 +376,49 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     request: () => request,
     position: () => place.at(),
     // 0 rather than undefined, so a retry doesn't ask about resuming again.
-    switchTo: (source, at) => load({ ...request, source }, at ?? 0),
+    switchTo: (source, at) => load({ ...request, source, byHand: false }, at ?? 0),
     stalled: () => {
-      if (request.live) reconnectLive();
+      if (request.live) liveRecovery.dropped();
       // A film or episode with nowhere to switch to: the message and its choices, rather than spinning on.
       // Not on Android, where the error makes the player step aside (stopping what may yet buffer through).
       else if (!isAndroid) showError(SLOW_ERROR);
     },
     slow: () => showError(SLOW_ERROR),
+    liveStutter: () => liveRecovery.stuttered(),
+    offline: () => isOffline() && !onDisk(),
   });
-  // A live channel whose stream dropped (mpv reached its end, or buffered on for the stall limit) is opened again a few times (see failover.ts).
-  const liveReconnect = createLiveReconnect();
-  function reconnectLive(): void {
-    if (liveReconnect.reconnect(request.source.url, Date.now())) load(request);
-    else fail(LIVE_STOPPED_ERROR);
-  }
+  // A live channel that drops, won't open or keeps stuttering: the connection is let go, then it's
+  // opened again after a wait, or another feed of the channel is (see live-recovery.ts).
+  const liveRecovery = createLiveRecovery({
+    request: () => request,
+    setSources: (sources) => {
+      request = { ...request, sources };
+    },
+    release: () => {
+      // mpv stops, so the provider sees the connection close before the next one is asked for.
+      void invoke('player_stop').catch(() => {});
+      view.classList.remove('started');
+      loading.classList.remove('failed');
+      errorBox.hidden = true;
+    },
+    note: (text) => {
+      const note = loading.querySelector('.player-loading-note');
+      if (note) note.textContent = text;
+    },
+    open: (source) => load({ ...request, source, byHand: false }),
+    giveUp: () => showError(LIVE_STOPPED_ERROR),
+  });
 
   // ── Loading screen (rebuilt for each title/episode) ──
   const loading = h('div', { class: 'player-loading' });
+  // A live channel's programme: on the tuning screen, and in the bar where the timeline would be (see live-strip.ts).
+  const liveTuneNow = h('span', { class: 'live-tune-now' });
+  function drawTuneNow(guide: TvGuide | null): void {
+    const now = guide?.now;
+    liveTuneNow.hidden = !now;
+    liveTuneNow.replaceChildren(...(now ? [h('span', { class: 'live-strip-label' }, t('browse.live.now')), h('span', { class: 'live-tune-programme' }, now.title), progressBar(progressOf(now))] : []));
+  }
+  const liveStrip = createLiveStrip(drawTuneNow);
 
   // ── Controls ──
   const button = (label: string, iconName?: IconName, className = 'player-button') => {
@@ -367,7 +443,9 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     setVolume,
     segments: () => (started ? skip.segments() : []),
     timeModeChanged: (mode) => void settings.set(TIME_MODE_KEY, mode).catch(() => {}),
+    moments: () => (started && !request.live && !request.trailer ? momentsOfVideo(titleMoments(request.title.id), request.episode && { season: request.episode.season, episode: request.episode.episode.number }) : []),
   });
+  void loadMoments();
   /** One "+30 s" for presses in a row (see seek-bubble.ts). */
   const bubble = createSeekBubble();
   /** Settings → Player: number keys jump, hold play/pause for 2× (both on unless turned off). */
@@ -396,9 +474,9 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     togglePause: () => setPaused(!status.paused),
     speed: () => status.speed ?? 1,
     setSpeed: (speed) => void soft('player_set_speed', { speed }, t('player.error.speed')),
-    boosting: (on) => {
+    boosting: (on, speed = BOOST_SPEED) => {
       window.clearTimeout(pillTimer);
-      boostPill.textContent = `${BOOST_SPEED}×`;
+      boostPill.textContent = speedLabel(speed);
       boostPill.hidden = !on;
       view.classList.toggle('boosting', on);
     },
@@ -429,7 +507,9 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     status: () => status,
     sleep,
     load: (next, start) => load(next, start),
-    position: () => place.at(),
+    // 0 rather than undefined, as failover and Retry pass: undefined would ask about resuming again, after the
+    // person chose to start from the beginning.
+    position: () => place.at() ?? 0,
     seekTo: (seconds) => {
       skip.userSeek({ to: seconds });
       void soft('player_seek', { seconds }, t('player.error.seek'));
@@ -446,8 +526,18 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     },
     toggleDock: () => dock.toggle(),
     shortcuts: () => { cheat.toggle(''); cheat.element.querySelector<HTMLButtonElement>('button')?.focus(); },
+    saveMoment: () => saveMomentHere(),
     volumeBoost: () => maxVolume,
     setVolumeBoost,
+    // Stage, Bar, Pills and Reel keep these off their bars: the hub ("More") lists them, each only while its button would show.
+    hubActions: () =>
+      !['stage', 'bar', 'pills', 'reel'].includes(view.dataset.layout ?? '')
+        ? []
+        : [
+            ...(queue.hidden ? [] : [{ focusId: 'hub-queue', label: t('watching.queue.title'), iconName: 'list' as const, run: () => panels.open('queue') }]),
+            ...(shuffleButton.hidden ? [] : [{ focusId: 'hub-shuffle', label: shuffleButton.getAttribute('aria-label') ?? '', iconName: 'shuffle' as const, run: () => { shuffleButton.click(); panels.redraw(); } }]),
+            { focusId: 'hub-lock', label: t('playerplus.lock.action'), iconName: 'lock' as const, run: () => lockButton.click() },
+          ],
     // Closed without picking another source (which loads, and so counts as moving on): the error comes back.
     closed: () => {
       if (errorAside?.load === loads) showError(errorAside.reason);
@@ -459,7 +549,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     position: () => ({ timePos: status.timePos, duration: status.duration, started }),
     // In the credits with an episode to go to, the Next Up card takes over.
     // A film's end screen stands in for it too.
-    creditsHandedOff: () => (autoplay && !!upNext() && !nextUp.dismissed()) || endScreen.shown(),
+    // (Not with the sleep timer stopping at the end: no card comes, so Skip credits stays.)
+    creditsHandedOff: () => (autoplay && !sleep.stopsAtEnd() && !!upNext() && !nextUp.dismissed()) || endScreen.shown(),
     seek: (seconds) => void soft('player_seek', { seconds }, t('player.error.skip')),
     next: () => {
       const next = upNext();
@@ -481,6 +572,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     upNext: () => upNext(),
     segments: () => skip.segments(),
     panelOpen: () => !!panels.kind(),
+    pip: () => pip,
     blocked: () => !autoplay || sleep.stopsAtEnd() || endScreen.shown(),
     play: (next, finished) => {
       // A hand-off eases into the next episode (see next-up-bridge.ts); it loads at once all the same.
@@ -521,6 +613,22 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
 
   // The shortcut list (see cheat-sheet.ts).
   const cheat = createCheatSheet({ numberJump: () => numberJump, holdBoost: () => holdBoost, live: () => !!request.live });
+  // "About this title" over the video (see about-sheet.ts): A, or a click on the title in the top bar.
+  const about = createAboutSheet({
+    request: () => request,
+    restart: () => void soft('player_seek', { seconds: 0 }, t('player.error.seek')),
+    details: (title) => openDetails(title),
+    person: (member) => {
+      setPaused(true);
+      ctx.back();
+      ctx.open(createPersonPage(member.id, member.name, ctx));
+    },
+    showControls: () => showControls(),
+    focusFallback: () => transport.toggle.focus({ preventScroll: true }),
+  });
+  name.addEventListener('click', (event) => {
+    if ((event.target as Element).closest('.player-title') && !request.live) about.open();
+  });
 
   // The docked Episodes list, when Settings → Player says so (see episode-dock.ts).
   const dock = createEpisodeDock({
@@ -560,9 +668,9 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       const episode = request.episode && { season: request.episode.season, number: request.episode.episode.number };
       return playMessage(request.title, episode, { position: status.timePos ?? 0, audio: keyForCode(audio), subtitle: keyForCode(subtitle) });
     },
-    sent: (device) => {
-      // It plays there now. Closed here meanwhile (or it went on to something else): nothing left to stop.
-      if (closed) return;
+    sent: (device, sent) => {
+      // It plays there now. Closed here meanwhile, or gone on to something else (the next episode, another title): nothing left to stop.
+      if (closed || sent.type !== request.title.type || sent.id !== request.title.id || sent.episode !== (request.episode?.episode.number ?? null) || sent.season !== (request.episode?.season ?? null)) return;
       // Where it got to is saved here as the player closes.
       ctx.back();
       openRemoteControl(device);
@@ -572,32 +680,45 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   const errorBox = h('div', { class: 'player-error', role: 'alert', hidden: true });
 
   const { episodes, tracks, speed, queue, source, info } = panels.buttons;
+  // The bar's end in three groups (what's next, picture and sound, the window), told apart by a little air and a
+  // hairline (layout.css), not wrapped: presets place these buttons one by one.
+  tracks.classList.add('bar-group-start');
+  lockButton.classList.add('bar-group-start');
   const bar = h('div', { class: 'player-bar' }, transport.start, name, h('div', { class: 'player-bar-end' }, shuffleButton, nextButton, episodes, queue, tracks, speed, quality, lockButton, pipButton, fullscreenButton));
-  const bottom = h('div', { class: 'player-bottom' }, transport.seekRow, bar);
+  const bottom = h('div', { class: 'player-bottom' }, transport.seekRow, liveStrip.element, bar);
   // The top of the player is the window's drag region (the title bar is hidden); double-click maximizes.
-  const top = h('div', { class: 'player-top', 'data-tauri-drag-region': true }, back, h('div', { class: 'player-top-end' }, continueOn, source, info));
+  const top = h('div', { class: 'player-top', 'data-tauri-drag-region': true }, back, h('div', { class: 'player-top-end' }, continueOn, h('div', { class: 'source-group' }, source, info)));
   const stage = h('div', { class: 'player-stage' });
   // What's playing, shown a few seconds into a pause (see pause-info.ts).
   const pauseInfo = createPauseInfo({
     setShown: (on) => {
       view.classList.toggle('pause-info-on', on);
+      if (on) advisory.hide();
       liftSubtitles();
     },
     // Not for the pause mpv makes at the end, where Next Up or the end screen takes over.
-    canShow: () => started && status.paused && !status.eof && !nextUp.shown() && !panels.kind() && !cinema.isOpen() && !endScreen.shown() && !!errorBox.hidden,
-    current: () => ({ title: request.title, episode: request.episode, secondsLeft: status.duration && status.timePos !== null ? status.duration - status.timePos : null, speed: status.speed ?? 1 }),
+    canShow: () => started && status.paused && !status.eof && !nextUp.shown() && !panels.kind() && !cinema.isOpen() && !about.isOpen() && !endScreen.shown() && !!errorBox.hidden,
+    current: () => ({ title: request.title, episode: request.episode, secondsLeft: status.duration && status.timePos !== null ? status.duration - status.timePos : null, speed: status.speed ?? 1, position: status.timePos, duration: status.duration }),
   });
-  const ui = h('div', { class: 'player-ui' }, top, stage, dock.element, dock.tab, bottom, panels.element, nextUp.element, skip.element, pauseInfo.element, panels.infoHud, volumePopup.element, bubble.element, boostPill, pipControls, cheat.element);
+  const ui = h('div', { class: 'player-ui' }, top, stage, dock.element, dock.tab, bottom, panels.element, nextUp.element, skip.element, pauseInfo.element, panels.infoHud, advisory.element, volumePopup.element, bubble.element, boostPill, pipControls, cheat.element, about.element);
   // The timeline, transport controls and times read left to right in every language, as in other
   // players (media time isn't mirrored right to left); so do the bars around them. The text over the
   // picture (panels, cards, prompts, the pause screen) follows the language.
   const view = h('div', { class: 'player', dir: 'ltr' }, loading, bridge.element, skip.fade, ui, lock.element, errorBox, nextUp.prompt);
+  // Out of reach the moment playback starts, not once it has faded (player.css hides it after 300 ms): an arrow
+  // pressed meanwhile put focus on its Cancel, where every arrow then seeked and OK left the player. Back in reach
+  // when it shows again (another file, or a failure that stays up).
+  const loadingReach = () => (loading.inert = view.classList.contains('started') && !loading.classList.contains('failed'));
+  const loadingWatch = new MutationObserver(loadingReach);
+  loadingWatch.observe(view, { attributes: true, attributeFilter: ['class'] });
+  loadingWatch.observe(loading, { attributes: true, attributeFilter: ['class'] });
+  cleanups.push(() => loadingWatch.disconnect());
   // Settings → Playback → Skipping: each kind's colour on the seek bar.
   void settings
     .get(SEGMENT_COLORS_KEY)
     .then((saved) => applySegmentColors(view, parseSegmentColors(saved)))
     .catch(() => {});
-  for (const part of [loading, panels.element, nextUp.element, nextUp.prompt, skip.element, pauseInfo.element, cheat.element, lock.element, errorBox]) part.dir = isRtl() ? 'rtl' : 'ltr';
+  for (const part of [loading, panels.element, nextUp.element, nextUp.prompt, skip.element, pauseInfo.element, cheat.element, about.element, lock.element, errorBox]) part.dir = isRtl() ? 'rtl' : 'ltr';
   // Tooltip labels are text only; key chips read the current remapping when shown.
   for (const [element, action, label] of [
     [transport.toggle, 'player.play-pause', ''],
@@ -625,7 +746,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   ] as const) element.dataset.tooltipLabel = label;
   const tooltips = createPlayerTooltips(view);
   // Settings → Player: the preset and switches (see layout.ts).
-  const layout = createPlayerLayout({ view, top, bottom, quality, name, nextButton, labelled: { episodes, tracks, speed, queue }, secondary: [lockButton, pipButton], request: () => request, upNext: () => upNext(), status: () => status, started: () => started });
+  const layout = createPlayerLayout({ view, top, bottom, quality, name, nextButton, labelled: { episodes, tracks, speed, queue }, secondary: [lockButton, pipButton], stage: { volume: transport.start.querySelector<HTMLElement>('.player-volume')!, window: [pipButton, fullscreenButton], pills: [nextButton, episodes, source, info], info }, styles: { back, get close() { return cinema.close; }, pip: pipButton, fullscreen: fullscreenButton, get subtitles() { return cinema.icons[0]; }, hub: tracks, chapterName: () => panels.chapterName(), openChapters: () => panels.toggle('chapters'), openEpisodes: () => panels.toggle('episodes'), playEpisode: (season, episode) => void playTitle(request.title, { episode: { season, episode }, ctx }) }, request: () => request, upNext: () => upNext(), status: () => status, started: () => started });
   /** Leaves the player for `title`'s page (paused, in case Back returns to it). */
   const openDetails = (title: Title) => {
     setPaused(true);
@@ -641,7 +762,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     status: () => status,
     episodesOpen: () => panels.kind() === 'episodes' || dock.isOpen(),
     toggleEpisodes: () => panels.toggle('episodes'),
-    openPanel: (kind) => panels.toggle(kind),
+    // Bar shows Audio beside Subtitles in one panel (layout.ts).
+    openPanel: (kind) => panels.toggle(view.dataset.layout === 'bar' && (kind === 'subtitles' || kind === 'audio') ? 'languages' : kind),
     restart: () => void soft('player_seek', { seconds: 0 }, t('player.error.seek')),
     details: openDetails,
     back: () => ctx.back(),
@@ -649,6 +771,19 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   });
   top.querySelector('.player-top-end')?.append(cinema.close);
   tracks.before(...cinema.icons);
+  // Bar, Pills and Reel show Subtitles on their bars: it looks pressed while its panel (Bar's Audio & subtitles) shows.
+  const styled = () => ['bar', 'pills', 'reel'].includes(view.dataset.layout ?? '');
+  panels.link(['subtitles', 'languages'], cinema.icons[0], styled);
+  // Bar's Audio & subtitles panel is Bar's alone: switching to another player closes it.
+  const stopLanguages = watchPlayerLayout((next) => {
+    if (next.preset !== 'bar' && panels.kind() === 'languages') panels.close();
+  });
+  // Stage's own glyphs: a waveform for Audio (the speaker is its volume) and ⋯ for the hub (stage.css).
+  for (const [el, name] of [[cinema.icons[1], 'waveform'], [tracks, 'more']] as const) {
+    const glyph = icon(name);
+    glyph.classList.add('stage-glyph');
+    el.append(glyph);
+  }
   bottom.append(...cinema.bottomParts);
   // A film's end, in every layout (see end-screen.ts).
   const endScreen = createEndScreen({
@@ -686,8 +821,27 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     const cancel = h('button', { class: 'button glass small player-loading-cancel' }, t('player.next-up.cancel'));
     cancel.addEventListener('click', () => ctx.back());
     // The title's logo in place of its name, as on the banners (a channel keeps its name).
-    const showName = (className: string) => (request.live ? h('span', { class: className }, title.name) : titleHeading('span', className, title));
-    loading.replaceChildren(
+    // Back after a while: the episode before this one, in a line or three (last-time.ts).
+    const recap = episode && !request.live && !request.trailer && !request.replay ? lastTime(title, episode) : null;
+    // A logo that may come gets its room from the start: the name drawn first, then the logo in its place, moved
+    // everything under it down as the screen came in. Looked-up logos too (Continue Watching's titles often carry
+    // none); the room goes if none comes.
+    const showName = (className: string) => (request.live ? h('span', { class: className }, title.name) : titleHeading('span', className, title, { room: 'logo-room' }));
+    if (request.live) {
+      // A channel: its logo, name and what's on, with what the player is doing (tuning, reconnecting…).
+      loading.replaceChildren(
+        h(
+          'div',
+          { class: 'player-loading-text live-tune', role: 'status' },
+          channelLogo({ name: title.name, logo: title.poster ?? null } as TvChannel, 'live-tune-logo'),
+          h('span', { class: 'player-loading-title' }, title.name),
+          liveTuneNow,
+          h('span', { class: 'live-tune-status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { class: 'player-loading-note' }, t('livetv.recover.tuning'))),
+          cancel,
+        ),
+      );
+      drawTuneNow(liveStrip.guide());
+    } else loading.replaceChildren(
       title.background ? artImage(title.background, 'player-loading-art', true) : '',
       h('div', { class: 'player-loading-shade', 'aria-hidden': 'true' }),
       h(
@@ -696,6 +850,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
         episode ? showName('eyebrow player-loading-show') : '',
         episode ? h('span', { class: 'player-loading-title' }, episode.episode.title) : showName('player-loading-title'),
         episode ? h('span', { class: 'player-loading-episode' }, t('player.loading.episode', { season: String(episode.season), episode: String(episode.episode.number) })) : '',
+        recap ? h('div', { class: 'player-loading-recap' }, h('span', { class: 'player-loading-recap-label' }, t('player.loading.last-time', { episode: t('player.episode.short-title', { season: String(recap.season), episode: String(recap.episode.number), title: recap.episode.title }) })), h('p', { class: 'player-loading-recap-text' }, recap.summary)) : '',
         h('span', { class: 'spinner', 'aria-hidden': 'true' }),
         h('span', { class: 'player-loading-note' }, t('player.loading.from', { addon: playing.addon })),
         // A rotating quip (Settings → Appearance → Little extras); it rests once the video is showing.
@@ -705,7 +860,9 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     );
     name.replaceChildren(
       request.live ? h('span', { class: 'live-badge' }, t('player.badge.live')) : request.replay ? h('span', { class: 'live-badge' }, t('player.badge.catch-up')) : request.trailer ? h('span', { class: 'live-badge' }, t('player.badge.trailer')) : '',
-      h('span', { class: 'player-title' }, title.name),
+      // The title's logo in place of its name, when it has one (a channel keeps its name). The bars are slim,
+      // so only a wide logo: a stacked one would shrink past reading (Streaming's block takes any, layout.ts).
+      request.live ? h('span', { class: 'player-title' }, title.name) : titleHeading('span', 'player-title', title, { minAspect: BAR_LOGO_MIN_ASPECT }),
       episode ? h('span', { class: 'player-episode' }, t('player.episode.short', { season: String(episode.season), episode: String(episode.episode.number) })) : '',
       // With the episode's name, when it has one: the Theatre layout shows it in place of the line above (layout.css).
       episode?.episode.title.trim() ? h('span', { class: 'player-episode-full' }, t('player.episode.short-title', { season: String(episode.season), episode: String(episode.episode.number), title: episode.episode.title })) : '',
@@ -713,11 +870,13 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       episode && !request.live && !request.trailer ? favouriteHeart(title, episode.season, episode.episode, { className: 'player-fav', focusId: 'player-fav' }) : '',
     );
     view.classList.toggle('live', !!request.live);
+    liveStrip.follow(request);
     renderShuffleButton();
     renderNextButton();
     panels.renderRequest();
     layout.renderRequest();
     cinema.renderRequest();
+    about.renderRequest();
     dock.renderRequest();
     tellRemote();
   }
@@ -780,6 +939,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       // The Episodes button and the docked list were drawn without the list, so they hid themselves.
       panels.renderRequest();
       dock.renderRequest();
+      layout.episodesChanged();
       nextChanged();
     });
   }
@@ -825,7 +985,27 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
 
     const label = qualityLabel(status.height);
     quality.hidden = !label;
-    quality.textContent = label ?? '';
+    // Stage's Source pill says the quality after the source's name (stage.css).
+    if (label) source.dataset.quality = label;
+    else delete source.dataset.quality;
+    // The badge pack's picture for it when there is one (lib/badge-pack.ts); only redrawn when it changes.
+    const picture = label ? badgePicture(pictureKey(label)) : undefined;
+    if (quality.dataset.label !== (label ?? '') || quality.dataset.picture !== (picture ?? '')) {
+      quality.dataset.label = label ?? '';
+      quality.dataset.picture = picture ?? '';
+      quality.classList.toggle('pictured', !!picture);
+      const img = picture ? h('img', { class: 'pack-badge', src: picture, alt: label ?? '', draggable: 'false' }) : null;
+      // A picture that won't draw gives way to the word (until the label or the pack changes).
+      img?.addEventListener(
+        'error',
+        () => {
+          quality.classList.remove('pictured');
+          img.replaceWith(label ?? '');
+        },
+        { once: true },
+      );
+      quality.replaceChildren(img ?? label ?? '');
+    }
 
     showIcon(fullscreenButton, fullscreen ? 'exitFullscreen' : 'fullscreen');
     fullscreenButton.title = withKey(fullscreen ? t('player.controls.exit-fullscreen') : t('player.controls.fullscreen'), 'player.fullscreen');
@@ -843,11 +1023,14 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   }
 
   // ── Commands (mpv answers with events; nothing else is updated optimistically) ──
-  const soft = (cmd: string, args: Record<string, unknown>, message: string) =>
-    invoke(cmd, args).catch((err: unknown) => {
+  const soft = (cmd: string, args: Record<string, unknown>, message: string) => {
+    // Every seek (bar, keys, skips, chapters) goes through here: its buffering isn't the source stuttering.
+    if (cmd === 'player_seek') failover.seeked();
+    return invoke(cmd, args).catch((err: unknown) => {
       console.error(message, err);
       if (!closed) toast(message);
     });
+  };
   const setPaused = (paused: boolean) => {
     // Until the file loads its status events are ignored (see load-events.ts): kept here, so a second press toggles back.
     if (awaitingFile) {
@@ -862,9 +1045,21 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     }
     void soft('player_set_paused', { paused }, t('player.error.pause'));
   };
+  // Where the presses in a row are taking the picture, so the bubble counts only what they can move: "-10 s" at 0:00
+  // showed for a jump that went nowhere, and a hold that stopped at the end said "+610 s" for 529.
+  let seekAim: { to: number; at: number } | null = null;
   const seekBy = (seconds: number) => {
     showControls();
-    if (started && !request.live) bubble.add(seconds);
+    if (started && !request.live) {
+      const now = Date.now();
+      const from = seekAim && now - seekAim.at < GATHER_MS ? seekAim.to : status.timePos;
+      if (from === null || !status.duration) bubble.add(seconds);
+      else {
+        const to = Math.min(Math.max(from + seconds, 0), status.duration);
+        seekAim = { to, at: now };
+        if (Math.round(to - from)) bubble.add(Math.round(to - from));
+      }
+    }
     skip.userSeek({ by: seconds });
     void soft('player_seek', { seconds, relative: true }, t('player.error.seek'));
   };
@@ -878,27 +1073,62 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       transport.setVolumeMax(level);
       panels.refresh();
       // A preset only moves the ceiling: the volume stays, and comes down only to a lower ceiling.
-      if ((status.volume ?? 100) > level) setVolume(level);
+      if ((status.volume ?? 100) > level) setVolume(level, false);
       // Off is the switch alone: the last preset stays saved, so turning the switch back on in Settings brings it back.
       if (boostKey && level > 100) await settings.set(boostKey, level);
       await settings.set(VOLUME_BOOST_KEY, level > 100);
     }).catch(() => { if (!closed) toast(t('player.error.volume-boost')); });
   }
-  function setVolume(level: number): void {
+  // A slider drag sends a step per pointer move: one call out at a time, only the newest step waiting (latest-only.ts).
+  // A step still waiting when the player closes isn't sent: it would reach the next video's player.
+  const sendVolume = latestOnly((volume: number) => (closed ? Promise.resolve() : soft('player_set_volume', { volume }, t('player.error.volume'))));
+  /** `unmute` false: turning it down (the wheel, a lower boost ceiling) leaves muted sound muted, as the Down key does. */
+  function setVolume(level: number, unmute = true): void {
     // The sound passes through to a receiver: Orbit's volume can't change it (the slider is off too).
     if (status.passthrough) return toast(t('player.passthrough.volume'));
     const clamped = clampVolume(level, maxVolume);
-    void soft('player_set_volume', { volume: clamped }, t('player.error.volume'));
+    sendVolume(clamped);
+    if (status.muted && !unmute) return saveVolume(clamped, true);
     if (status.muted && clamped > 0) void soft('player_set_muted', { muted: false }, t('player.error.unmute'));
     saveVolume(clamped, clamped === 0 ? status.muted : false);
+  }
+  // Volume keys keep their own running level, as the wheel does (below): mpv's report of the last step may not be
+  // back yet, and fast taps read from it were lost.
+  let keyLevel: number | null = null;
+  let keyLevelTimer = 0;
+  function stepVolume(direction: 1 | -1): void {
+    if (status.passthrough) return toast(t('player.passthrough.volume'));
+    const from = keyLevel ?? status.volume ?? 100;
+    if (status.muted && direction > 0) {
+      // Up while muted brings the sound back at the level it had, not a step louder.
+      keyLevel = clampVolume(from, maxVolume);
+      void soft('player_set_muted', { muted: false }, t('player.error.unmute'));
+      saveVolume(keyLevel, false);
+    } else if (status.muted) {
+      // Down while muted turns the level down and stays muted (it used to unmute at that level, loud).
+      keyLevel = nextVolume(from, -1, maxVolume);
+      sendVolume(keyLevel);
+      saveVolume(keyLevel, true);
+    } else {
+      keyLevel = nextVolume(from, direction, maxVolume);
+      setVolume(keyLevel);
+    }
+    window.clearTimeout(keyLevelTimer);
+    keyLevelTimer = window.setTimeout(() => (keyLevel = null), 400);
   }
   function setMuted(muted: boolean): void {
     void soft('player_set_muted', { muted }, t('player.error.mute'));
     saveVolume(status.volume ?? 100, muted);
   }
+  /** The volume waiting to be saved once it rests, saved now when Orbit quits (see `onQuitting`). */
+  let volumeToSave: (() => void) | undefined;
   function saveVolume(level: number, muted: boolean): void {
     window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(() => void settings.set(VOLUME_KEY, { volume: level, muted }).catch(() => {}), 500);
+    volumeToSave = () => {
+      volumeToSave = undefined;
+      void settings.set(VOLUME_KEY, { volume: level, muted }).catch(() => {});
+    };
+    saveTimer = window.setTimeout(volumeToSave, 500);
   }
 
   async function setPip(on: boolean): Promise<void> {
@@ -908,6 +1138,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     const aspect = Number(info.width) / Number(info.height);
     // Closed meanwhile (Back right after the key): close() saw no picture in picture to undo.
     if (closed) return;
+    // Rust leaves full screen on the way in, and puts back only size and place on the way out.
+    if (on) pipFromFullscreen = fullscreen;
     try {
       await invoke('window_pip', { on, aspect: Number.isFinite(aspect) ? aspect : 16 / 9 });
     } catch (err) {
@@ -926,6 +1158,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     // A film's end screen waits for picture in picture to end; at the very end no more status comes to show it.
     if (!on) endScreen.update();
     render();
+    if (!on && backToFullscreen({ wasFullscreen: pipFromFullscreen, closing: false, before: fullscreenBefore, keep: keepFullscreen })) void setFullscreen(true);
   }
 
   async function setFullscreen(on: boolean): Promise<void> {
@@ -950,13 +1183,28 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
    * "Try again" opens the same source from where it got to; "Copy details" copies what went
    * wrong for a bug report, redacted by Rust (no addresses, keys or paths).
    */
+  /** A download or a file from this PC: playing it needs no connection, so being offline isn't why it failed. */
+  const onDisk = () => onThisPc(request);
+
+  /** Settings → Audio passthrough is on (see `failureBlame`). */
+  let passingThrough = false;
+
   function fail(reason: unknown): void {
     // Offline, the source isn't to blame: none is marked failed or moved past, and the error waits for the connection.
-    if (isOffline()) {
+    if (isOffline() && !onDisk()) {
       failover.stop();
+      liveRecovery.stop();
       return showError(reason);
     }
-    if (failover.recover('failed')) return;
+    // This PC's player (libmpv, the sound or video output) failed, not the source: every source would fail the
+    // same way, so none is tried, marked failed or counted against its host, and the error says so now.
+    const blame = failureBlame(reason, { passthrough: passingThrough });
+    if (blame === 'player') {
+      failover.stop();
+      liveRecovery.stop();
+      return showError(reason);
+    }
+    if (liveRecovery.failed() || failover.recover('failed', blame)) return;
     showError(reason);
   }
 
@@ -979,8 +1227,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     const retry = h('button', { class: 'button large primary' }, from && !request.live ? t('pstream.error.retry-at', { time: formatTime(from) }) : t('pstream.error.retry'));
     // 0 rather than undefined, so trying again doesn't ask about resuming.
     retry.addEventListener('click', () => {
-      // Tried again by hand: a live channel gets its reconnects back.
-      liveReconnect.reset();
+      // Tried again by hand: a live channel gets its reconnects back (see live-recovery.ts `opened`).
       load(request, request.live ? undefined : (from ?? 0));
     });
     const another = h('button', { class: 'button large glass', hidden: !others.length }, t('player.error.another'));
@@ -993,7 +1240,10 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     const copy = h('button', { class: 'button large glass' }, t('pstream.error.copy'));
     copy.addEventListener('click', () => void copyDetails(reason, from));
     // Offline, its line says it loads again by itself when the connection is back: it does, from where it got to.
-    const offline = isOffline();
+    // Not a file on this computer: reconnecting wouldn't help it, and "You're offline" would send the person looking.
+    const offline = isOffline() && !onDisk();
+    // A channel that didn't come back after everything live-recovery.ts tried.
+    const offAir = !offline && !!request.live && reason === LIVE_STOPPED_ERROR;
     if (offline) {
       retryOnline = () => {
         if (!closed && !errorBox.hidden) retry.click();
@@ -1001,8 +1251,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       window.addEventListener('online', retryOnline, { once: true });
     }
     errorBox.replaceChildren(
-      h('span', { class: 'player-error-title' }, offline ? t('states.offline.title') : t('player.error.title')),
-      h('p', { class: 'muted' }, playbackText(reason)),
+      h('span', { class: 'player-error-title' }, offline ? t('states.offline.title') : offAir ? t('livetv.recover.failed-title', { name: request.title.name }) : t('player.error.title')),
+      h('p', { class: 'muted' }, offAir ? t('livetv.recover.failed-body') : playbackText(reason, onDisk())),
       h('div', { class: 'hero-actions' }, retry, another, copy, retreat),
     );
     retry.focus();
@@ -1062,7 +1312,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     if (!started || placeholder || timePos === null || !duration || request.live || request.replay || request.trailer || request.link) return;
     if (!force && Date.now() - lastSave < SAVE_EVERY_MS) return;
     lastSave = Date.now();
-    recordProgress(request.title, request.episode, leftAt(timePos, duration, finished), duration);
+    recordPlayback(saves, request.title, request.episode, leftAt(timePos, duration, finished), duration);
   }
   /** Keeps the person's own server (Jellyfin, Plex) up to date on a video played from it. */
   const serverReports = createOwnServerReporter();
@@ -1099,7 +1349,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       nextUp.refused();
       return;
     }
-    // A position sent from another device counts once: a retry or the next episode starts as usual.
+    // A position sent from another device, or a saved moment's, counts once: a retry or the next episode starts as usual.
     if (next.start !== undefined) {
       start ??= next.start;
       next = { ...next, start: undefined };
@@ -1129,9 +1379,11 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     heldByPrompt = false;
     pauseInfo.hide();
     started = false;
+    saves = { saved: false };
     chapters = [];
     lengthChecked = false;
     placeholder = false;
+    confirmed = false;
     view.classList.remove('started');
     // A resume question still up for the file before goes with it (renderRequest replaces it): left
     // marked as asking, the player's keys would stay off for this one.
@@ -1141,18 +1393,31 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     renderRequest();
     skip.newFile();
     panels.newFile();
+    // The seek bar's marks and Hub → Chapters are the new file's too: a file with none sends no change
+    // (mpv's list stays empty), so the last file's chapters stayed, and picking one seeked to its times.
+    transport.setChapters([]);
+    panels.setChapters([]);
     previews.stop();
     transport.setPreviews(null);
     if (!sameTitle) {
       sleep.newVideo();
       panels.newTitle();
       skip.newTitle(request.title, request.episode);
+      advisory.newTitle(request.title, noAdvisory(request));
     }
     stopTorrentNote();
     failover.opening();
+    liveRecovery.opened();
     // A torrent plays from a local address once Rust has started it; a web source plays directly.
     let url: Promise<string> = Promise.resolve(request.source.url);
+    /** Stops this load's torrent note (none for a web source). */
+    let ownNote = (): void => {};
     if (isTorrent(request.source.url)) {
+      // A torrent can take up to a minute and a half to find its file, all the while under the black loading screen:
+      // the file before (another episode, the source it's replacing) kept playing behind it, sound and all, and went
+      // on under the error if the torrent failed. Paused, raw: `setPaused` would count as pausing the new one, and
+      // `player_open` unpauses the new file when it starts.
+      if (id > 1) void invoke('player_set_paused', { paused: true }).catch(() => {});
       torrentRunning = true;
       const note = loading.querySelector('.player-loading-note');
       // A file picked by hand plays as picked; otherwise Rust looks for this episode among a pack's files.
@@ -1161,6 +1426,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       });
       stopTorrentNote = torrent.stop;
       url = torrent.url;
+      ownNote = torrent.stop;
     } else if (torrentRunning) {
       torrentRunning = false;
       stopTorrent();
@@ -1185,11 +1451,14 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
               if (!closed && id === loads && pausePending === id) void soft('player_set_paused', { paused: true }, t('player.error.pause'));
             })
             .catch((err: unknown) => {
+              // The torrent's note stops with it: it went on polling under the error.
+              ownNote();
               if (!closed && id === loads) fail(err);
             });
         })
         .catch((err: unknown) => {
-          stopTorrentNote();
+          // This load's own note: by now a newer torrent may have its own going, which must keep updating.
+          ownNote();
           if (!closed && id === loads) fail(err);
         });
     };
@@ -1251,7 +1520,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   }
   function hideIfIdle(): void {
     // Stay up while paused, buffering, seeking, a panel is open, or the pointer rests on the controls.
-    if (status.paused || status.buffering || transport.dragging() || panels.kind() || cinema.isOpen() || endScreen.shown() || cheat.isOpen() || bottom.matches(':hover') || top.matches(':hover') || (dock.isOpen() && dock.element.matches(':hover, :focus-within'))) return showControls();
+    if (status.paused || status.buffering || transport.dragging() || panels.kind() || cinema.isOpen() || about.isOpen() || endScreen.shown() || cheat.isOpen() || bottom.matches(':hover') || top.matches(':hover') || (dock.isOpen() && dock.element.matches(':hover, :focus-within'))) return showControls();
     view.classList.add('idle');
     tooltips.hide();
     liftSubtitles();
@@ -1335,7 +1604,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       if (!steps) return;
       wheelDelta -= steps * 100;
       wheelLevel = clampVolume((wheelLevel ?? status.volume ?? 100) - steps * VOLUME_STEP, maxVolume);
-      setVolume(wheelLevel);
+      // Down while muted stays muted (it came back on, a step quieter); up brings it back.
+      setVolume(wheelLevel, steps < 0);
       if (!(volumePopupOn && view.classList.contains('idle'))) showControls();
       window.clearTimeout(wheelTimer);
       wheelTimer = window.setTimeout(() => (wheelLevel = null), 400);
@@ -1412,14 +1682,28 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
   ui.append(...surf.elements);
   cleanups.push(surf.dispose);
 
+  /** Saves the scene on screen as a moment (library/moments.ts): B, or the settings hub's row. */
+  function saveMomentHere(): void {
+    const at = status.timePos;
+    // Films and episodes from a catalog: a channel, a trailer or a pasted link has no page to list it on.
+    if (request.live || request.trailer || request.link || request.local || placeholder || !started || at === null) {
+      toast(t('watching.moments.unavailable'));
+      return;
+    }
+    const moment = { titleId: request.title.id, name: cutText(request.title.name, 200), type: request.title.type, ...(request.episode ? { season: request.episode.season, episode: request.episode.episode.number } : {}), at: Math.floor(at), added: Date.now() };
+    void saveMoment(moment).then((added) =>
+      toast(added ? t('watching.moments.saved', { time: formatTime(moment.at) }) : t('watching.moments.already'), added ? { action: { label: t('pages.undo'), run: () => void removeMoment(moment) } } : {}),
+    );
+  }
+
   // ── Keyboard (see keys.ts) ──
   const onKey = playerKeyHandler({
     view,
     panel: panels.element,
     // The error's buttons too: arrows move between "Try another source" and "Back", Space presses one.
-    regions: [dock.element, cheat.element, ...cinema.regions, endScreen.element, errorBox],
+    regions: [dock.element, cheat.element, about.element, ...cinema.regions, endScreen.element, errorBox],
     // Next Up's and Skip's buttons too: focused (the credits takeover puts it on Play), arrows reach the other button or the bar rather than seek.
-    controls: [dock.tab, ...cinema.controls, nextUp.element, skip.element],
+    controls: [dock.tab, ...cinema.controls, nextUp.element, skip.element, layout.pills],
     bar,
     top,
     volume: transport.volume,
@@ -1457,6 +1741,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       return true;
     },
     setVolume,
+    stepVolume,
     setMuted,
     volumePopup: () => volumePopupOn && view.classList.contains('idle'),
     controlsHidden: () => view.classList.contains('idle'),
@@ -1467,6 +1752,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       // Like picking it from the Episodes panel: the best source, or the picker, per Settings.
       if (previous) void playTitle(request.title, { episode: previous, ctx });
     },
+    saveMoment: () => saveMomentHere(),
     screenshot: () =>
       void invoke<string>('player_screenshot')
         .then(() => toast(t('player.screenshot.saved')))
@@ -1484,15 +1770,19 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     },
     whatDidTheySay: () => panels.whatDidTheySay(),
     tryAnotherSubtitle: () => panels.tryAnotherSubtitle(),
-    openTracks: () => panels.toggle('hub'),
-    openTranscript: () => panels.toggle('transcript'),
+    // A shortcut pressed from the shortcut list does its thing in place of the list, not on top of it.
+    openTracks: () => (cheat.close(), panels.toggle('hub')),
+    openTranscript: () => (cheat.close(), panels.toggle('transcript')),
     // mpv flips its own subtitle visibility and says which way it went. With no subtitle selected, there's
     // nothing to show or hide: one is picked, or, with none to pick, the Subtitles view opens.
     toggleSubtitles: () => {
       if (!panels.subtitleSelected()) {
         if (panels.showSomeSubtitle()) return toast(t('player.subtitles.shown'));
-        toast(t('player.tracks.none-to-show'));
-        return panels.open('subtitles');
+        // None to pick: the Subtitles view (which says so, and offers a search or a file) opens, and V again
+        // closes it. It used to toast as well, over the controls, and a second V only toasted again.
+        // Bar's own panel holds Subtitles beside Audio (layout.ts).
+        const subtitlesView = view.dataset.layout === 'bar' ? 'languages' : 'subtitles';
+        return panels.kind() === subtitlesView ? panels.close() : panels.open(subtitlesView);
       }
       void invoke<boolean>('player_toggle_subtitles')
         .then((shown) => toast(t(shown ? 'player.subtitles.shown' : 'player.subtitles.hidden')))
@@ -1506,11 +1796,12 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
         cheat.close();
         return true;
       }
-      return endScreen.dismiss() || cinema.dismiss() || dock.dismiss() || surf.dismiss();
+      return about.dismiss() || endScreen.dismiss() || cinema.dismiss() || dock.dismiss() || surf.dismiss();
     },
     panelBack: () => panels.keyBack(),
     lock: () => lock.lock(),
     toggleShortcuts: (key) => cheat.toggle(key),
+    toggleAbout: () => (cheat.close(), about.toggle()),
   });
   document.addEventListener('keydown', onKey, { capture: true });
   cleanups.push(() => document.removeEventListener('keydown', onKey, { capture: true }));
@@ -1577,6 +1868,30 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
       .then((fn) => (closed ? fn() : cleanups.push(fn)));
   }
 
+  /**
+   * The file shows its first frame and its length passed the placeholder check: it is the movie or episode.
+   * Until both, a debrid "not ready yet" clip (two minutes, see failover.ts) would count as playing: its source
+   * remembered as the last good one, its host as healthy, the content advisory shown over it, the title taken
+   * off the queue.
+   */
+  /**
+   * Whether this file is past the placeholder check: its length passed it, or it needs none (live TV, catch-up,
+   * trailers, files on this PC, pasted links), or its length never came and it has played longer than a clip runs.
+   */
+  const pastPlaceholderCheck = () =>
+    !placeholder && (lengthChecked || !!(request.live || request.replay || request.trailer || request.local || request.link) || (status.timePos ?? 0) > SLATE_MAX_S);
+
+  function playing(): void {
+    if (confirmed || !started || !pastPlaceholderCheck()) return;
+    confirmed = true;
+    failover.playing();
+    advisory.started();
+    // A queued movie or episode leaves the queue once it plays, however it was started.
+    if (!request.live && !request.replay && !request.trailer && !request.link) void markStarted(request.title.id, request.episode?.episode.id);
+    // What resuming offers as "last source" (see detail/resume-choice.ts); not for a file on this PC or a download.
+    if (!request.live && !request.replay && !request.trailer && !request.local && !request.link && !request.source.url.startsWith('orbit-download:')) rememberSource(whereKey(request.title.id, request.episode?.episode.id), request.source);
+  }
+
   function onEvent(e: PlayerEvent): void {
     if (closed || !acceptsEvent(e.kind, e.load, loads, awaitingFile)) return;
     if (e.kind === 'loaded') awaitingFile = false;
@@ -1591,7 +1906,6 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
         const volumeChanged = status.volume !== null && (e.volume !== status.volume || e.muted !== status.muted);
         if (volumePopupOn && started && volumeChanged && e.volume !== null && view.classList.contains('idle')) volumePopup.show(e.volume, e.muted, maxVolume);
         status = { timePos: e.timePos, duration: e.duration, paused: e.paused, buffering: e.buffering, volume: e.volume, muted: e.muted, cacheTime: e.cacheTime, height: e.height, speed: e.speed, passthrough: e.passthrough, eof: e.eof };
-        if (started) place.played(status.timePos);
         // Before any progress is saved: a placeholder's few seconds would count as watching it.
         if (!lengthChecked && e.duration) {
           lengthChecked = true;
@@ -1602,9 +1916,21 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
             setPaused(true);
             showError(PLACEHOLDER_ERROR);
           }
+          if (!placeholder) {
+            // An episode's file far longer than the show's (two in one, or numbered another way): the next source,
+            // before anything is saved for it (failover.ts `lengthCheck`). Moved on, failover says so; otherwise
+            // the release is noted, and the warning shows when the file isn't one the others agree on.
+            checkNumbering(e.duration, true);
+            if (failover.lengthCheck(e.duration)) break;
+            checkNumbering(e.duration);
+          }
         }
         // A placeholder's status is no movie's or episode's: nothing is saved, offered next or counted down.
         if (placeholder) break;
+        // Where it got to, once it's known not to be a placeholder: the clip's seconds are no place in the
+        // episode, for the next source or Try again to start from.
+        if (started && pastPlaceholderCheck()) place.played(status.timePos);
+        playing();
         if (speedPanelChanged && (panels.kind() === 'speed' || panels.kind() === 'sound' || panels.kind() === 'hub')) panels.redraw();
         // The pause mpv makes at the end stays in colour, under Next Up or the end screen.
         grayPause.paused(started && status.paused && !status.eof);
@@ -1613,6 +1939,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
         nextUp.update();
         endScreen.update();
         skip.update();
+        // A panel or the cinema view opening over the corner takes the content advisory away.
+        if (panels.kind() || cinema.isOpen()) advisory.hide();
         sleep.check();
         // Pausing watch history or a content limit can change while playing: the flyout follows.
         tellMedia();
@@ -1621,7 +1949,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
         if (request.local || request.link) presence.hide();
         else if (status.eof) presence.clear();
         else presence.update(request.title, request.episode, status, request.live ? t('player.presence.live-tv') : request.replay ? t('player.badge.catch-up') : request.trailer ? t('player.badge.trailer') : undefined);
-        failover.status(started, status.buffering, status.paused);
+        failover.status(started, status.buffering, status.paused, status.timePos);
         // Called stalled, then buffered through after all (mpv is the source of truth): its error goes.
         if (slowShown && started && !status.buffering) clearSlowError();
         panels.tick(status.timePos);
@@ -1661,19 +1989,16 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
           panels.started();
           stopTorrentNote();
           failover.started();
+          liveRecovery.started();
           startPreviews();
-          // A debrid placeholder's clip (its error is up) isn't the movie or episode playing: it stays queued, and isn't the last source.
-          if (placeholder) break;
-          // A queued movie or episode leaves the queue once it plays, however it was started.
-          if (!request.live && !request.replay && !request.trailer && !request.link) void markStarted(request.title.id, request.episode?.episode.id);
-          // What resuming offers as "last source" (see detail/resume-choice.ts); not for a file on this PC or a download.
-          if (!request.live && !request.replay && !request.trailer && !request.local && !request.link && !request.source.url.startsWith('orbit-download:')) rememberSource(whereKey(request.title.id, request.episode?.episode.id), request.source);
+          // The first frame can come before mpv knows the length: the rest waits for the placeholder check.
+          playing();
         }
         break;
       case 'ended': {
         // A live channel has no end: its stream dropped, and mpv holds the last frame.
         if (request.live) {
-          reconnectLive();
+          liveRecovery.dropped();
           break;
         }
         const end = endOfFile(request, placeholder, status.timePos, status.duration, creditsStarted(skip.segments(), status.timePos));
@@ -1707,7 +2032,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
         break;
       }
       case 'error':
-        fail(e.message);
+        fail(withHttpStatus(e.message, e.httpStatus));
         break;
       case 'closed':
         // Leaves as Back does: progress is saved and playback stopped on the way out.
@@ -1725,13 +2050,20 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
 
   // Orbit quitting (app/quit.ts): where it got to is saved, as on the way out of the player.
   const onQuitting = () => saveProgress(true, leavesFinished(false, endScreen.shown(), creditsStarted(skip.segments(), status.timePos)));
-  window.addEventListener(QUITTING, onQuitting);
+  // A volume or picture change just made, still waiting for its slider to rest, is saved too.
+  const onQuit = () => {
+    onQuitting();
+    window.clearTimeout(saveTimer);
+    volumeToSave?.();
+    adjust.flush();
+  };
+  window.addEventListener(QUITTING, onQuit);
   // Switching profile (app/profile-switch.ts): saved to the profile that was watching, before it changes.
   window.addEventListener(LEAVING_PROFILE, onQuitting);
 
   function close(): void {
     if (closed) return;
-    window.removeEventListener(QUITTING, onQuitting);
+    window.removeEventListener(QUITTING, onQuit);
     window.removeEventListener(LEAVING_PROFILE, onQuitting);
     window.removeEventListener('online', retryOnline);
     // Leaving from a film's end screen (Back, Details), from "Still watching?", or once the credits started, counts as finished, as Next Up's hand-off does.
@@ -1747,6 +2079,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     if (torrentRunning) stopTorrent();
     previews.stop();
     failover.stop();
+    liveRecovery.stop();
+    liveStrip.stop();
     grayPause.stop();
     hold.cancel();
     closed = true;
@@ -1755,14 +2089,22 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     panels.dispose();
     dock.dispose();
     layout.dispose();
+    stopLanguages();
     transport.dispose();
     window.clearTimeout(hideTimer);
     window.clearTimeout(clickTimer);
     window.clearTimeout(pillTimer);
     subtitleLift.reset();
     pauseInfo.hide();
-    if (pip) void invoke('window_pip', { on: false, aspect: 16 / 9 }).catch(() => {});
+    if (pip) {
+      const back = backToFullscreen({ wasFullscreen: pipFromFullscreen, closing: true, before: fullscreenBefore, keep: keepFullscreen });
+      void invoke('window_pip', { on: false, aspect: 16 / 9 })
+        .then(() => (back ? win.setFullscreen(true) : undefined))
+        .catch(() => {});
+    }
     document.documentElement.classList.remove('player-open');
+    // A Mac's window buttons come back with the header (main_window.rs).
+    if (isMac) void invoke('window_buttons', { visible: true }).catch(() => {});
     // What waited for the video to end (the update banner, an install link) may come now.
     setPlayerOpen(false);
     if (leavesFullscreen({ now: fullscreen, before: fullscreenBefore, keep: keepFullscreen })) void win.setFullscreen(false).catch(() => {});
@@ -1811,6 +2153,8 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     },
   };
   document.documentElement.classList.add('player-open');
+  // The header hides while the player is open; a Mac's window buttons over it go too.
+  if (isMac) void invoke('window_buttons', { visible: false }).catch(() => {});
   setPlayerOpen(true);
   followLateSources(request);
   renderRequest();
@@ -1898,6 +2242,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     panels.avoidTracks(parseAvoidWords(avoidSetting));
     panels.autoSync(autoSyncSetting === true);
     // Before the sound settings: which of them apply depends on it (see player_set_passthrough).
+    passingThrough = PASSTHROUGH_FORMATS[parsePassthrough(passthroughSetting)].length > 0;
     void soft('player_set_passthrough', { formats: PASSTHROUGH_FORMATS[parsePassthrough(passthroughSetting)] }, t('player.error.passthrough'));
     adjust.configure({ normalize: normalize === true, sound: parseSoundMode(soundSetting, night), fit: parseFit(fit), picture: parsePicture(pictureSetting, legacyLook) });
     pictureQuality = parsePictureQuality(qualitySetting);
@@ -1922,6 +2267,7 @@ function playerView(initial: PlayRequest, ctx: RoomContext): HTMLElement {
     limitApplied = soft('player_set_volume_boost_level', { level: maxVolume }, t('player.error.volume-boost'));
     panels.newTitle();
     skip.newTitle(request.title, request.episode);
+    advisory.newTitle(request.title, noAdvisory(request));
     load(request);
   });
 

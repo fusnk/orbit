@@ -4,6 +4,7 @@
  */
 import { t, type MessageKey } from '../../i18n';
 import { languageKey, languageName, UNKNOWN_LANGUAGE } from '../../lib/languages';
+import { formatDelay } from './panels';
 import { BEST_MATCH_SCORE, bestMatch, releaseScore, subtitleRelease, type Release, type SubtitleRelease } from './subtitle-match';
 
 /** A track as mpv reports it (see `Track` in src-tauri/src/player/mod.rs). */
@@ -39,6 +40,37 @@ export interface AddonSubtitle {
   name?: string | undefined;
   /** Made for the deaf and hard of hearing, as its name says. */
   sdh?: boolean | undefined;
+  /** From the subtitle addon chosen in Settings → Subtitles: tried before the others. */
+  preferred?: boolean | undefined;
+}
+
+/**
+ * How an offer's timing fits the file playing, tested against the file's own
+ * subtitles before it's shown (`player_check_subtitles` in
+ * src-tauri/src/player/subsync): "in-sync" as it is, "fits" off by one shift
+ * that syncing corrects, "mismatch" timed for another cut or video,
+ * "unknown" when it couldn't be told.
+ */
+export interface SubtitleCheck {
+  verdict: 'in-sync' | 'fits' | 'mismatch' | 'unknown';
+  /** Seconds that line it up; positive is later. */
+  shift: number;
+}
+
+/** Checks by offer address. */
+export type SubtitleChecks = ReadonlyMap<string, SubtitleCheck>;
+
+/** Words in a subtitle's file name that mark it forced (signs and foreign-language lines only). */
+const FORCED_WORDS = /(?:^|[^\p{L}\p{N}])(forced|foreign[ ._-]?(?:parts?|only))(?=$|[^\p{L}\p{N}])/iu;
+
+/**
+ * Rust's test results as checks by address. A forced subtitle holds a few
+ * scattered lines, too few in some parts of the film for the test to tell a
+ * cut by, so "another version" says nothing about it: it's left untagged.
+ */
+export function readChecks(found: readonly ({ url: string } & SubtitleCheck)[], offers: readonly AddonSubtitle[]): Map<string, SubtitleCheck> {
+  const forced = new Set(offers.filter((o) => FORCED_WORDS.test(o.release?.name ?? o.name ?? '')).map((o) => o.url));
+  return new Map(found.map(({ url, verdict, shift }) => [url, { verdict: verdict === 'mismatch' && forced.has(url) ? 'unknown' : verdict, shift }]));
 }
 
 /** `sdh`: shows an "SDH" chip (subtitles that describe sounds as well). */
@@ -116,7 +148,7 @@ function trackOption(track: TrackInfo): SubtitleOption {
  * added, then each addon's offers. An addon subtitle that has already been
  * added to mpv shows once, as its track.
  */
-export function groupSubtitles(tracks: readonly TrackInfo[], offers: readonly AddonSubtitle[], preferred: readonly string[], best: ReadonlySet<string> = new Set(), video?: Release): SubtitleGroup[] {
+export function groupSubtitles(tracks: readonly TrackInfo[], offers: readonly AddonSubtitle[], preferred: readonly string[], best: ReadonlySet<string> = new Set(), video?: Release, checks: SubtitleChecks = new Map()): SubtitleGroup[] {
   const groups = new Map<string, SubtitleGroup>();
   const group = (key: string, name: string) => {
     let g = groups.get(key);
@@ -135,7 +167,7 @@ export function groupSubtitles(tracks: readonly TrackInfo[], offers: readonly Ad
       added.add(offer.url);
       const key = languageKey(offer.lang);
       g = group(key, languageName(key));
-      option = { ...option, label: offer.addon, detail: offerDetail(offer, best, video), sdh: !!offer.sdh || !!option.sdh };
+      option = { ...option, label: offer.addon, detail: offerDetail(offer, best, video, checks.get(offer.url)), sdh: !!offer.sdh || !!option.sdh };
     } else if (track.external) {
       g = group(UPLOADED_GROUP, t('player.tracks.your-files'));
     } else {
@@ -146,10 +178,13 @@ export function groupSubtitles(tracks: readonly TrackInfo[], offers: readonly Ad
     if (track.selected) g.selected = true;
   }
 
-  for (const offer of offers) {
+  // Best first in each language, as the automatic pick and "Try another" go (rankOffers): a subtitle
+  // timed or named for this file above ones that say nothing, rather than in the order the addons answered.
+  const ranked = [...new Set(offers.map((o) => languageKey(o.lang)))].flatMap((lang) => rankOffers(offers, lang, video, checks));
+  for (const offer of ranked) {
     if (added.has(offer.url)) continue;
     const key = languageKey(offer.lang);
-    group(key, languageName(key)).options.push({ kind: 'addon', sub: offer, label: offer.addon, detail: offerDetail(offer, best, video), sdh: !!offer.sdh });
+    group(key, languageName(key)).options.push({ kind: 'addon', sub: offer, label: offer.addon, detail: offerDetail(offer, best, video, checks.get(offer.url)), sdh: !!offer.sdh });
   }
 
   const rank = (g: SubtitleGroup) => {
@@ -188,14 +223,29 @@ export function matchLabel(score: number | undefined, best: boolean): MessageKey
 /** From here an offer is a fair match (the title alone scores about 30). */
 const FAIR_MATCH_SCORE = 20;
 
-/** "#2 · Movie 2019 1080p WEB-DL NTb · Good match": its number, its release name if known, and how well it fits the release playing. */
-function offerDetail(offer: AddonSubtitle, best: ReadonlySet<string>, video?: Release): string {
+/**
+ * What testing its timing found, in a word; null when there's nothing to
+ * say. Says more than a release name can, so it takes the match label's place.
+ */
+export function checkLabel(check: SubtitleCheck | undefined): string | null {
+  if (check?.verdict === 'in-sync') return t('player.sync.check.in-sync');
+  if (check?.verdict === 'fits') return t('player.sync.check.fits', { delay: formatDelay(Math.round(check.shift * 10) / 10) });
+  if (check?.verdict === 'mismatch') return t('player.sync.check.mismatch');
+  return null;
+}
+
+/**
+ * "#2 · Movie 2019 1080p WEB-DL NTb · Good match": its number, its release
+ * name if known, and how well it fits the release playing (its tested
+ * timing if it was tested, else its name).
+ */
+function offerDetail(offer: AddonSubtitle, best: ReadonlySet<string>, video?: Release, check?: SubtitleCheck): string {
   const match = matchLabel(video ? releaseScore(video, offerRelease(offer)) : undefined, best.has(offer.url));
-  return [`#${offer.number}`, offer.name, match ? t(match) : ''].filter(Boolean).join(' · ');
+  return [`#${offer.number}`, offer.name, checkLabel(check) ?? (match ? t(match) : '')].filter(Boolean).join(' · ');
 }
 
 /** Numbers each addon's offers per language: "OpenSubtitles v3 · English 2". */
-export function titleOffers(subs: readonly { url: string; lang: string; addon: string; release?: SubtitleRelease | undefined; name?: string | undefined; sdh?: boolean | undefined }[]): AddonSubtitle[] {
+export function titleOffers(subs: readonly { url: string; lang: string; addon: string; release?: SubtitleRelease | undefined; name?: string | undefined; sdh?: boolean | undefined; preferred?: boolean | undefined }[]): AddonSubtitle[] {
   const counts = new Map<string, number>();
   return subs.map((s) => {
     const key = `${s.addon}|${languageKey(s.lang)}`;
@@ -246,17 +296,38 @@ export function autoSubtitle(tracks: readonly TrackInfo[], offers: readonly Addo
 }
 
 /**
- * The offers in language `lang`, best first: by how well they fit the
+ * The offers in language `lang`, best first: by tested timing, then the
+ * preferred addon's (Settings → Subtitles), then how well they fit the
  * release playing (`video`), the addons' own order breaking ties (and
  * deciding alone when nothing is known about the release). The first is
  * the one `autoSubtitle` picks.
  */
-export function rankOffers(offers: readonly AddonSubtitle[], lang: string, video?: Release): AddonSubtitle[] {
+export function rankOffers(offers: readonly AddonSubtitle[], lang: string, video?: Release, checks: SubtitleChecks = new Map()): AddonSubtitle[] {
   const candidates = offers.filter((o) => languageKey(o.lang) === lang);
-  if (!video || candidates.length < 2) return candidates;
-  const scored = candidates.map((offer) => ({ offer, score: releaseScore(video, offerRelease(offer)) }));
+  if (candidates.length < 2) return candidates;
+  const scored = candidates.map((offer) => ({ offer, score: video ? releaseScore(video, offerRelease(offer)) : 0, timing: CHECK_RANK[checks.get(offer.url)?.verdict ?? 'unknown'], preferred: offer.preferred ? 0 : 1 }));
   // Array sort is stable: equal scores keep the addons' order, as `bestMatch` does.
-  return scored.sort((a, b) => b.score - a.score).map((s) => s.offer);
+  return scored.sort((a, b) => a.timing - b.timing || a.preferred - b.preferred || b.score - a.score).map((s) => s.offer);
+}
+
+/** Tested timing outranks a release name: one timed for this video first, one timed for another last. */
+const CHECK_RANK: Record<SubtitleCheck['verdict'], number> = { 'in-sync': 0, fits: 1, unknown: 2, mismatch: 3 };
+
+/**
+ * When the subtitle showing is an offer whose timing was found to be for
+ * another cut or video: the best offer in its language timed for this one,
+ * to show instead. Undefined to keep what's showing. `track` is set when
+ * that offer was added before (it's selected rather than added again).
+ */
+export function betterTimedOffer(tracks: readonly TrackInfo[], offers: readonly AddonSubtitle[], checks: SubtitleChecks, video?: Release): { offer: AddonSubtitle; track?: TrackInfo | undefined } | undefined {
+  const showing = tracks.find((t) => t.kind === 'sub' && t.selected);
+  const current = showing?.external ? offers.find((o) => o.title === showing.title) : undefined;
+  if (!current || checks.get(current.url)?.verdict !== 'mismatch') return undefined;
+  const offer = rankOffers(offers, languageKey(current.lang), video, checks).find((o) => {
+    const verdict = checks.get(o.url)?.verdict;
+    return verdict === 'in-sync' || verdict === 'fits';
+  });
+  return offer && { offer, track: tracks.find((t) => t.kind === 'sub' && t.external && t.title === offer.title) };
 }
 
 /**
@@ -273,13 +344,14 @@ export function nextOffer(
   want: string,
   video?: Release,
   pending?: string,
+  checks?: SubtitleChecks,
 ): { offer: AddonSubtitle; position: number; total: number; lang: string; track?: TrackInfo | undefined } | undefined {
   const showing = tracks.find((t) => t.kind === 'sub' && t.selected);
   const currentTitle = pending ?? (showing?.external ? (showing.title ?? undefined) : undefined);
   const currentOffer = currentTitle === undefined ? undefined : offers.find((o) => o.title === currentTitle);
   const lang = currentOffer ? languageKey(currentOffer.lang) : showing ? languageKey(showing.lang) : want;
   if (!lang) return undefined;
-  const ranked = rankOffers(offers, lang, video);
+  const ranked = rankOffers(offers, lang, video, checks);
   const at = currentOffer ? ranked.indexOf(currentOffer) : -1;
   if (!ranked.length || (ranked.length === 1 && at === 0)) return undefined;
   const index = (at + 1) % ranked.length;

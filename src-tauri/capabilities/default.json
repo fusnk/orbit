@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: the window controls the custom title bar needs, the app version for Settings → About, and whether notifications are allowed (read-only; the notification plugin's start-up script asks on Android, macOS and Linux, and Orbit sends notifications from Rust only).",
+  "description": "Main window: the window controls the custom title bar needs, the window's size and scale factor (read-only, to fit the interface scale to the window), the app version for Settings → About, and whether notifications are allowed (read-only; the notification plugin's start-up script asks on Android, macOS and Linux, and Orbit sends notifications from Rust only).",
   "windows": [
     "main"
   ],
@@ -15,6 +15,8 @@
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
     "core:window:allow-is-minimized",
+    "core:window:allow-inner-size",
+    "core:window:allow-scale-factor",
     "core:webview:allow-set-webview-zoom",
     "core:event:allow-listen",
     "core:event:allow-unlisten",

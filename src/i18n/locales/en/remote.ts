@@ -6,7 +6,7 @@
 export const remote = {
   'remote.settings.heading': 'Phone remote',
   'remote.settings.enabled': 'Phone remote',
-  'remote.settings.enabled-hint': 'Control Orbit from your phone’s browser on the same Wi-Fi: play, pause, seek, volume, subtitles, search, and arrows to move around. It stays on until you turn it off or close Orbit.',
+  'remote.settings.enabled-hint': 'Control Orbit from your phone’s browser on the same Wi-Fi, or watch on the phone itself: play, pause, seek, volume, subtitles, search, and arrows to move around. It stays on, even when Orbit restarts, until you turn it off.',
   'remote.settings.scan': 'Scan with your phone’s camera to pair it.',
   'remote.settings.or-type': 'Or open {address} on your phone and enter this code:',
   'remote.settings.code': 'Pairing code',

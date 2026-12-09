@@ -82,6 +82,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'Il portachiavi di sistema è bloccato, quindi il link salvato non si può aprire.',
   'downloads.error.storage': 'Orbit non è riuscito a salvare i dati del download.',
   'downloads.error.not-found': 'Questo download non esiste più.',
+  'downloads.error.cloud-gone': 'Questo file non è più nel tuo account debrid.',
   'downloads.error.missing': 'Il file è stato spostato o eliminato. Riprova per scaricarlo di nuovo.',
   'downloads.error.invalid': 'Questo titolo non si può scaricare.',
   'downloads.error.unknown': 'Il download si è interrotto all’improvviso. Riprova.',

@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Handy als Fernbedienung',
   'remote.settings.enabled': 'Handy als Fernbedienung',
-  'remote.settings.enabled-hint': 'Steuere Orbit über den Browser deines Handys im selben WLAN: Wiedergabe, Pause, Spulen, Lautstärke, Untertitel, Suche und Pfeiltasten zum Navigieren. Bleibt an, bis du es ausschaltest oder Orbit schließt.',
+  'remote.settings.enabled-hint': 'Steuere Orbit über den Browser deines Handys im selben WLAN oder schau direkt auf dem Handy: Wiedergabe, Pause, Spulen, Lautstärke, Untertitel, Suche und Pfeiltasten zum Navigieren. Bleibt an, auch wenn Orbit neu startet, bis du es ausschaltest.',
   'remote.settings.scan': 'Mit der Kamera deines Handys scannen, um es zu koppeln.',
   'remote.settings.or-type': 'Oder öffne {address} auf deinem Handy und gib diesen Code ein:',
   'remote.settings.code': 'Kopplungscode',

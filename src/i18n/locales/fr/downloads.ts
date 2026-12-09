@@ -81,6 +81,7 @@ export const downloads: Record<keyof typeof source, string> = {
   'downloads.error.vault': 'Le trousseau du système est verrouillé : le lien enregistré ne peut pas être ouvert.',
   'downloads.error.storage': 'Orbit n’a pas pu enregistrer les informations du téléchargement.',
   'downloads.error.not-found': 'Ce téléchargement n’existe plus.',
+  'downloads.error.cloud-gone': 'Ce fichier n’est plus dans votre compte debrid.',
   'downloads.error.missing': 'Le fichier a été déplacé ou supprimé. Réessayez pour le télécharger à nouveau.',
   'downloads.error.invalid': 'Ce titre ne peut pas être téléchargé.',
   'downloads.error.unknown': 'Le téléchargement s’est arrêté de façon inattendue. Réessayez.',

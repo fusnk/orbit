@@ -39,13 +39,23 @@ export interface TransportActions {
   segments(): readonly Segment[];
   /** The time readout was clicked to another mode (to remember). */
   timeModeChanged(mode: TimeMode): void;
+  /** Seconds of the moments saved in this video (library/moments.ts), for a dot on the bar each. */
+  moments(): readonly { at: number; note?: string | undefined }[];
 }
+
+/** How long a level set on the volume slider is shown while mpv hasn't reported it. */
+const PENDING_MS = 1000;
+
+/** A moment within this much of the bar (a fraction of it) from the pointer is named in the hover time. */
+const MOMENT_NEAR = 0.01;
 
 export function createTransport(actions: TransportActions) {
   let dragging = false;
   let timeMode: TimeMode = 'remaining';
   /** The segments the bands were last drawn for. */
   let bandsFor = '';
+  /** The moments the dots were last drawn for. */
+  let momentsFor = '';
   let chapters: Chapter[] = [];
   /** The duration the chapter marks were last placed for. */
   let marksFor = 0;
@@ -86,9 +96,28 @@ export function createTransport(actions: TransportActions) {
   // Read as a percentage ("45%"), not a bare number.
   const percent = new Intl.NumberFormat(locale(), { style: 'percent' });
   const volumeText = () => volume.setAttribute('aria-valuetext', percent.format(Number(volume.value) / 100));
+  /**
+   * The level last dragged or stepped to on the slider, shown (fill, icon, the thumb once let go) instead of mpv's
+   * until mpv reports it, or for a second if it never does (passthrough, a failed call): mpv answers each step a
+   * moment later, and its reports of the steps before would pull the fill and thumb back behind the pointer.
+   */
+  let pending: { level: number; until: number; wasMuted: boolean } | null = null;
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined;
+  const drawVolume = (level: number, muted: boolean) => {
+    showIcon(mute, volumeIcon(level, muted));
+    mute.title = withKey(muted ? t('player.controls.unmute') : t('player.controls.mute'), 'player.mute');
+    mute.setAttribute('aria-label', muted ? t('player.controls.unmute-label') : t('player.controls.mute-label'));
+    volume.style.setProperty('--fraction', String(Math.min(1, (muted ? 0 : level) / volumeMax)));
+  };
   volume.addEventListener('input', () => {
+    const level = Number(volume.value);
+    pending = { level, until: Date.now() + PENDING_MS, wasMuted: actions.status().muted };
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(render, PENDING_MS + 50);
     volumeText();
-    actions.setVolume(Number(volume.value));
+    // Above 0 the volume unmutes (the player's setVolume); at 0 the mute stays as it is.
+    drawVolume(level, level === 0 && actions.status().muted);
+    actions.setVolume(level);
   });
 
   const buffered = h('span', { class: 'seek-buffered' });
@@ -104,7 +133,8 @@ export function createTransport(actions: TransportActions) {
   let previews: { size(): [number, number] | null; request(seconds: number, draw: (frame: ImageData, seconds: number) => void): void } | null = null;
   const marks = h('span', { class: 'seek-marks', 'aria-hidden': 'true' });
   const bands = h('span', { class: 'seek-bands', 'aria-hidden': 'true' });
-  const seek = h('div', { class: 'seek', role: 'slider', tabindex: '0', 'aria-label': t('player.controls.position'), 'aria-valuemin': '0' }, h('span', { class: 'seek-track' }, buffered, bands, marks, fill, knob), hover);
+  const momentDots = h('span', { class: 'seek-moments', 'aria-hidden': 'true' });
+  const seek = h('div', { class: 'seek', role: 'slider', tabindex: '0', 'aria-label': t('player.controls.position'), 'aria-valuemin': '0' }, h('span', { class: 'seek-track' }, buffered, bands, marks, fill, momentDots, knob), hover);
 
   /** A tinted stretch of the bar for each intro, recap, credits and preview, named in the hover time. */
   function placeBands(duration: number): void {
@@ -118,6 +148,26 @@ export function createTransport(actions: TransportActions) {
         band.style.setProperty('--from', String(s.start / duration));
         band.style.setProperty('--to', String(Math.min(1, s.end / duration)));
         return band;
+      }),
+    );
+  }
+
+  /** The moment saved within a dot's reach of `at`, if any. */
+  function momentNear(at: number, duration: number): { at: number; note?: string | undefined } | undefined {
+    return actions.moments().find((m) => Math.abs(m.at - at) <= MOMENT_NEAR * duration);
+  }
+
+  /** A dot over the bar at each moment saved in this video. */
+  function placeMoments(duration: number): void {
+    const list = duration ? actions.moments().map((m) => m.at).filter((at) => at < duration) : [];
+    const key = `${duration}|${list.join()}`;
+    if (key === momentsFor) return;
+    momentsFor = key;
+    momentDots.replaceChildren(
+      ...list.map((at) => {
+        const dot = h('span', { class: 'seek-moment' });
+        dot.style.setProperty('--fraction', String(at / duration));
+        return dot;
       }),
     );
   }
@@ -198,7 +248,11 @@ export function createTransport(actions: TransportActions) {
       const at = fraction * duration;
       hoverAt = at;
       const inside = actions.segments().find((s) => at >= s.start && at < s.end);
-      hoverTime.textContent = inside ? t('playerplus.bands.at', { time: formatTime(at), part: t(BAND_NAMES[inside.kind]) }) : formatTime(at);
+      const moment = momentNear(at, duration);
+      // A named moment says its name; the time is the moment's, where a click lands.
+      const part = moment ? moment.note || t('watching.moments.on-bar') : inside ? t(BAND_NAMES[inside.kind]) : null;
+      const shown = formatTime(moment?.at ?? at);
+      hoverTime.textContent = part ? t('playerplus.bands.at', { time: shown, part }) : shown;
       hover.classList.add('shown');
       hover.style.setProperty('--fraction', String(fraction));
       keepHoverInside();
@@ -226,7 +280,10 @@ export function createTransport(actions: TransportActions) {
     // Let go first: with no duration (a source switching mid-drag) there's nowhere to seek, but the drag is over all the same.
     stopDragging();
     const { duration } = actions.status();
-    if (duration) actions.seekTo(fractionAt(event) * duration);
+    if (!duration) return;
+    // Let go on a moment's dot: to the second it was saved at, not a few seconds either side.
+    const at = fractionAt(event) * duration;
+    actions.seekTo(momentNear(at, duration)?.at ?? at);
   });
   // A touch gesture the system takes over, or a lost capture, ends the drag without a seek; the next status update puts the bar back.
   const endDrag = () => {
@@ -250,15 +307,16 @@ export function createTransport(actions: TransportActions) {
     toggle.title = withKey(paused ? t('player.controls.play') : t('player.controls.pause'), 'player.play-pause');
     toggle.setAttribute('aria-label', paused ? t('player.controls.play-label') : t('player.controls.pause-label'));
 
-    const level = status.volume ?? 100;
-    showIcon(mute, volumeIcon(level, muted));
-    mute.title = withKey(muted ? t('player.controls.unmute') : t('player.controls.mute'), 'player.mute');
-    mute.setAttribute('aria-label', muted ? t('player.controls.unmute-label') : t('player.controls.mute-label'));
+    // mpv has reached the level dragged to (and unmuted for it), it's been muted since (M, the mute button), or it's
+    // been too long: mpv's level from here.
+    if (pending && (Date.now() > pending.until || (muted && !pending.wasMuted) || (status.volume !== null && Math.round(status.volume) === pending.level && (pending.level === 0 || !muted)))) pending = null;
+    const level = pending ? pending.level : (status.volume ?? 100);
+    const shownMuted = pending ? pending.level === 0 && muted : muted;
+    drawVolume(level, shownMuted);
     // Not while it's being dragged (mpv's report of an earlier step would pull the thumb back); focused by
     // keyboard it follows, as ← → and M change the volume there (see keys.ts) without moving it themselves.
-    if (!(document.activeElement === volume && volume.matches(':active'))) volume.value = String(Math.round(muted ? 0 : level));
+    if (!(document.activeElement === volume && volume.matches(':active'))) volume.value = String(Math.round(shownMuted ? 0 : level));
     volumeText();
-    volume.style.setProperty('--fraction', String(Math.min(1, (muted ? 0 : level) / volumeMax)));
     volume.disabled = status.passthrough;
     volume.title = status.passthrough ? t('player.passthrough.volume') : '';
 
@@ -266,6 +324,7 @@ export function createTransport(actions: TransportActions) {
     const pos = status.timePos ?? 0;
     if (duration !== marksFor) placeMarks(duration);
     placeBands(duration);
+    placeMoments(duration);
     if (!dragging) place(duration ? Math.min(1, pos / duration) : 0);
     // How much has played, from mpv's own position: the Arc layout's Play ring fills with it (layout.css).
     toggle.style.setProperty('--played', String(duration ? Math.min(1, pos / duration) : 0));
@@ -320,6 +379,7 @@ export function createTransport(actions: TransportActions) {
     dispose(): void {
       window.clearInterval(clockTimer);
       clockTimer = undefined;
+      clearTimeout(pendingTimer);
     },
   };
 }

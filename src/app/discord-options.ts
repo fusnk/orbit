@@ -1,6 +1,6 @@
 /**
  * What Discord Rich Presence shares (Settings → Integrations → Discord), on
- * top of the on/off switch: the title, the poster, the time, and when it
+ * top of the on/off switch: the title, the poster or channel logo, the time, and when it
  * shows at all. Read by app/activity.ts (browsing) and rooms/player/presence.ts.
  */
 import { invoke } from '@tauri-apps/api/core';
@@ -20,6 +20,8 @@ const OptionsSchema = v.object({
   whilePaused: v.fallback(v.boolean(), true),
   whileBrowsing: v.fallback(v.boolean(), true),
   poster: v.fallback(v.boolean(), true),
+  /** Live TV and catch-up: the channel's logo (the guide's) rather than Orbit's. */
+  channelLogo: v.fallback(v.boolean(), true),
   /** While watching: a progress bar (time left), time elapsed, or none. */
   time: v.fallback(v.picklist(DISCORD_TIMES), 'progress'),
   /** Nothing is shared while the profile has a content limit. */

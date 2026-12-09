@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ManifestSchema, MetaResponseSchema, parseWith } from '../addons/schema';
 import type { UsableAddon } from '../addons/types';
-import { browsableCatalogs, displayYear, episodeAfter, episodeBefore, fallbackHue, fromDetail, genreLine, isShowType, metaValues, railTitle, runtimeLabel, seasonsFrom, showKind, upcomingRelease, type Episode, type Title } from './titles';
+import { browsableCatalogs, catalogName, displayYear, fromPreview, keptYear, yearSpan, episodeAfter, episodeBefore, episodeReleased, fallbackHue, fromDetail, genreLine, isShowType, metaValues, railTitle, runtimeLabel, seasonsFrom, showKind, upcomingRelease, type Episode, type Title } from './titles';
+
+vi.mock('../lib/ipc', () => ({ settings: { get: async () => null, set: async () => {} } }));
 
 describe('showKind', () => {
   it('counts an anime addon\'s "anime" titles as TV shows, and nothing else as either', () => {
@@ -24,6 +26,39 @@ describe('displayYear', () => {
   });
 });
 
+describe('a running show\'s year', () => {
+  it('is kept without words, so it reads in the language Orbit is in when shown', () => {
+    expect(keptYear('2026-')).toBe('2026–');
+    expect(keptYear('2008-2013')).toBe('2008–2013');
+    expect(keptYear('2010')).toBe('2010');
+    expect(fromPreview({ id: 'tt1', type: 'series', name: 'Show', releaseInfo: '2005-' } as never, []).year).toBe('2005–');
+    expect(displayYear('2026–')).toBe('2026–present');
+  });
+
+  it('kept in words before (another language), still reads as a year, and is shown in today\'s language', () => {
+    expect(yearSpan('seit 2005')).toEqual({ from: 2005, running: true });
+    expect(yearSpan('2005–present')).toEqual({ from: 2005, running: true });
+    expect(yearSpan('2005 — н. в.')).toEqual({ from: 2005, running: true });
+    expect(yearSpan('2008–2013')).toEqual({ from: 2008, to: 2013, running: false });
+    expect(yearSpan('2010')).toEqual({ from: 2010, running: false });
+    expect(yearSpan('')).toBeUndefined();
+    expect(displayYear('seit 2005')).toBe('2005–present');
+    // A show from 2005 with a 1999 "episode" (a fake date) is still caught.
+    expect(episodeReleased('1999-04-01', 'seit 2005')).toBeUndefined();
+  });
+
+  it('shows in German as German, and back', { timeout: 60_000 }, async () => {
+    const { setLanguage } = await import('../i18n');
+    await setLanguage('de').catch(() => {});
+    try {
+      expect(displayYear(keptYear('2005-'))).toBe('seit 2005');
+    } finally {
+      await setLanguage('en').catch(() => {});
+    }
+    expect(displayYear('seit 2005')).toBe('2005–present');
+  });
+});
+
 describe('trailers', () => {
   it('keeps YouTube ids only, trailers first, without repeats', () => {
     const { meta } = parseWith(MetaResponseSchema, {
@@ -41,6 +76,15 @@ describe('trailers', () => {
     });
     expect(fromDetail(meta!, []).trailers).toEqual(['trailer0001', 'stream00001', 'teaser00001']);
     expect(fromDetail({ ...meta!, trailers: undefined, trailerStreams: undefined }, []).trailers).toBeUndefined();
+  });
+
+  // An anime addon's film (typed anime, no episodes) has known, empty seasons, which is how its menu offers Mark as
+  // watched (a show is marked by its episodes); a plain film keeps none.
+  it('gives an anime film empty seasons, not none', () => {
+    const anime = parseWith(MetaResponseSchema, { meta: { id: 'kitsu:7', type: 'anime', name: 'A Film' } })!.meta!;
+    expect(fromDetail(anime, []).seasons).toEqual([]);
+    const film = parseWith(MetaResponseSchema, { meta: { id: 'tt7', type: 'movie', name: 'B' } })!.meta!;
+    expect(fromDetail(film, []).seasons).toBeUndefined();
   });
 });
 
@@ -72,7 +116,7 @@ describe('seasonsFrom', () => {
       now,
     );
     expect(season!.episodes[0]!.airs).toBeUndefined();
-    expect(season!.episodes[1]!.airs).toBe('Airs Nov 4');
+    expect(season!.episodes[1]!.airs).toBe('Airs Wed, Nov 4');
   });
 
   it('lists an episode an addon repeats once, keeping what each copy knows', () => {
@@ -127,8 +171,32 @@ describe('catalog helpers', () => {
 
   it('names rails after the catalog and its type', () => {
     expect(railTitle({ type: 'series', id: 'top', name: 'Popular', extra: [] })).toBe('Popular TV Shows');
+    expect(railTitle({ type: 'movie', id: 'year', name: 'New', extra: [] })).toBe('New Movies');
+    expect(railTitle({ type: 'movie', id: 'imdbRating', name: 'Featured', extra: [] })).toBe('Featured Movies');
     expect(railTitle({ type: 'channel', id: 'x', name: 'Live', extra: [] })).toBe('Live');
     expect(railTitle({ type: 'movie', id: 'open-films', name: 'Open Films', extra: [] })).toBe('Open Films');
+  });
+
+  it("puts Cinemeta's English catalog names in the app's language, and leaves other addons' names alone", { timeout: 60_000 }, async () => {
+    expect(catalogName({ id: 'top', name: 'Popular' })).toBe('Popular');
+    const { setLanguage } = await import('../i18n');
+    await setLanguage('ar').catch(() => {});
+    try {
+      expect(catalogName({ id: 'top', name: 'Popular' })).not.toBe('Popular');
+      expect(railTitle({ type: 'series', id: 'top', name: 'Popular', extra: [] })).not.toMatch(/[A-Za-z]/);
+      // Whole phrases, not glued words: the row still says it's TV shows, and reads grammatically.
+      expect(railTitle({ type: 'series', id: 'top', name: 'Popular', extra: [] })).toBe('مسلسلات شائعة');
+      expect(railTitle({ type: 'movie', id: 'year', name: 'New', extra: [] })).toBe('أفلام جديدة');
+      expect(railTitle({ type: 'series', id: 'imdbRating', name: 'Featured', extra: [] })).toBe('مسلسلات مميزة');
+      // Another addon's "top" with its own one-word name still gets the type glued on.
+      expect(railTitle({ type: 'movie', id: 'top', name: 'Trending', extra: [] })).toBe('أفلام Trending');
+      expect(catalogName({ id: 'year', name: 'New' })).not.toBe('New');
+      expect(catalogName({ id: 'imdbRating', name: 'Featured' })).not.toBe('Featured');
+      // Another addon's "top" with a name of its own keeps it.
+      expect(catalogName({ id: 'top', name: 'Trending' })).toBe('Trending');
+    } finally {
+      await setLanguage('en').catch(() => {});
+    }
   });
 
   it('keeps catalogs that need no input and fills a required genre option', () => {
@@ -208,6 +276,18 @@ describe('metaValues', () => {
     expect(metaValues({ ...base, year: '2010', genres: [' '] })).toEqual(['2010']);
   });
 
+  it("writes the runtime as the title page does, not in the addon's own words", { timeout: 60_000 }, async () => {
+    expect(metaValues({ ...base, year: '2010', runtime: '2h 22min' })).toEqual(['2010', '142 min']);
+    const { setLanguage } = await import('../i18n');
+    await setLanguage('de').catch(() => {});
+    try {
+      expect(metaValues({ ...base, runtime: '142 min' })).toEqual([runtimeLabel('142 min')]);
+      expect(runtimeLabel('142 min')).not.toBe('142 min');
+    } finally {
+      await setLanguage('en').catch(() => {});
+    }
+  });
+
   it('leaves out genres when asked, and lists at most three', () => {
     expect(metaValues({ ...base, year: '2010', genres: ['Drama'] }, { genres: false })).toEqual(['2010']);
     expect(genreLine({ ...base, genres: ['A', 'B', 'C', 'D'] })).toBe('A, B, C');
@@ -224,6 +304,25 @@ describe('runtimeLabel', () => {
   });
 });
 
+describe('implausible runtimes', () => {
+  const runtimeOf = (meta: Record<string, unknown>) => fromDetail(parseWith(MetaResponseSchema, { meta: { id: 'tt1', name: 'X', ...meta } })!.meta!, []).runtime;
+
+  // Cinemeta lists some long dramas at a minute or two (Fringe "2 min", Twin Peaks "1 min"): shown as fact, and
+  // "Ends at" was worked out from it.
+  it("drops a live-action show's runtime under 5 minutes as unknown", () => {
+    expect(runtimeOf({ type: 'series', runtime: '2 min', genres: ['Drama', 'Mystery'] })).toBeUndefined();
+    expect(runtimeOf({ type: 'series', runtime: '1 min' })).toBeUndefined();
+  });
+
+  it('keeps short animation, short films and ordinary episode lengths', () => {
+    expect(runtimeOf({ type: 'series', runtime: '3 min', genres: ['Animation', 'Comedy'] })).toBe('3 min');
+    expect(runtimeOf({ type: 'anime', runtime: '2 min' })).toBe('2 min');
+    expect(runtimeOf({ type: 'movie', runtime: '2 min', genres: ['Short'] })).toBe('2 min');
+    expect(runtimeOf({ type: 'series', runtime: '45 min', genres: ['Drama'] })).toBe('45 min');
+    expect(runtimeOf({ type: 'series', runtime: 'about an hour' })).toBe('about an hour');
+  });
+});
+
 describe('upcomingRelease', () => {
   const now = Date.parse('2026-10-14T12:00:00Z');
   it('gives a future release date, and nothing once it is out', () => {
@@ -237,5 +336,29 @@ describe('upcomingRelease', () => {
     expect(upcomingRelease({ year: '2026' }, now)).toBeNull();
     expect(upcomingRelease({ year: '2027–' }, now)).toBeNull();
     expect(upcomingRelease({ released: 'soon', year: undefined }, now)).toBeNull();
+  });
+});
+
+describe('an episode’s date as shown', () => {
+  it('leaves out a date from before the show began, as Cinemeta gives every episode of some shows', () => {
+    // The Office (2005–2013): Cinemeta lists all of season 3 as 31 January 2001.
+    expect(episodeReleased('2001-01-31T22:00:00.000Z', '2005–2013')).toBeUndefined();
+    expect(episodeReleased('2006-09-21T00:00:00.000Z', '2005–2013')).toBe('2006-09-21T00:00:00.000Z');
+    // A pilot shown the year before its series, and shows with no year known, keep theirs.
+    expect(episodeReleased('2004-12-01T00:00:00.000Z', '2005–2013')).toBe('2004-12-01T00:00:00.000Z');
+    expect(episodeReleased('2001-01-31T22:00:00.000Z', undefined)).toBe('2001-01-31T22:00:00.000Z');
+    expect(episodeReleased(undefined, '2005–2013')).toBeUndefined();
+  });
+});
+
+describe('an episode’s key on a title page', () => {
+  it('is its season and number, with which part for a second part under the same number', async () => {
+    const { episodeKey } = await import('./titles');
+    const seasons = [{ number: 4, episodes: [{ id: 'a', number: 1, title: 'One' }, { id: 'b', number: 2, title: 'Two (1)' }, { id: 'c', number: 2, title: 'Two (2)' }] }] as never;
+    expect(episodeKey(seasons, 4, { id: 'a', number: 1 })).toBe('4-1');
+    expect(episodeKey(seasons, 4, { id: 'b', number: 2 })).toBe('4-2');
+    expect(episodeKey(seasons, 4, { id: 'c', number: 2 })).toBe('4-2-2');
+    // Not among the seasons it knows: season and number.
+    expect(episodeKey(undefined, 1, { id: 'x', number: 3 })).toBe('1-3');
   });
 });

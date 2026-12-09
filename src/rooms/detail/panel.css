@@ -1,0 +1,705 @@
+/* ── Panel title page (Settings → Appearance → Title page; the Crimson Look's own) ──
+   The title set in one sheet, centred over its own art blurred and dimmed: a wide
+   picture (or the trailer) with the logo and Play on it, two columns of facts under
+   it, then the episodes as a list and Showcase's sections. Every rule is scoped to
+   .detail.panel (which is also .showcase, for the sections), so the other layouts
+   are untouched. Logical properties only, so right to left mirrors it. */
+
+.detail.showcase.panel {
+  /* The sheet's colour: a step up from the page (Crimson's true black gives a deep grey). */
+  --pn-sheet: color-mix(in srgb, var(--color-text) 8%, var(--color-bg));
+  --pn-inset: clamp(24px, 4vw, 48px);
+  --sc-inset: var(--pn-inset);
+  /* Where the sheet starts in the page area: under the title bar (a pill at the top keeps its room above it as the
+     page area's padding, nav-layouts.css). */
+  --pn-top: calc(var(--header-height) + var(--space-4));
+  width: min(clamp(1100px, 58vw, 1480px), 100% - 2 * var(--page-gutter));
+  margin: var(--pn-top) auto var(--space-10);
+  padding: 0 0 var(--space-10);
+  gap: var(--space-8);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+
+/* The sheet itself, painted after the page's art (both sit below the page's content). */
+.detail.showcase.panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--pn-sheet);
+  pointer-events: none;
+}
+
+/* The art behind the sheet, blurred and dimmed, whatever the title page background setting says. */
+.detail.panel .detail-page-art {
+  display: block;
+  opacity: 0.32;
+  filter: blur(56px) saturate(1.1) brightness(0.7);
+  transform: scale(1.15);
+}
+
+:root[data-effects='reduced'] .detail.panel .detail-page-art {
+  opacity: 0.18;
+  filter: none;
+  transform: none;
+}
+
+:root[data-theme='light'] .detail.panel .detail-page-art {
+  opacity: 0.5;
+  filter: blur(56px) saturate(1.1);
+}
+
+/* The bar sits on the page again (not over the art): the sheet starts under it. */
+:root[data-view~='detail'][data-view~='panel'] #app > .titlebar {
+  position: relative;
+}
+
+:root:not([data-nav='cinematic'])[data-view~='detail'][data-view~='panel'] .outlet.scrolled {
+  mask-image: none;
+}
+
+/* ── Top: the stage ── */
+
+:root .detail.showcase.panel .detail-hero {
+  --hero-fade: var(--pn-sheet);
+  display: block;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.pn-stage {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  /* The page area (100cqb, .outlet in styles.css: not a pill's room) from the sheet's top, less room for the
+     facts' first line under the stage. */
+  max-height: calc(100cqb - var(--pn-top) - 124px);
+  min-height: 380px;
+  overflow: clip;
+  border-start-start-radius: var(--radius-lg);
+  border-start-end-radius: var(--radius-lg);
+}
+
+.detail.showcase.panel .pn-media {
+  z-index: 0;
+  mask-image: none;
+}
+
+/* The art fills the stage (index.ts gives the Classic hero's picture, `.detail-art`). */
+.detail.panel .pn-media :is(.detail-art, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Toward the sheet at the bottom, and a little at the start for the logo and buttons. */
+.detail.showcase.panel .detail-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, var(--pn-sheet) 0%, color-mix(in srgb, var(--pn-sheet) 70%, transparent) 14%, transparent 46%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.2) 38%, transparent 62%);
+}
+
+:root[data-theme='light'] .detail.showcase.panel .detail-shade {
+  /* The stage's text stays white on light themes: the picture darkens toward its foot instead of fading into the light sheet. */
+  background:
+    linear-gradient(0deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.35) 26%, transparent 55%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0.18) 38%, transparent 62%);
+}
+
+:root[dir='rtl'] .detail.showcase.panel .detail-shade {
+  transform: scaleX(-1);
+}
+
+/* The logo and Play sit on the trailer here, at the foot's start: its own big words ("THIS THANKSGIVING") ran
+   straight behind the title. It fades out in that corner only (either fade showing it keeps it), so the text
+   sits on the stage's dark and the rest of the trailer plays on. */
+.detail.showcase.panel .pn-media .detail-trailer {
+  mask-image:
+    linear-gradient(90deg, transparent 0%, transparent 42%, #000 72%),
+    linear-gradient(0deg, transparent 0%, transparent 58%, #000 88%);
+  mask-composite: add;
+}
+
+:root[dir='rtl'] .detail.showcase.panel .pn-media .detail-trailer {
+  mask-image:
+    linear-gradient(270deg, transparent 0%, transparent 42%, #000 72%),
+    linear-gradient(0deg, transparent 0%, transparent 58%, #000 88%);
+}
+
+.pn-stage-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  width: min(560px, 100%);
+  padding: 0 var(--pn-inset) var(--space-6);
+}
+
+.detail.showcase.panel .detail-title {
+  margin: 0;
+  color: #f4f2ef;
+  font-size: calc(36px + (clamp(40px, 4vw, 64px) - 36px) * var(--font-display-tracking));
+  line-height: 1;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+.detail.showcase.panel .detail-logo {
+  max-width: min(420px, 100%);
+  max-height: 150px;
+  object-position: left bottom;
+}
+
+:root[dir='rtl'] .detail.showcase.panel .detail-logo {
+  object-position: right bottom;
+}
+
+/* Part-way: a slim line and what's left, above Play. */
+.pn-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(420px, 100%);
+  color: #ece8e3;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-progress-track {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.pn-progress-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: calc(var(--progress) * 100%);
+  background: var(--color-accent-strong);
+}
+
+.pn-progress-label {
+  white-space: nowrap;
+}
+
+.pn-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.detail.panel .button.pn-play {
+  gap: 10px;
+  height: 44px;
+  padding-inline: 18px 26px;
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.detail.panel .button.pn-play .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.pn-round-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Round outlined buttons on the picture, as on a remote's row. */
+.detail.panel .pn-round-group > .button {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: rgba(20, 20, 20, 0.55);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
+  color: #f4f2ef;
+  backdrop-filter: none;
+}
+
+.detail.panel .pn-round-group > .button:hover:not(:disabled) {
+  background: rgba(40, 40, 40, 0.7);
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+.detail.panel .pn-round-group > .button:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.detail.panel .pn-round-group > .button .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* The speaker on the stage's bottom end corner, the ⤢ at its top end (art-view.ts). */
+.detail.showcase.panel .detail-hero .trailer-sound {
+  top: auto;
+  bottom: var(--space-6);
+  inset-inline-end: var(--pn-inset);
+  z-index: 2;
+}
+
+.detail.showcase.panel .detail-hero .art-view-button {
+  top: var(--space-4);
+  inset-inline-end: var(--space-4);
+  z-index: 2;
+}
+
+/* ── Under the stage: two columns ── */
+
+.pn-about {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-5) var(--space-10);
+  padding: var(--space-2) var(--pn-inset) 0;
+}
+
+.pn-about-start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pn-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-fact {
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+/* One line with the facts (detail.css gives the badges a line of their own elsewhere). */
+.detail.panel .pn-facts .quality-badges {
+  flex-basis: auto;
+}
+
+.pn-tagline {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.pn-story {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 64ch;
+}
+
+.pn-episode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pn-episode-code {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pn-episode-name::before {
+  content: open-quote;
+}
+
+.pn-episode-name::after {
+  content: close-quote;
+}
+
+.pn-desc {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+/* Your rating and the show's progress, quiet, at the foot of the column. */
+.detail.panel .pn-about-start > :is(.my-rating, .show-progress) {
+  margin-top: var(--space-1);
+}
+
+.pn-about-end {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.pn-line dt {
+  display: inline;
+  margin-inline-end: 6px;
+  color: var(--color-text-faint);
+}
+
+.pn-line dd {
+  display: inline;
+  margin: 0;
+  color: var(--color-text);
+}
+
+/* Names and genres read as text; each genre (and "more") opens on a press. */
+.pn-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.pn-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pn-link:focus-visible {
+  border-radius: 3px;
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.pn-more {
+  font-style: italic;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 860px) {
+  .pn-about {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Sections: inside the sheet's inset ── */
+
+.detail.panel :is(.sc-section, .detail-lower, .detail-more, .detail-media, .detail-franchise, .detail-reviews, .detail-moments, .detail-failure, .episodes) {
+  margin-inline: 0;
+  padding-inline: var(--pn-inset);
+}
+
+/* More Like This: its rail keeps its own gutter (the sheet's inset) and scrolls inside the sheet. */
+.detail.panel .detail-more {
+  --page-gutter: var(--pn-inset);
+  padding-inline: 0;
+  overflow: clip;
+}
+
+/* ── Episodes: the heading and season picker on one line, then a list ── */
+
+/* Not while hidden (a film, a show listing no episode): `display` here outranked the hidden attribute, so a show with
+   none kept the loading placeholders under "Episodes" for good. */
+.detail.panel .episodes:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.detail.panel .episodes > :is(.section-title, .skeleton) {
+  grid-column: 1 / -1;
+}
+
+.detail.panel .episodes .episodes-header {
+  margin: 0;
+}
+
+.detail.panel .sc-episodes-bar {
+  justify-content: flex-end;
+}
+
+.detail.panel .button.sc-season {
+  height: 42px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+
+/* Its outline above outweighed the focus ring: the keyboard on it showed nothing. */
+.detail.panel .button.sc-season:is(:focus-visible, :root[data-input='keys'] :focus) {
+  box-shadow: var(--focus-ring);
+}
+
+/* Its clear fill above outweighed .button's hover: hovered, it now fills as the menu button beside it does. */
+.detail.panel .button.sc-season:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+}
+
+.detail.panel .button.sc-season-actions {
+  width: 42px;
+  height: 42px;
+}
+
+.pn-episode-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Each episode: its number, still, name and length, synopsis; the buttons at the end, each in
+   its own column so a row with fewer (one not out yet: only the bell) keeps the others' edges. */
+.detail.panel .pn-episode-list .episode-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, var(--control-chip));
+  align-items: center;
+  gap: 8px;
+  padding-inline-end: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.detail.panel .pn-episode-list .episode-item:last-child {
+  border-bottom: 0;
+}
+
+.detail.panel .pn-episode-list .episode-item:has(> .episode-row.current) {
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  border-bottom-color: transparent;
+}
+
+.detail.panel .pn-episode-list .episode-item:has(> button.episode-row:hover) {
+  background: color-mix(in srgb, var(--color-text) 5%, transparent);
+}
+
+.detail.panel .pn-episode-list .episode-row {
+  grid-row: 1;
+  grid-column: 1;
+  display: grid;
+  grid-template-columns: 44px 168px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: none;
+  box-shadow: none;
+}
+
+.detail.panel .pn-episode-list button.episode-row:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.detail.panel .pn-episode-list button.episode-row:focus-visible .episode-still {
+  box-shadow: none;
+}
+
+.pn-ep-index {
+  color: var(--color-text-muted);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.detail.panel .pn-episode-list .episode-row.current .pn-ep-index {
+  color: var(--color-text);
+}
+
+.detail.panel .pn-episode-list .episode-still {
+  width: 168px;
+  border-radius: var(--radius-sm);
+}
+
+.detail.panel .pn-episode-list .episode-row.current .episode-still {
+  box-shadow: none;
+}
+
+/* The still's progress: a slim accent line along its foot. */
+.detail.panel .pn-episode-list .still-progress {
+  height: 3px;
+}
+
+.detail.panel .pn-episode-list .episode-play {
+  inset-inline-start: 50%;
+  bottom: 50%;
+  translate: -50% 50%;
+  opacity: 0;
+}
+
+.detail.panel .pn-episode-list button.episode-row:is(:hover, :focus-visible) .episode-play {
+  opacity: 1;
+}
+
+.detail.panel .pn-episode-list .episode-heading {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+/* The name first, the length at the end ("E3 · 52 min" reads "52 min" after the name). */
+.detail.panel .pn-episode-list .episode-number {
+  order: 1;
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.detail.panel .pn-episode-list .episode-title {
+  font-size: 16px;
+}
+
+.detail.panel .pn-episode-list .episode-desc {
+  -webkit-line-clamp: 2;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+.detail.panel .pn-episode-list .episode-meta {
+  font-size: var(--font-size-xs);
+}
+
+/* Watched, in progress, up next: a small word after the date, not a label on the still. */
+.detail.panel .pn-episode-list .episode-status {
+  display: none;
+}
+
+/* The heart, download and watched check: small, at the row's end, clear until the row is pointed at. */
+.detail.panel .pn-episode-list .episode-item > :not(.episode-row) {
+  grid-row: 1;
+  grid-column: -2;
+}
+
+.detail.panel .pn-episode-list .episode-item > .episode-fav {
+  grid-column: 2;
+}
+
+.detail.panel .pn-episode-list .episode-item > .episode-download {
+  grid-column: 3;
+}
+
+.detail.panel .pn-episode-list .episode-item > :not(.episode-row) {
+  position: static;
+  margin: 0;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.detail.panel .pn-episode-list :is(.episode-fav, .episode-download):not([aria-pressed='true'], .on) {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.detail.panel .pn-episode-list .episode-item:is(:hover, :focus-within) :is(.episode-fav, .episode-download) {
+  opacity: 1;
+}
+
+/* Hovered, a ring that firms up and a faint fill (their text colour is the row's, so hover changed nothing). */
+.detail.panel .pn-episode-list .episode-item > :not(.episode-row, .on, :focus-visible):hover {
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-text) 45%, transparent);
+}
+
+.detail.panel .pn-episode-list .episode-check.on {
+  background: var(--color-accent-strong);
+  box-shadow: none;
+  color: var(--color-accent-contrast);
+}
+
+.detail.panel .pn-episode-list :is(.episode-fav, .episode-check, .episode-download):focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+.detail.panel .pn-episode-list .episode-fav[aria-pressed='true'] {
+  color: var(--color-accent);
+}
+
+@media (max-width: 760px) {
+  .detail.panel .pn-episode-list .episode-row {
+    grid-template-columns: 28px 120px minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .detail.panel .pn-episode-list .episode-still {
+    width: 120px;
+  }
+
+  .pn-ep-index {
+    font-size: 18px;
+  }
+}
+
+/* Your rating sits on the sheet, not on the picture: the theme's own colours (it draws light-on-art elsewhere). */
+.detail.panel .pn-about :is(.my-rating-label, .my-rating-star, .my-rating-star .icon, .my-rating-like:not([aria-pressed='true']), .my-rating-letterboxd, .my-rating-note) {
+  color: var(--color-text-muted);
+}
+
+/* Its rule as the note button's ring beside it: the hero's near-white one barely showed on a light theme's sheet. */
+.detail.panel .pn-about .my-rating-note {
+  border-inline-start-color: var(--color-border-strong);
+}
+
+.detail.panel .pn-about .my-rating-note-button {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  color: var(--color-text);
+  backdrop-filter: none;
+}
+
+.detail.panel .pn-about .my-rating-note-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
+
+.detail.panel .pn-about .my-rating-note-button:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* ⤢ (art-view.ts): the stage alone fills the window, its picture to the edges; the rest of the sheet waits. */
+.detail.panel .detail-hero.art-view > .pn-about,
+.detail.panel .detail-hero.art-view :is(.pn-stage-body, .trailer-sound) {
+  display: none;
+}
+
+.detail.panel .detail-hero.art-view .pn-stage {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-height: none;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+:root.art-view-open .detail.panel {
+  box-shadow: none;
+}

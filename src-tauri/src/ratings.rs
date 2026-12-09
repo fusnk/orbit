@@ -94,7 +94,7 @@ pub(crate) fn save(conn: &Connection, profile: &str, entry: &Checked, updated_at
 #[tauri::command]
 pub async fn rating_all(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> Result<Vec<UserRating>, String> {
     let profile = active.id()?;
-    all(&*db.lock()?, &profile).map_err(|e| e.to_string())
+    all(&*db.read()?, &profile).map_err(|e| e.to_string())
 }
 
 /// Sets a title's rating, heart and note together (None and false clear them).

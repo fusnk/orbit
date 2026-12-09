@@ -123,7 +123,12 @@ describe('channel logos', () => {
     expect(channelInitial('BBC One')).toBe('B');
     // A flag is two characters of two UTF-16 units each: its first unit alone drew a broken glyph.
     expect(channelInitial('\u{1F1EC}\u{1F1E7} BBC One')).toBe('B');
-    expect(channelInitial('|UK| Sky News')).toBe('U');
+    // A country tag before the name isn't the channel's initial.
+    expect(channelInitial('|UK| Sky News')).toBe('S');
+    expect(channelInitial('UK: BBC One HD')).toBe('B');
+    expect(channelInitial('US | Fox')).toBe('F');
+    expect(channelInitial('DE - ZDF')).toBe('Z');
+    expect(channelInitial('ZDF')).toBe('Z');
     expect(channelInitial('[4K] 24 Kitchen')).toBe('4');
     expect(channelInitial('\u{1D538}lpha')).toBe('\u{1D538}');
     expect(channelInitial('\u{1F3C8}')).toBe('\u{1F3C8}');

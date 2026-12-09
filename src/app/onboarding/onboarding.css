@@ -3,6 +3,10 @@
    Above the page and its title bar, under drawers, toasts and menus, so the
    Settings sections inside can still open theirs. */
 .onboard {
+  /* The step's column; the footer's buttons line up with its edges. It grows with a large window (at 2560 the
+     Looks were five small cards in a 760px strip with the rest of the screen empty), up to a width that still
+     reads as one column. */
+  --onboard-column: clamp(760px, 44vw, 1120px);
   position: fixed;
   inset: 0;
   z-index: 48;
@@ -18,6 +22,12 @@
   gap: var(--space-4);
   min-height: var(--header-height);
   padding-inline: var(--page-gutter);
+}
+
+/* On a Mac the window's own close, minimize and zoom buttons sit over this bar's left end
+   (see the title bar in styles.css): the steps start after them, not touching them. */
+:root[data-platform='mac'] .onboard-top {
+  padding-left: 92px;
 }
 
 .onboard-progress {
@@ -37,6 +47,12 @@
   background: var(--color-accent);
 }
 
+/* The window's own buttons, in its corner as on every other page (the title bar's are under this screen). */
+.onboard-top > .caption {
+  align-self: flex-start;
+  margin-inline-end: calc(-1 * var(--page-gutter));
+}
+
 .onboard-count {
   flex: 1;
   color: var(--color-text-muted);
@@ -47,12 +63,31 @@
 .onboard-scroll {
   overflow: auto;
   overscroll-behavior: contain;
+  /* A short window cut the step on a row's edge (the welcome's languages ended at Українська, Türkçe and the rest
+     out of sight), as if the list stopped there. The foot fades instead; the column's own 48px of bottom padding
+     sits under the fade at the end, so nothing is ever covered once scrolled down. The scroll bar's 12px at either
+     edge stays whole (its gutter is on both sides), and forced colours have no fade. */
+  mask-image:
+    linear-gradient(#000, #000),
+    linear-gradient(#000, #000),
+    linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-size: 12px 100%, 12px 100%, 100% 100%;
+  mask-position: left, right, center;
+  mask-repeat: no-repeat;
+  /* Room for a scroll bar on both sides, so a tall step's column stays centred on the window, under the footer. */
+  scrollbar-gutter: stable both-edges;
+}
+
+@media (forced-colors: active) {
+  .onboard-scroll {
+    mask-image: none;
+  }
 }
 
 .onboard-column {
   display: flex;
   flex-direction: column;
-  width: min(760px, 100%);
+  width: min(var(--onboard-column), 100%);
   margin-inline: auto;
   padding: var(--space-8) var(--page-gutter) var(--space-12);
 }
@@ -313,13 +348,24 @@
   justify-content: flex-start;
 }
 
+/* Settings' TMDB block also holds "Show taglines" (a title page preference, on by default): with the labels above
+   hidden it was a bare switch under the key. Setup leaves it to Settings. */
+.onboard-tmdb .tmdb-row > .setting-row:has(.switch) {
+  display: none;
+}
+
 .onboard-section .onboard-subhead {
   margin-bottom: 0;
 }
 
 .onboard-debrid {
-  padding-top: var(--space-4);
+  padding-top: var(--space-6);
   border-top: 1px solid var(--color-border);
+}
+
+/* The rule above already parts it from TMDB; Settings' own gap on top of that left a hole. */
+.onboard-debrid .debrid-section {
+  margin-top: 0;
 }
 
 .onboard-foot {
@@ -327,7 +373,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-4) var(--page-gutter);
+  /* The rule runs the window's width; Back and Continue line up with the column's edges, not the window's
+     corners, which on a wide window were far from the step they finish. */
+  padding: var(--space-4) max(var(--page-gutter), calc((100% - var(--onboard-column)) / 2 + var(--page-gutter)));
   border-top: 1px solid var(--color-border);
   background: var(--color-bg);
 }
@@ -386,7 +434,9 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 1.5px solid var(--color-border-strong);
+  /* Not --color-border-strong: at 12% of the text it was dark grey on the dark chip, and the chips read as plain
+     buttons. A control's edge needs 3:1 (onboarding.spec.ts). */
+  border: 1.5px solid color-mix(in srgb, var(--color-text) 45%, transparent);
   border-radius: 50%;
 }
 
@@ -415,5 +465,22 @@
   /* Dismiss stays in the card's corner, as on a wide window, not just after the title. */
   .checklist .welcome-actions {
     margin-inline-start: auto;
+  }
+}
+
+/* A short window (about 600px tall): the welcome's mark and the column's air go, so the whole list of
+   languages fits above the foot instead of running on under its fade. */
+@media (max-height: 700px) {
+  .onboard[data-step='welcome'] .onboard-mark {
+    display: none;
+  }
+
+  .onboard .onboard-column,
+  .onboard[data-step='welcome'] .onboard-column {
+    padding-top: var(--space-4);
+  }
+
+  .onboard-language-option {
+    min-height: 40px;
   }
 }

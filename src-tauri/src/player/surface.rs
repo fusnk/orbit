@@ -9,6 +9,9 @@
 //!
 //! On Linux, GTK composites a GLArea underneath WebKitGTK in the same window;
 //! see surface/linux.rs. The Windows implementation below stays independent.
+//!
+//! On macOS, as on Linux, mpv renders through its render API into a view of
+//! Orbit's, a Core Animation OpenGL layer kept beneath the WebView; see surface/macos.rs.
 
 #[cfg(windows)]
 mod imp {
@@ -57,7 +60,11 @@ mod imp {
 #[path = "surface/linux.rs"]
 mod imp;
 
-#[cfg(all(not(windows), not(target_os = "linux")))]
+#[cfg(target_os = "macos")]
+#[path = "surface/macos.rs"]
+mod imp;
+
+#[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
 mod imp {
     use std::ffi::c_void;
 

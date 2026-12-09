@@ -8,6 +8,7 @@ export const pstreamPages: Catalog<typeof source> = {
   'pages.open.imdb': "在 IMDb 上打开",
   'pages.open.tmdb': "在 TMDB 上打开",
   'pages.open.letterboxd': "在 Letterboxd 上打开",
+  'pages.open.on': '在其他网站上打开…',
   'pages.undo': "撤销",
   'pages.shortcut.save-card': "将焦点影片保存到我的片库",
   'pages.cards.actions': "卡片快捷操作",

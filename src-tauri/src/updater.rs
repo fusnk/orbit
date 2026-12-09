@@ -97,6 +97,16 @@ pub enum Outcome {
     Busy,
     Downloading { version: String },
     Ready { version: String },
+    /// The latest release has no build for this computer yet (a Mac, until Mac
+    /// releases join the feed): nothing to download, and not a failure.
+    NoBuild,
+}
+
+/// What the feed says.
+enum Found {
+    Update(Box<Update>),
+    Nothing,
+    NoBuild,
 }
 
 /// Whether the configured key is a real one (not empty, not the placeholder).
@@ -160,16 +170,21 @@ async fn check(app: &AppHandle) -> Result<Outcome, String> {
         return Ok(Outcome::Busy);
     }
     match find(app).await {
-        Ok(Some(update)) => {
+        Ok(Found::Update(update)) => {
+            let update = *update;
             let version = update.version.clone();
             diagnostics::info(&format!("updates: downloading {version}"));
             let app = app.clone();
             tauri::async_runtime::spawn(async move { download(app, update).await });
             Ok(Outcome::Downloading { version })
         }
-        Ok(None) => {
+        Ok(Found::Nothing) => {
             updates.busy.store(false, Ordering::SeqCst);
             Ok(Outcome::UpToDate)
+        }
+        Ok(Found::NoBuild) => {
+            updates.busy.store(false, Ordering::SeqCst);
+            Ok(Outcome::NoBuild)
         }
         Err(e) => {
             updates.busy.store(false, Ordering::SeqCst);
@@ -178,7 +193,7 @@ async fn check(app: &AppHandle) -> Result<Outcome, String> {
     }
 }
 
-async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
+async fn find(app: &AppHandle) -> Result<Found, String> {
     let handle = app.clone();
     let updater = app
         .updater_builder()
@@ -188,13 +203,27 @@ async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
         .on_before_exit(move || crate::shutdown(&handle))
         .build()
         .map_err(|e| e.to_string())?;
-    let update = updater.check().await.map_err(|e| e.to_string())?;
+    let update = match updater.check().await {
+        Ok(update) => update,
+        // The release has no file for this computer: asking again in an hour won't change
+        // that, so it counts as a check, and Settings says so instead of "Couldn't check".
+        // One target asked for, or (as a Mac build asks) several, none of them in the release.
+        Err(tauri_plugin_updater::Error::TargetNotFound(_) | tauri_plugin_updater::Error::TargetsNotFound(_)) => {
+            diagnostics::info("updates: the latest release has no build for this computer");
+            save_check_time(app, now_ms());
+            return Ok(Found::NoBuild);
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     // With an update found, the check counts once its download ends (see
     // `download`): quitting mid-download then checks again at the next start.
-    if update.is_none() {
-        save_check_time(app, now_ms());
+    match update {
+        Some(update) => Ok(Found::Update(Box::new(update))),
+        None => {
+            save_check_time(app, now_ms());
+            Ok(Found::Nothing)
+        }
     }
-    Ok(update)
 }
 
 fn save_check_time(app: &AppHandle, at: i64) {
@@ -307,6 +336,13 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_build_for_this_computer_reaches_settings_by_name() {
+        // src/app/updates.ts matches on this exact state.
+        assert_eq!(serde_json::to_value(Outcome::NoBuild).unwrap(), json!({ "state": "no-build" }));
+        assert_eq!(serde_json::to_value(Outcome::UpToDate).unwrap(), json!({ "state": "up-to-date" }));
+    }
 
     #[test]
     fn the_placeholder_key_turns_updates_off() {

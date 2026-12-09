@@ -18,7 +18,7 @@ export const calendar: Catalog<typeof source> = {
   'calendar.films.error': 'Impossible de charger les dates de sortie des films.',
   // My Library → Release Radar.
   'radar.eyebrow': 'Radar des sorties',
-  'radar.heading': 'Votre prochaine obsession arrive dans',
+  'radar.heading': 'Votre prochaine obsession arrive bientôt',
   'radar.subtitle': 'Nouveaux épisodes et films, jour après jour : des séries que vous suivez à ce dont tout le monde va parler.',
   'radar.scope.label': 'Sorties à afficher',
   'radar.scope.for-you': 'Pour vous',

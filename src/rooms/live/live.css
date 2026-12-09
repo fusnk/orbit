@@ -31,7 +31,8 @@
   align-self: start;
   position: sticky;
   top: var(--space-4);
-  max-height: calc(100vh - 160px);
+  /* The page area (100cqb, .outlet in styles.css), less the page's head above the list. */
+  max-height: calc(100cqb - 100px);
   overflow-y: auto;
   /* Room for the focus ring, which the scroll box would otherwise clip. */
   padding: 4px;
@@ -163,9 +164,46 @@
 }
 
 .live-list {
+  container: live-list / inline-size;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* The channels are one list on one surface, split by hairlines as a guide is, not a stack of framed cards. */
+.live-list[role='list'] {
+  gap: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+}
+
+.live-list[role='list'] > .live-item {
+  border-radius: 0;
+  background: none;
+}
+
+/* (A row being dragged over keeps its accent line above or below.) */
+.live-list[role='list'] > .live-item:not(.drop-before, .drop-after) {
+  box-shadow: none;
+}
+
+.live-list[role='list'] > .live-item + .live-item {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.live-list[role='list'] > .live-item:first-child {
+  border-start-start-radius: var(--radius-lg);
+  border-start-end-radius: var(--radius-lg);
+}
+
+.live-list[role='list'] > .live-item:last-child {
+  border-end-start-radius: var(--radius-lg);
+  border-end-end-radius: var(--radius-lg);
+}
+
+.live-list[role='list'] > .live-item:is(:hover, :focus-within) {
+  background: var(--color-surface-raised);
 }
 
 .live-group-skeleton {
@@ -196,7 +234,7 @@
 
 .live-row {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 260px);
+  grid-template-columns: 56px minmax(0, 22rem) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-4);
   padding: 10px 14px;
@@ -235,15 +273,80 @@
 }
 
 .live-now,
-.live-next {
+.live-next > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-sm);
 }
 
+/* Lined up with the name and programme beside it: a small line, then the title (the bar and time left have no
+   partner: the padding stands in for their line). */
+.live-next {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-block-end: 15px;
+}
+
+.live-next > .live-next-when {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.live-next > .live-next-title {
+  color: var(--color-text-muted);
+}
+
+/* Too narrow for what's on next beside what's on now (a rail and the groups beside it at a small window): the
+   window-width rule below missed it, and the next title was squeezed to "W…". */
+@container live-list (max-width: 40rem) {
+  .live-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .live-next {
+    display: none;
+  }
+}
+
+/* What's on: its bar, then how long is left. */
+.live-on {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.live-left {
+  flex: none;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.live-group-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-group-label .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-accent);
+}
+
 .live-progress {
   display: block;
+  flex: 0 1 220px;
   width: min(220px, 100%);
   height: 3px;
   border-radius: 2px;
@@ -396,6 +499,44 @@
   box-shadow: var(--strip-ring);
 }
 
+/* A narrow guide (a small window, or a 150% scale at the smallest window): the name, the time line
+   and Search for it don't fit on one line, and the time line, squeezed between them, was cut to "On now · unti…".
+   The time line takes a line of its own under the name, and the description one line. Same height, so the grid
+   still doesn't move under the mouse. (A size container is also the containing block for anything fixed inside
+   it: nothing in the guide is.) */
+.guide {
+  container: guide / inline-size;
+}
+
+@container guide (max-width: 32rem) {
+  /* 22 + 20 + 20 and two 2px gaps: the box's 66px inside its padding, as the wide layout's two rows. */
+  .guide-detail:has(> .guide-detail-when) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 22px 20px 20px;
+    row-gap: 2px;
+  }
+
+  .guide-detail-when {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    line-height: 20px;
+  }
+
+  /* Kept to its own line: at its usual height it reached down over the time line's end. */
+  .guide-search {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: center;
+    block-size: 24px;
+    padding-block: 0;
+  }
+
+  .guide-detail-desc {
+    grid-row: 3;
+    -webkit-line-clamp: 1;
+  }
+}
+
 .guide-detail-title,
 .guide-detail-when {
   overflow: hidden;
@@ -434,7 +575,8 @@
 
 .guide-scroller {
   position: relative;
-  max-height: calc(100vh - 300px);
+  /* The page area (100cqb, .outlet in styles.css), less the page's head and the programme's details above it. */
+  max-height: calc(100cqb - 240px);
   overflow: auto;
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -588,7 +730,7 @@
 }
 
 .guide-cell-time {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
@@ -607,6 +749,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+/* No TV provider yet: nothing to switch between or search (index.ts). */
+.live-tools[hidden] {
+  display: none;
 }
 
 .live-tools .button[hidden] {
@@ -634,11 +781,12 @@
 
 /* The hint shown before a programme is chosen uses the whole box, and ends
    in an ellipsis rather than a half-cut line when a narrow window wraps it
-   past the box's three lines. */
+   past the box's three lines. In the middle of the box, not at its top over an empty strip. */
 .guide-detail > .muted:only-child {
   display: -webkit-box;
   grid-column: 1 / -1;
   grid-row: 1 / -1;
+  align-self: center;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;

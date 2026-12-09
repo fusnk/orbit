@@ -15,6 +15,7 @@
 
 mod align;
 mod audio;
+mod hash;
 mod mkv;
 mod source;
 mod subs;
@@ -29,7 +30,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::mpv::Mpv;
-use super::{LIBMPV, MAX_SUBTITLE_BYTES, PlayerState, clean_label};
+use super::{MAX_SUBTITLE_BYTES, PlayerState, clean_label};
 
 const EVENT: &str = "player://sync";
 /// Tracks looked through at most (a file with more is unusual).
@@ -173,6 +174,17 @@ fn has_text_subtitles(mpv: &Mpv) -> bool {
     })
 }
 
+/// The timing of the video's own text subtitles, read from its index (a few small reads), if it has any.
+async fn embedded_timings(mpv: &Mpv, media: Option<&Media>) -> Option<Vec<(i64, i64)>> {
+    if !has_text_subtitles(mpv) {
+        return None;
+    }
+    match media? {
+        Media::Web(url) => mkv::subtitle_timings(&mut source::Web::new(url).ok()?).await.ok(),
+        Media::File { path, .. } => mkv::subtitle_timings(&mut source::File(path.clone())).await.ok(),
+    }
+}
+
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) || text.len() > MAX_SUBTITLE_BYTES * 2 {
         return None;
@@ -271,23 +283,12 @@ async fn sync(app: &AppHandle, state: &PlayerState, this: Run<'_>, audio: bool, 
     }
 
     // The reference: the video's own subtitles if it has any (cheap), else its speech (local files only).
-    let mut reference = None;
-    if has_text_subtitles(&mpv) {
-        reference = match &media {
-            Some(Media::Web(url)) => match source::Web::new(url) {
-                Ok(mut web) => mkv::subtitle_timings(&mut web).await.ok(),
-                Err(_) => None,
-            },
-            Some(Media::File { path, .. }) => mkv::subtitle_timings(&mut source::File(path.clone())).await.ok(),
-            None => None,
-        }
-        .map(|spans| (spans, false));
-    }
+    let mut reference = embedded_timings(&mpv, media.as_ref()).await.map(|spans| (spans, false));
     if reference.is_none()
         && audio
         && let Some(Media::File { path, .. }) = &media
     {
-        let library = app.path().resource_dir().map_err(|_| SyncError::NoReference)?.join(LIBMPV);
+        let library = app.path().resource_dir().map(|r| super::libmpv_in(&r)).map_err(|_| SyncError::NoReference)?;
         let cache = app.path().app_cache_dir().map_err(|_| SyncError::NoReference)?.join("subsync");
         // Left over from a run cut short (the app closed mid-way).
         let _ = std::fs::remove_dir_all(&cache);
@@ -343,6 +344,83 @@ async fn sync(app: &AppHandle, state: &PlayerState, this: Run<'_>, audio: bool, 
     super::add_subtitle_hex(&mpv, &bytes, &name, chosen.lang.as_deref())?;
     synced.track = mpv.get_string("sid").and_then(|s| s.parse().ok());
     Ok(synced)
+}
+
+/// Subtitles checked at most per ask: each is downloaded and lined up (about a second).
+const MAX_CHECKS: usize = 5;
+/// Each third of a subtitle must have at least this share of its lines start with
+/// one of the video's own (see `align::fit`) for it to count as made for this cut.
+/// Made for it, nearly all do; another cut's or film's, about one in five.
+const MIN_FIT: f64 = 0.5;
+
+/// How a subtitle an addon offers fits the video playing (see `player_check_subtitles`).
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    url: String,
+    /// "in-sync": timed for this video as it is. "fits": made for it, off by one shift
+    /// (or a frame rate) that syncing corrects. "mismatch": for another cut or video.
+    /// "unknown": it couldn't be read or has too few lines to tell.
+    verdict: &'static str,
+    /// The shift that lines it up, in seconds; positive is later.
+    shift: f64,
+}
+
+fn verdict(fit: &align::Fit) -> &'static str {
+    if fit.thirds.iter().any(|&t| t < MIN_FIT) {
+        "mismatch"
+    } else if fit.shift_ms.abs() < NEGLIGIBLE_MS && fit.scale == 1.0 {
+        "in-sync"
+    } else {
+        "fits"
+    }
+}
+
+/// Tests addon subtitles (their addresses, best first) against the video's
+/// own subtitles before one is shown, as a sync would, without adding any to
+/// mpv. Only for a video with text subtitles of its own: "no-reference"
+/// otherwise, and "cancelled" if another file opens meanwhile.
+#[tauri::command]
+pub async fn player_check_subtitles(state: State<'_, PlayerState>, urls: Vec<String>) -> Result<Vec<Check>, String> {
+    let opens = state.opens.load(Ordering::SeqCst);
+    let current = || opens == state.opens.load(Ordering::SeqCst);
+    let mpv = state.engine.lock().ok().and_then(|e| e.as_ref().map(|e| e.mpv.clone())).ok_or(SyncError::NoReference.code())?;
+    let media = state.media.lock().ok().and_then(|m| m.clone());
+    let reference = Arc::new(embedded_timings(&mpv, media.as_ref()).await.ok_or(SyncError::NoReference.code())?);
+    let mut checks = Vec::new();
+    for url in urls.into_iter().filter(|u| u.starts_with("https://") || u.starts_with("http://")).take(MAX_CHECKS) {
+        if !current() {
+            return Err(SyncError::Cancelled.code().to_string());
+        }
+        let fit = match subtitle_bytes(&url, media.as_ref()).await {
+            Ok(raw) => {
+                let reference = reference.clone();
+                tauri::async_runtime::spawn_blocking(move || align::fit(&reference, &subs::Subtitle::parse(&raw).ok()?.spans()).ok()).await.ok().flatten()
+            }
+            Err(_) => None,
+        };
+        let (verdict, shift) = fit.map_or(("unknown", 0.0), |f| (verdict(&f), f.shift_ms as f64 / 1000.0));
+        checks.push(Check { url, verdict, shift });
+    }
+    if !current() {
+        return Err(SyncError::Cancelled.code().to_string());
+    }
+    Ok(checks)
+}
+
+/// How long the hash may take before the subtitle addons are asked without it.
+const HASH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The OpenSubtitles hash and size of a web stream (see hash.rs), for the
+/// subtitle addons to match subtitles made for this exact file. `None` when
+/// the server doesn't serve parts of the file or doesn't answer in time.
+/// Errors never carry the address (it can hold a debrid token).
+#[tauri::command]
+pub async fn player_video_hash(url: String) -> Result<Option<(String, u64)>, String> {
+    match tokio::time::timeout(HASH_TIMEOUT, hash::web_hash(&url)).await {
+        Ok(Ok(found)) => Ok(Some(found)),
+        _ => Ok(None),
+    }
 }
 
 impl From<String> for SyncError {
@@ -446,6 +524,19 @@ mod tests {
         assert!(flag.load(Ordering::SeqCst) && !newer.load(Ordering::SeqCst) && second == first + 1);
         syncs.cancel();
         assert!(newer.load(Ordering::SeqCst) && syncs.run.load(Ordering::SeqCst) != second);
+    }
+
+    #[test]
+    fn tells_a_subtitle_for_this_cut_from_one_for_another() {
+        let fit = |shift_ms, scale, thirds| align::Fit { shift_ms, scale, thirds };
+        assert_eq!(verdict(&fit(20, 1.0, [0.9, 0.95, 0.85])), "in-sync");
+        assert_eq!(verdict(&fit(-2300, 1.0, [0.9, 0.95, 0.85])), "fits");
+        assert_eq!(verdict(&fit(0, 25.0 / 23.976, [0.9, 0.95, 0.85])), "fits");
+        // Lines up at the start only: an extra scene later on.
+        assert_eq!(verdict(&fit(0, 1.0, [0.95, 0.55, 0.1])), "mismatch");
+        assert_eq!(verdict(&fit(0, 1.0, [0.2, 0.15, 0.2])), "mismatch");
+        let json = serde_json::to_value(Check { url: "https://a/b.srt".into(), verdict: "fits", shift: -2.3 }).unwrap();
+        assert_eq!(json, serde_json::json!({"url": "https://a/b.srt", "verdict": "fits", "shift": -2.3}));
     }
 
     #[test]

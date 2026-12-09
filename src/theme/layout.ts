@@ -51,7 +51,8 @@ export const NAV_LABEL_MAX = 24;
 /** More than Orbit has pages, and few enough to keep a saved layout small. */
 const MAX_ITEMS = 24;
 
-export const DEFAULT_NAV_LAYOUT: NavLayout = { position: 'top', side: 'start', align: 'center', place: 'bottom', items: [] };
+/** A new install's: Orbit Arc's bar (theme/looks.ts). A top bar or pill picked later starts centred, the pill at the bottom. */
+export const DEFAULT_NAV_LAYOUT: NavLayout = { position: 'arc', side: 'start', align: 'center', place: 'bottom', items: [] };
 
 /** Printable, single-line and short; null when nothing's left. */
 export function cleanLabel(value: unknown): string | null {

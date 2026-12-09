@@ -7,7 +7,7 @@ vi.mock('../components/toast', () => ({ toast: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
 import { loadMeta } from '../catalog/service';
 import type { Episode, Title } from '../catalog/titles';
-import { alertItems, CHECK_INTERVAL_MS, checkIfOverdue, checkNewEpisodes, followedSeries, freshEpisodes, loadAlerts, markAllRead, parsePrefs, setAlertPrefs, toastsFor, unreadAlerts } from './alerts';
+import { alertItems, CHECK_INTERVAL_MS, checkIfOverdue, checkNewEpisodes, followedSeries, freshEpisodes, loadAlerts, markAllRead, markRead, parsePrefs, setAlertPrefs, toastsFor, unreadAlerts } from './alerts';
 import { loadLibrary } from './library';
 import { loadWatch, recordProgress, setEpisodeWatched } from './watch';
 
@@ -124,14 +124,23 @@ describe('checkNewEpisodes', () => {
     expect(unreadAlerts()).toBe(0);
   });
 
-  it('counts an announced episode as read once it is watched', async () => {
+  // The bell listed Dexter: Resurrection episodes already watched, with Play.
+  it('counts an announced episode as read, and no longer lists it, once it is watched', async () => {
     recordProgress(show, { season: 2, episode: ep(1, day(20)) }, 2000, 2400);
     await checkNewEpisodes(NOW);
     expect(unreadAlerts()).toBe(2);
     setEpisodeWatched(show, 2, ep(2, day(3)), true);
     expect(unreadAlerts()).toBe(1);
-    expect(alertItems().find((i) => i.videoId === 'tt9:2:2')?.read).toBe(true);
+    expect(alertItems().map((i) => i.videoId)).not.toContain('tt9:2:2');
     expect((settingsStore.get('alerts.seen.p1') as { items: { videoId: string; read: boolean }[] }).items.find((i) => i.videoId === 'tt9:2:2')?.read).toBe(true);
+  });
+
+  it('no longer lists an episode opened from the bell (read) once it has been watched', async () => {
+    recordProgress(show, { season: 2, episode: ep(1, day(20)) }, 2000, 2400);
+    await checkNewEpisodes(NOW);
+    markRead('tt9:2:3');
+    setEpisodeWatched(show, 2, ep(3, day(1)), true);
+    expect(alertItems().map((i) => i.videoId)).toEqual(['tt9:2:2']);
   });
 
   it('shows system notifications for episodes found after the first check when asked', async () => {

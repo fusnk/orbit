@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': "Fragmanları otomatik oynat",
   'quick.trailers-partly': "Yalnızca yapım sayfalarında veya banner’larda açık. Açınca fragmanlar her ikisinde de oynar.",
   'quick.skip-intros': "Girişleri otomatik atla",
+  'quick.holiday': "Bayram efektleri",
+  'quick.holiday-hint': "Kar, logonun yanındaki simge ve Ana sayfadaki bayram filmleri.",
   'quick.all-settings': "Tüm ayarlar",
   'quick.chip': "Geçmiş duraklatıldı",
   'quick.chip-label': "İzleme geçmişi duraklatıldı. Hızlı ayarları aç",

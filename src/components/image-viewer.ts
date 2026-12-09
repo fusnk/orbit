@@ -17,6 +17,8 @@ export function openImageViewer(images: readonly string[], start: number, label:
   let index = Math.min(Math.max(start, 0), images.length - 1);
 
   const picture = h('img', { class: 'image-viewer-img', alt: '', decoding: 'async' });
+  // Said in place of a picture that won't load (its host down, or offline), which would otherwise leave the screen blank.
+  const failed = h('p', { class: 'image-viewer-failed', role: 'status' });
   const counter = h('span', { class: 'image-viewer-count', 'aria-live': 'polite' });
   const button = (name: 'chevronLeft' | 'chevronRight' | 'close', title: string, action: () => void) => {
     const b = h('button', { class: 'image-viewer-button', title, 'aria-label': title }, icon(name));
@@ -37,16 +39,21 @@ export function openImageViewer(images: readonly string[], start: number, label:
     'div',
     { class: 'image-viewer', role: 'dialog', 'aria-modal': 'true', 'aria-label': label },
     picture,
+    failed,
     h('div', { class: 'image-viewer-bar' }, several ? prev : '', several ? counter : '', several ? next : '', closeButton),
   );
 
   function show(i: number): void {
     index = i;
     picture.classList.remove('loaded');
+    failed.textContent = '';
     picture.src = images[i]!;
     counter.textContent = t('titles.detail.media-position', { number: i + 1, count: images.length });
   }
   picture.addEventListener('load', () => picture.classList.add('loaded'));
+  picture.addEventListener('error', () => {
+    failed.textContent = t('titles.detail.media-failed');
+  });
 
   // Left and right step through the images (in reading order), before spatial navigation sees them.
   overlay.addEventListener('keydown', (event) => {

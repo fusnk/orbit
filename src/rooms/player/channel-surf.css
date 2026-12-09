@@ -12,7 +12,7 @@
 .surf-card {
   position: absolute;
   left: var(--space-6);
-  bottom: 124px;
+  bottom: var(--player-clear, 124px);
   display: flex;
   align-items: center;
   gap: var(--space-4);
@@ -132,12 +132,12 @@
   color: #a8a29c;
 }
 
-/* The channel list: a card down the left, clear of the bar and the right-hand panel. */
+/* The channel list: a card down the left, clear of the bars (as tall as each player's are) and the right-hand panel. */
 .surf-panel {
   position: absolute;
   left: var(--space-6);
-  top: 72px;
-  bottom: 124px;
+  top: calc(var(--player-top-clear, 88px) + var(--space-2));
+  bottom: var(--player-clear, 124px);
   display: flex;
   flex-direction: column;
   width: min(380px, calc(100% - 48px));

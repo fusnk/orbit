@@ -16,7 +16,11 @@ describe('heldKeys', () => {
   });
 
   it('ignores stick drift and other buttons', () => {
-    expect(heldKeys(pad([2, 9], [0.3, -0.4, 0, 0])).size).toBe(0);
+    expect(heldKeys(pad([2, 4, 5], [0.3, -0.4, 0, 0])).size).toBe(0);
+  });
+
+  it('reads Start (Menu) as its own key, for the command palette', () => {
+    expect([...heldKeys(pad([9], []))]).toEqual(['Start']);
   });
 
   it('reads the left stick along its stronger axis', () => {

@@ -23,14 +23,18 @@ Query parameters (all optional, combine freely):
 | --- | --- |
 | `room` | `home`, `movies`, `series`, `anime`, `explore` (Discover), `live`, `search`, `library`, `downloads`, `addons`, `settings` |
 | `title` | a sample title's name or id to open its page, e.g. `title=The Last Harbor`, `title=Blackwater County` (after `room`) |
-| `look` | a Look from `src/theme/looks.ts`: `orbit`, `crimson`, `marquee`, `premiere`, `glass`, `aurora`, `couch`, `afterglow`, `arc` |
+| `look` | a Look from `src/theme/looks.ts`: `arc`, `crimson`, `premiere`, `glass`, `afterglow` (`setups.ts` has the side menu, the rail, the bottom pill, the top bar and Orbit at its largest as `set.` queries) |
 | `theme` | a colour theme from `src/theme/palette.ts`, e.g. `light`, `sky` (light) or `midnight`, `amoled` (dark); applied after `look` |
 | `lang` | a language id from `src/i18n`, e.g. `de`, `ja`, `ar` (right to left) |
 | `set.<key>` | any setting as JSON, merged into one set above, e.g. `set.appearance={"motion":"reduce","heroStyle":"cinematic"}` |
 | `profile` | the profile the app starts as: `main` (Sam, the default) or `kids` (a Kids content limit) |
 | `signed-in` | (no value) Stremio, AniList, Jellyfin, Plex, Real-Debrid and TorBox answer as signed in, with made-up accounts |
 | `updates` | (no value) the build updates itself: Check for updates finds Orbit 9.9.9 downloading; its outcome comes from `emit('update-ready' / 'update-failed', { version })` |
+| `streams-early` | `<days>` TVmaze has every show's episodes out that many days before the addon's date, with no time of day (a show that streams before its TV airing); needs `set.alerts.air-times=true` |
+| `no-genres` | (no value) no title has genres, from its addon or TMDB |
 | `fresh` | (no value) a new install: one profile named "Me", only the built-in addons, no TMDB key, nothing watched or saved, never set up, so first-run setup opens over Home |
+| `sign-ins` | (no value) a backup from another computer was restored: Settings → General lists six things to sign in to again (Dismiss leaves the Plex server, which can't be opened here) |
+| `rewatch` | (no value) also Signal Lost, watched to the end, its first episode played again and stopped at 88% (short of the 90% that finishes it) |
 
 `window.orbitTest` helpers:
 
@@ -78,6 +82,10 @@ For unhappy paths, add any of these (they combine with the parameters above):
 | --- | --- |
 | `offline` | `navigator.onLine` is false, every command that reaches the network fails as Rust's does with no network (TMDB's with `err.tmdb.unreachable`; Live TV's saved channels and guide still answer), and pictures don't load |
 | `no-art` | Every picture fails to load (a dead CDN), everything else works |
+| `slow-art=<ms>` | Every backdrop arrives that long after it's asked for (as on slow Wi-Fi), from once the start page has settled |
+| `slow-cards=<ms>` | Likewise every other picture (posters, logos, episode stills) |
+| `full-art` | A title's full details name its backdrop by another address than its catalog preview (as Cinemeta's catalog and TMDB's details do) |
+| `trailer=<address>` | Every title's details list a trailer and `trailer_preview` answers that video (a page address, e.g. a WebM under `tests/ui/`); turn trailers on with `set.video.hero-trailer=true` / `set.video.banner-trailers=true` |
 | `empty-profile` | Nothing watched, saved, rated, listed or downloaded |
 | `odd-titles` | Cinemeta's Popular (and search) starts with titles real catalogs send: one with only a name, a very long name, one unbroken word, Arabic and Japanese names, a show with no episodes, one whose episodes have only numbers (and a season missing between), one with specials only (`app-data.ts` `oddTitles`) |
 | `addons-off=<key,…>` | Those installed addons are turned off, e.g. `addons-off=cinemeta` (then no addon can search) |
@@ -89,10 +97,11 @@ For unhappy paths, add any of these (they combine with the parameters above):
 
 Modes: `network`, `timeout`, `http` / `http:<status>`, `too-large`, `rate-limited`, `error` / `error:<text>` (a plain
 Rust error string), `junk` (not JSON, or the wrong JSON), `wrong-shape`, `empty` (empty lists), `null`, `hang` (never
-answers), `slow` / `slow:<ms>` (answers after a wait), `blocked` / `blocked:<reason>` (an address Rust refused: `redirect`,
-`scheme`, `local`), `storage` (the database couldn't be written or read), and for addon answers `repeat` (every title,
-source or subtitle listed twice) and `partial` (one broken entry among the good ones). Addon commands fail with an
-`AddonError`, others with a string.
+answers), `slow` / `slow:<ms>` (answers after a wait), `slow-error` / `slow-error:<ms>` (fails after a wait),
+`blocked` / `blocked:<reason>` (an address Rust refused: `redirect`, `scheme`, `local`), `storage` / `storage:<code>`
+(the database couldn't be written or read, or Rust's code for what couldn't be, e.g. `err.file.save`), and for addon
+answers `repeat` (every title, source or subtitle listed twice) and `partial` (one broken entry among the good ones).
+Addon commands fail with an `AddonError`, others with a string.
 
 Add an addon works: `addon_fetch_manifest` checks the address as Rust does (https, ends in `/manifest.json`, no query) and
 answers a made-up addon named after its host (one needing setup when the path has `/configure-me/`), and installing,

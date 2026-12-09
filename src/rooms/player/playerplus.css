@@ -298,7 +298,8 @@
   font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  transform: translateX(-50%);
+  /* Centred with `translate`: panel-in's `transform` would replace a centring transform and slide it in from the side. */
+  translate: -50% 0;
   pointer-events: none;
   animation: panel-in 160ms var(--ease);
 }
@@ -485,7 +486,8 @@
   font-size: 12px;
 }
 
-.cheat-keys kbd {
+.cheat-keys kbd,
+.hub-row-key {
   min-width: 24px;
   padding: 2px 7px;
   border-radius: 6px;
@@ -669,9 +671,22 @@
 }
 
 .dock-season-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   color: #958e87;
   font-variant-numeric: tabular-nums;
+}
+
+.dock-season-done {
+  display: inline-flex;
+  color: var(--color-accent-hi, var(--color-accent));
+}
+
+.dock-season-done .icon {
+  width: 12px;
+  height: 12px;
 }
 
 .dock-list {
@@ -822,4 +837,26 @@
 /* Under the subtitle heading, the fine − / + needs no label of its own. */
 .timing-perception + .panel-stepper {
   justify-content: flex-end;
+}
+
+/* A short window: the panel has room for the tiles and about one row. The tiles go flat (icon beside the
+   words) and the rows tighter, so more of the list shows. (The body's own scroll fade, scroll-fade.ts,
+   says there's more above or below: a mask here replaced it, and a list scrolled to the playing
+   episode cut its top row with no fade.) */
+@media (max-height: 760px) {
+  .hub-tile {
+    flex-direction: row;
+    align-items: center;
+    min-height: 0;
+    padding: 10px 12px;
+  }
+
+  .hub-tile-value {
+    -webkit-line-clamp: 1;
+  }
+
+  .hub-row {
+    min-height: 40px;
+    padding-block: 6px;
+  }
 }

@@ -102,6 +102,12 @@ pub enum Failure {
     /// Was downloaded, but its file is no longer where Orbit saved it (moved or deleted).
     Missing,
     Invalid,
+    /// A cloud (debrid) file no longer in the account.
+    CloudGone,
+    /// The debrid account's key was refused, or can't be read.
+    CloudSignedOut,
+    /// The debrid service asked Orbit to slow down.
+    CloudBusy,
 }
 
 impl From<rusqlite::Error> for Failure {
@@ -435,10 +441,7 @@ async fn job(app: &AppHandle, id: &str) -> Result<(), Failure> {
     // A cloud file's address names it; a fresh link is made now (one that
     // expired is made again when the download resumes). It's never stored.
     let source = if source.starts_with(crate::debrid::SCHEME) {
-        crate::debrid::resolve_download(app, &row.profile, &source).await.map_err(|e| match e {
-            crate::debrid::Unavailable::Gone => Failure::NotFound,
-            crate::debrid::Unavailable::Failed => Failure::Network,
-        })?
+        crate::debrid::resolve_download(app, &row.profile, &source).await?
     } else {
         source
     };

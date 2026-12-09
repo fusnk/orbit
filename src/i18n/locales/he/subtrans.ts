@@ -2,7 +2,7 @@ import type { subtrans as source } from '../en/subtrans';
 import type { Catalog } from '../types';
 
 export const subtrans: Catalog<typeof source> = {
-  'subtrans.settings.heading': 'תרגום כתוביות עם AI',
+  'subtrans.settings.heading': 'לתרגם כתוביות עם AI',
   'subtrans.settings.intro': 'מתרגם את הכתוביות שבצפייה לשפה אחרת, מתפריט הכתוביות של הנגן. הכתוביות החדשות מתווספות לצד המקוריות.',
   'subtrans.settings.enabled': 'תרגום כתוביות עם AI',
   'subtrans.settings.enabled-hint': 'מוסיף “תרגום ל…” לתפריט הכתוביות של הנגן. כבוי עד שמפעילים.',

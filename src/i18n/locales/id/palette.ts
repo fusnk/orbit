@@ -5,6 +5,7 @@ export const palette: Catalog<typeof source> = {
   'palette.label': 'Palet perintah',
   'palette.placeholder': 'Cari judul, pengaturan, add-on, dan tindakan',
   // Group headings
+  'palette.group.context': 'Judul ini',
   'palette.group.recent': 'Terbaru',
   'palette.group.suggested': 'Disarankan',
   'palette.group.yours': 'Milik Anda',
@@ -42,9 +43,14 @@ export const palette: Catalog<typeof source> = {
   'palette.action.install-addon': 'Pasang add-on…',
   'palette.action.addon-updates': 'Periksa pembaruan add-on',
   // The key hints along the bottom
+  'palette.context.library-add': 'Simpan untuk ditonton nanti',
+  'palette.context.library-remove': 'Hapus dari daftar Anda',
+  'palette.context.download': 'Simpan salinan untuk ditonton offline',
+  'palette.context.more': 'Pilih sumber, tambahkan ke daftar, dan lainnya',
   'palette.hint.move': 'Pindah',
   'palette.hint.open': 'Buka',
   'palette.hint.groups': 'Grup berikutnya',
+  'palette.hint.filter': 'Saring',
   'palette.hint.close': 'Tutup',
   // Other words people may type for each Settings category
   'palette.keywords.general': 'bahasa mulai buka tutup jendela tray skala zoom gerakan efek aksesibilitas peringatan notifikasi cadangan pulihkan diagnostik log impor trakt letterboxd',

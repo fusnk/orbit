@@ -47,12 +47,6 @@
   --am-end: 0%;
 }
 
-/* TV: many sets crop the picture's edges (tv.css), so the type stays inside the safe area. */
-:root[data-tv='on'] .ambient-mode {
-  --am-edge-inline: max(clamp(40px, 5vw, 160px), calc(var(--tv-safe-inline) + var(--space-8)));
-  --am-edge-block: max(clamp(32px, 7vh, 128px), calc(var(--tv-safe-block) + var(--space-6)));
-}
-
 /* Waking: the room dims away and the picture eases back a touch, rather than
    blinking out (a scroll or a nudge of the mouse shouldn't feel abrupt). */
 .ambient-mode.leaving {

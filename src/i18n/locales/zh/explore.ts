@@ -148,6 +148,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': "上映时间",
   'explore.filters.any-time': "不限时间",
   'explore.filters.decade': "{decade} 年代",
+  'explore.filters.years-range': "{from}–{to} 年",
+  'explore.filters.years-since': "{year} 年以来",
+  'explore.filters.years-until': "{year} 年及以前",
   'explore.filters.year': "年份",
   'explore.filters.any-year': "不限年份",
   'explore.filters.certification': "分级",
@@ -163,4 +166,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': "清除筛选",
   'explore.filters.empty': "没有符合这些筛选条件的内容",
   'explore.filters.empty-detail': "试着放宽或清除部分条件。",
+  'explore.for-you.title': '我们觉得你会喜欢',
+  'explore.platforms.title': '按平台浏览',
+  'explore.themes.label': '主题栏目，第 {n} 部分',
+  'explore.talked-about.title': '大家都在聊',
 };

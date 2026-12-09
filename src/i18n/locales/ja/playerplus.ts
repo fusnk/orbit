@@ -75,6 +75,8 @@ export const playerplus: Catalog<typeof source> = {
   'playerplus.keys.number-jump-keys': '0 – 9',
   'playerplus.keys.hold-boost': '押している間2×で再生',
   'playerplus.keys.hold-boost-keys': '{key}を長押し',
+  'playerplus.keys.channel-previous': '前のチャンネル',
+  'playerplus.keys.channel-next': '次のチャンネル',
 
   // Lock
   'playerplus.lock.action': 'コントロールをロック',

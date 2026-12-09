@@ -81,6 +81,26 @@ describe('matching between episodes', () => {
   });
 });
 
+describe('only a confirmed intro is offered', () => {
+  // Dexter: Resurrection S2E3: one 56-second jump forward from 7:49 in an earlier episode put an
+  // "Intro" band at 7:39 to 8:45, while the real opening credits played at 2:09.
+  it('a single skip is not offered in later episodes', () => {
+    expect(learnedFor([['tt33043892', 468.8, 525.2, 1]], 'tt33043892')).toBeUndefined();
+  });
+
+  it('the same intro skipped in two episodes is', () => {
+    const once = learnIntro([], 'tt1', { start: 60, end: 150 });
+    expect(learnedFor(once, 'tt1')).toBeUndefined();
+    expect(learnedFor(learnIntro(once, 'tt1', { start: 62, end: 151 }), 'tt1')).toEqual({ start: 62, end: 151 });
+  });
+
+  it('a confirmed intro an odd skip makes less sure is still offered until it is down to one', () => {
+    const lessSure = learnIntro([['tt1', 60, 150, 3]], 'tt1', { start: 400, end: 460 });
+    expect(learnedFor(lessSure, 'tt1')).toEqual({ start: 60, end: 150 });
+    expect(learnedFor(learnIntro(lessSure, 'tt1', { start: 400, end: 460 }), 'tt1')).toBeUndefined();
+  });
+});
+
 describe('reading what was saved', () => {
   it('keeps valid entries in order, the newest of a duplicate', () => {
     expect(

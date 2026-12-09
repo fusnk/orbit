@@ -76,3 +76,12 @@ describe('watch history', () => {
     expect(filterHistory(entries, '')).toHaveLength(2);
   });
 });
+
+describe('a season marked watched at once', () => {
+  it('lists its episodes newest first by number, so the show reads E1 … E12 oldest first', () => {
+    const when = at(20);
+    const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => episode(show, 1, n, when));
+    const [entry] = historyEntries(rows);
+    expect(entry!.rows.map((r) => r.episode)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  });
+});

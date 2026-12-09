@@ -6,6 +6,7 @@ export const pstreamPages = {
   'pages.open.imdb': 'Open on IMDb',
   'pages.open.tmdb': 'Open on TMDB',
   'pages.open.letterboxd': 'Open on Letterboxd',
+  'pages.open.on': 'Open on…',
   'pages.undo': 'Undo',
   'pages.shortcut.save-card': 'Save the focused title to My Library',
   'pages.cards.actions': 'Quick actions on cards',

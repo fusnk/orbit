@@ -75,8 +75,8 @@ function unitsOf(body: HTMLElement, entries: readonly SettingsEntry[]): Map<HTML
 
 /**
  * Folds `category`'s advanced rows inside `body` (its panel), now and
- * whenever the panel redraws. `refresh` re-reads which rows are changed
- * (each time the category is shown).
+ * whenever the panel redraws. `refresh` lets go of rows shown last visit
+ * only for being changed then (each time the category is shown).
  */
 export function foldAdvanced(body: HTMLElement, category: string): { refresh(): void } {
   const entries = advancedEntries(category);
@@ -213,28 +213,42 @@ export function foldAdvanced(body: HTMLElement, category: string): { refresh(): 
     name?.after(h('span', { class: 'setting-changed' }, t('settings.fold.changed')));
   }
 
+  const read = () =>
+    changedRows(category).then((now) => {
+      changed = new Set([...now].filter((label) => prefs.some((p) => p.label === label)));
+    });
   let timer: number | undefined;
-  function refresh(keep = false): void {
+  /** Reads which rows are changed again, a moment after a save (several often come together). */
+  function reread(): void {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      void changedRows(category).then((now) => {
-        changed = new Set([...now].filter((label) => prefs.some((p) => p.label === label)));
-        if (!keep) kept = new Set();
-        apply();
-      });
-    }, 60);
+    timer = window.setTimeout(() => void read().then(apply), 60);
   }
 
   const observer = new MutationObserver(apply);
   observer.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   document.addEventListener(SETTING_SAVED, (event) => {
     const key = (event as CustomEvent<string>).detail;
-    if (key !== SHOW_ALL_KEY && prefs.some((pref) => affects(pref, key))) refresh(true);
+    if (key !== SHOW_ALL_KEY && prefs.some((pref) => affects(pref, key))) reread();
   });
   folds.set(body, { apply });
+  // Kept unseen until it's known which rows are changed: folded at first, they'd pop in a moment later and
+  // push the rest of the page down. Unseen, not hidden, so a link into the page can still focus its control.
+  body.dataset.folding = '';
   apply();
-  refresh();
-  return { refresh: () => refresh() };
+  void read()
+    .catch(() => {})
+    .finally(() => {
+      delete body.dataset.folding;
+      apply();
+    });
+  // Shown again: rows kept for the last visit fold now, before the page is seen. `changed` is
+  // up to date (each save re-reads it), so nothing needs reading first.
+  return {
+    refresh: () => {
+      kept = new Set();
+      apply();
+    },
+  };
 }
 
 /**

@@ -77,6 +77,8 @@ export const playerplus: Catalog<typeof source> = {
   'playerplus.keys.number-jump-keys': '0 – 9',
   'playerplus.keys.hold-boost': 'Dvojnásobná rychlost, dokud držíte',
   'playerplus.keys.hold-boost-keys': 'Podržet {key}',
+  'playerplus.keys.channel-previous': 'Předchozí kanál',
+  'playerplus.keys.channel-next': 'Další kanál',
 
   // Zámek
   'playerplus.lock.action': 'Zamknout ovládání',

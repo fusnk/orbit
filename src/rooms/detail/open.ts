@@ -6,7 +6,7 @@ import { loadQueue } from '../../library/queue';
 import { createDetail } from './index';
 import { pageLeft } from './page-left';
 import { openStreams, playTitle } from './streams';
-import { nextEpisode, nothingAired, shuffleTitle, titleMenu } from './title-actions';
+import { blockItem, nextEpisode, nothingAired, shuffleTitle, titleMenu } from './title-actions';
 
 /** How every page opens a title, plays it, and attaches the shared title menu. */
 export function titleHandlers(ctx: RoomContext) {
@@ -39,6 +39,6 @@ export function titleHandlers(ctx: RoomContext) {
   // Right-click, the Menu key or Shift+F10 on any card opens the shared title menu.
   // `extra` adds page-specific items (e.g. "Remove from this list").
   const withMenu = (card: HTMLElement, title: Title, extra: MenuItem[] = []) =>
-    withContextMenu(card, () => [...titleMenu(title, { play: () => play(title), chooseSource: () => start(title, true), shuffle: () => void shuffleTitle(title, ctx), details: () => openDetail(title) }), ...extra]);
+    withContextMenu(card, () => [...titleMenu(title, { play: () => play(title), chooseSource: () => start(title, true), shuffle: () => void shuffleTitle(title, ctx), details: () => openDetail(title) }), ...extra, blockItem(title)]);
   return { openDetail, play, withMenu };
 }

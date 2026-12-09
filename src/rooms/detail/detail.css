@@ -31,14 +31,20 @@
   display: none;
 }
 
-/* …or the art's colour washed over the top of the page. */
-:root[data-detail-background='color'] .detail,
-:root[data-effects='reduced'][data-detail-background='blur'] .detail {
+/* …or the art's colour washed over the top of the window. On the same fixed layer as the blur, so it
+   runs up behind the title bar too: painted on the page, it began under the bar and drew a hard line
+   across the window there (plainest in November, the seasonal glow's amber in the bar over a blue wash). */
+:root[data-detail-background='color'] .detail-page-art,
+:root[data-effects='reduced'][data-detail-background='blur'] .detail-page-art {
+  display: block;
+  opacity: 1;
+  filter: none;
+  transform: none;
   background: linear-gradient(180deg, oklch(0.34 0.09 var(--hue) / 0.75) 0%, oklch(0.26 0.06 var(--hue) / 0.35) 50%, transparent 100%);
 }
 
-:root[data-detail-background='color'][data-theme='light'] .detail,
-:root[data-effects='reduced'][data-detail-background='blur'][data-theme='light'] .detail {
+:root[data-detail-background='color'][data-theme='light'] .detail-page-art,
+:root[data-effects='reduced'][data-detail-background='blur'][data-theme='light'] .detail-page-art {
   background: linear-gradient(180deg, oklch(0.86 0.07 var(--hue) / 0.8) 0%, oklch(0.9 0.04 var(--hue) / 0.4) 50%, transparent 100%);
 }
 
@@ -60,6 +66,12 @@
   container: detail-hero / inline-size;
 }
 
+/* No picture at all (index.ts settleHero): the Classic banner takes the title's own hue, as Search's art-less top
+   result does, rather than standing as a large empty dark slab. */
+.detail:not(.showcase) .detail-hero.artless {
+  background: hsl(var(--hue, 220) 30% 22%);
+}
+
 .detail-art {
   position: absolute;
   inset: 0;
@@ -68,9 +80,33 @@
   height: 100%;
   object-fit: cover;
   /* Wide windows crop the art's top and bottom; keep the upper part, where faces usually are. */
-  object-position: 50% 25%;
+  object-position: var(--art-focus);
   opacity: 0;
   transition: opacity var(--duration-hero) var(--ease);
+}
+
+/* The hero waits, dark, for the full details and their picture (index.ts HERO_WAIT_MS), then shows all at once:
+   the catalog's picture and plain name showed first and were swapped a moment later for the details' (often
+   another) backdrop and the logo, so each page seemed to open on the wrong hero. Hidden, not removed, so nothing
+   moves when it shows. */
+.detail.hero-pending :is(.detail-hero .detail-content, .detail-hero .pn-stage-body, .detail-hero .pn-about) {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* Then it fades in with the picture (index.ts `showHero`), rather than over a banner still dark for a moment. */
+.detail.hero-reveal .detail-hero :is(.detail-content, .pn-stage-body, .pn-about) {
+  animation: detail-hero-in 0.6s ease both;
+}
+
+@keyframes detail-hero-in {
+  from {
+    opacity: 0;
+  }
+}
+
+:root[data-motion='reduce'] .detail.hero-reveal .detail-hero :is(.detail-content, .pn-stage-body, .pn-about) {
+  animation: none;
 }
 
 .detail-art.loaded {
@@ -184,7 +220,9 @@
   gap: 6px;
 }
 
-.quality-badge {
+/* The title page's only (:where keeps the weight of the class alone): the player's badge (player.css) is styled
+   apart, and its sheet loading after this one gave these its bigger box and an 8px margin after each. */
+:where(.detail) .quality-badge {
   padding: 1px 6px;
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px rgba(236, 232, 227, 0.55);
@@ -206,6 +244,7 @@
   gap: 6px;
 }
 
+/* Genres as chips (Showcase's hero); the Classic hero writes them as links (.hero-tags). */
 .genre-chip {
   height: 28px;
   padding: 0 var(--space-3);
@@ -219,6 +258,91 @@
 
 .genre-chip:hover {
   background: rgba(255, 255, 255, 0.18);
+}
+
+/* Under the facts, one quieter line: the genres as links, where it streams, and the best copy its sources offer in
+   small capitals ("4K · HDR10 · ATMOS"), in place of rows of chips and outlined boxes. */
+.hero-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-4);
+  color: #cdc7c0;
+  font-size: 14px;
+}
+
+/* The height the where-to-watch logos give it, from the start: they came in a moment later and nudged the page. */
+.hero-tags:not(:empty) {
+  min-height: 24px;
+}
+
+/* An empty line (no genres, no services, no quality yet) takes no room. */
+.hero-tags:not(:has(.genre-link, .watch-badge, .quality-badge)) {
+  display: none;
+}
+
+/* Unless a movie's quality badges may still come (index.ts): with no genres, the line appearing for them a moment
+   after the banner had shown moved its name and everything above up. */
+.hero-tags.holds-room {
+  display: flex;
+}
+
+/* The same for Showcase's own line of quality badges (showcase-hero.ts): an unseen badge holds its height. */
+.quality-pending {
+  visibility: hidden;
+}
+
+.detail-genres {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.genre-link {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+
+.genre-link:is(:hover, :focus-visible) {
+  color: #fff;
+  text-decoration: underline;
+}
+
+.genre-sep {
+  margin-inline: 7px;
+  color: rgba(236, 232, 227, 0.45);
+}
+
+.hero-tags .quality-badge + .quality-badge::before {
+  content: '·';
+  display: inline-block;
+  margin-inline: 6px;
+  color: rgba(236, 232, 227, 0.45);
+  /* Not the badge's tracking, which would sit after the dot and push it off centre. */
+  letter-spacing: 0;
+}
+
+.hero-tags .quality-badges {
+  flex-basis: auto;
+  gap: 0;
+}
+
+.hero-tags .quality-badge {
+  padding: 0;
+  box-shadow: none;
+  color: rgba(236, 232, 227, 0.72);
+  font-size: var(--font-size-2xs, 11px);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  /* The tracking after the last letter, taken back, so the dots sit evenly between. */
+  margin-inline-end: -0.1em;
 }
 
 .detail-desc {
@@ -377,10 +501,59 @@
   scrollbar-width: none;
 }
 
+/* A season's name stays on one line: a long-running show's tabs were squeezed into "Season" over "12". */
+.episodes .segments > .segment {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* A long story-arc list: one dropdown where the tabs were (index.ts, MAX_TABS). */
+.season-dropdown {
+  display: flex;
+}
+
+/* A long-running show's seasons: "SEASON 1 2 3 … 26 | Specials" in one row, scrolling sideways on a narrow window. */
+.episodes .segments.season-numbers {
+  align-items: center;
+}
+
+.season-numbers-label {
+  flex: none;
+  padding-inline: 12px 8px;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.episodes .segments > .segment.season-number {
+  min-width: 34px;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.season-numbers-rule {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin-inline: 6px;
+  background: var(--color-border);
+}
+
 .episode-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* The rows' padding is room for their hover wash and the current episode's rim: hung out into the margin, so the
+   stills line up with "Episodes" and the season tabs above them (they sat a step in from that edge), and the
+   download button still ends under the words of "Mark season as watched" (the row's end padding matches that
+   button's own). */
+.detail:not(.showcase, .panel) .episode-list {
+  max-width: calc(1180px + var(--space-3));
+  margin-inline-start: calc(var(--space-3) * -1);
 }
 
 .episode-item {
@@ -403,23 +576,43 @@
   transition: background var(--duration-fast) var(--ease);
 }
 
-button.episode-row:hover {
+/* A narrow page (a small window with the side menu): the still and the "Watched" beside the words left an
+   episode's name four letters. The still shrinks with the page and the state goes under the words. */
+@container (max-width: 760px) {
+  .detail:not(.showcase, .panel) .episode-row {
+    grid-template-columns: 160px minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+
+  .detail:not(.showcase, .panel) .episode-status {
+    grid-column: 2;
+  }
+}
+
+/* The hover wash and the current episode's mark go round the whole line, its heart, ✓ and download too:
+   drawn on the row alone, the mark stopped short and left its buttons outside it. */
+.detail:not(.showcase) .episode-item {
+  border-radius: 14px;
+  transition: background var(--duration-fast) var(--ease);
+}
+
+.detail:not(.showcase) .episode-item:has(> .episode-check) {
+  padding-inline-end: var(--space-3);
+}
+
+.detail:not(.showcase) .episode-item:has(> button.episode-row:hover) {
   background: var(--color-surface);
 }
 
 /* The episode to continue with is marked in the accent (a wash and a rim,
    from tokens so light themes show it too). */
-.episode-row.current {
+.detail:not(.showcase) .episode-item:has(> .episode-row.current) {
   background: color-mix(in srgb, var(--color-accent) 9%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 38%, transparent);
 }
 
-button.episode-row.current:hover {
+.detail:not(.showcase) .episode-item:has(> button.episode-row.current:hover) {
   background: color-mix(in srgb, var(--color-accent) 14%, transparent);
-}
-
-.episode-row.unaired {
-  cursor: default;
 }
 
 /* Only the still fades for an episode still to come: its title and air date stay
@@ -551,9 +744,14 @@ button.episode-row:is(:hover, :focus-visible) .episode-play {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--color-border-strong);
   color: var(--color-text-faint);
+}
+
+:is(.episode-check, .episode-fav, .episode-download) {
   transition:
-    background var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease),
+    transform var(--duration-press) var(--ease);
 }
 
 .episode-check:hover {
@@ -569,6 +767,11 @@ button.episode-row:is(:hover, :focus-visible) .episode-play {
 
 .episode-check:focus-visible {
   box-shadow: var(--focus-ring);
+}
+
+/* Pressed: the small give the app's buttons have. */
+:is(.episode-check, .episode-fav, .episode-download):active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .episode-check .icon {
@@ -607,12 +810,88 @@ button.episode-row:is(:hover, :focus-visible) .episode-play {
   margin: 0 var(--page-gutter);
 }
 
+/* With Details beside the cast, their tall list left a hole as wide as the page under the cast.
+   So the classic page with Details (`two-up`) is a two-column grid that the cast and Details join:
+   Media and the reviews run on under the cast, with Details to their right. */
+.detail.two-up {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, calc(360px + var(--page-gutter)));
+  column-gap: var(--space-12);
+}
+
+.detail.two-up > * {
+  grid-column: 1 / -1;
+}
+
+.detail.two-up > .detail-lower:not([hidden]) {
+  display: contents;
+}
+
+.detail.two-up > .detail-lower > :first-child,
+.detail.two-up > :is(.detail-media, .detail-reviews) {
+  grid-column: 1;
+  margin-inline: var(--page-gutter) 0;
+}
+
+/* Down the side of the cast, then of Media and the reviews when they're there. */
+.detail.two-up > .detail-lower > .detail-facts {
+  grid-column: 2;
+  grid-row: span 3;
+  margin-inline-end: var(--page-gutter);
+}
+
+.detail.two-up:has(> .detail-media[hidden]) > .detail-lower > .detail-facts,
+.detail.two-up:has(> .detail-reviews[hidden]) > .detail-lower > .detail-facts {
+  grid-row: span 2;
+}
+
+.detail.two-up:has(> .detail-media[hidden]):has(> .detail-reviews[hidden]) > .detail-lower > .detail-facts {
+  grid-row: span 1;
+}
+
+/* A page too narrow for both (a small window, the side menu, a larger scale): Details beside them left the
+   cast, Media and the reviews a strip of about 150px (one face, "All reviews" cut). Details goes under the cast
+   instead, at the page's width. Measured on the page, not the window, as the banner is. */
+.detail.two-up {
+  container: detail-page / inline-size;
+}
+
+@container detail-page (max-width: 959px) {
+  .detail.two-up > .detail-lower > :first-child,
+  .detail.two-up > :is(.detail-media, .detail-reviews),
+  .detail.two-up:is(*, :has(> .detail-media[hidden]):has(> .detail-reviews[hidden])) > .detail-lower > .detail-facts {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-inline: var(--page-gutter);
+  }
+}
+
+/* On a 1440p screen and up, the cast and reviews kept to 900px with Details beside them, and the right half of
+   the page stayed empty. The left column takes the room instead: the reviews lay out side by side as cards
+   about as wide as one is elsewhere (a readable line), "All reviews" at their end, and Details on the far side
+   is a little wider, so long awards fit on fewer lines. */
+@media (min-width: 2000px) {
+  .detail.two-up {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(400px + var(--page-gutter)));
+  }
+
+  .detail.two-up .review-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr));
+    max-width: none;
+  }
+
+  .detail.two-up .detail-reviews .cast-header {
+    max-width: none;
+  }
+}
+
 .detail-lower .section-title {
   margin-bottom: var(--space-4);
   font-size: var(--font-size-lg);
 }
 
-/* The padding keeps the focus ring (6px with Couch's TV ring) from being cut by the scrolling row;
+/* The padding keeps the focus ring (6px for the text-coloured ring) from being cut by the scrolling row;
    the margin takes that room back, so the row sits where it did. */
 .cast-row {
   display: flex;
@@ -768,6 +1047,17 @@ button.cast-member:hover .cast-photo {
   opacity: 1;
 }
 
+/* Its own big words ("THIS THANKSGIVING", a title card) landed behind the title and its buttons: it fades out
+   toward the text's side instead, as Home's banner does (home.css). The Panel page has its own (panel.css).
+   In a narrow window the text runs further across, so the fade reaches at least past it (560px). */
+.detail-hero:not(:has(.pn-media)) .detail-trailer {
+  mask-image: linear-gradient(90deg, transparent 0%, transparent max(34%, 560px), #000 max(68%, 820px));
+}
+
+:root[dir='rtl'] .detail-hero:not(:has(.pn-media)) .detail-trailer {
+  mask-image: linear-gradient(270deg, transparent 0%, transparent max(34%, 560px), #000 max(68%, 820px));
+}
+
 /* Its speaker button, in the end corner below the credits. */
 .detail-hero .trailer-sound {
   inset-inline-end: var(--space-4);
@@ -776,6 +1066,7 @@ button.cast-member:hover .cast-photo {
 
 /* The cast heading carries scroll arrows, like a poster row's. */
 .cast-header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -784,6 +1075,15 @@ button.cast-member:hover .cast-photo {
 
 .cast-header .section-title {
   margin-bottom: 0;
+}
+
+/* The arrows sit on the heading's middle without making the heading's row taller: as tall as the arrows, it put
+   "Cast" 5px lower than "Details" beside it, and the gap under it changed with the arrows there or not. */
+.cast-header > .rail-arrows {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 50%;
+  translate: 0 -50%;
 }
 
 /* As on a poster row (styles.css .rail): none on a row that fits, and dimmed where there's no more that way.
@@ -819,6 +1119,13 @@ button.cast-member:hover .cast-photo {
   /* Studio logos come in every colour, often dark: one white silhouette reads on any backdrop. */
   filter: brightness(0) invert(1);
   opacity: 0.8;
+}
+
+/* A logo on a solid plate (title-logo.ts `isSolidLogo`) was a white box as a silhouette: it shows as it is. */
+.network-logo.network-logo-solid {
+  filter: none;
+  opacity: 1;
+  border-radius: 3px;
 }
 
 /* ── Media and Letterboxd reviews ─────────────────────────────────────── */
@@ -901,6 +1208,14 @@ button.cast-member:hover .cast-photo {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  max-width: 900px;
+}
+
+/* "All reviews" at the end of the list's own width, not out at the page's edge;
+   under the heading when the column beside Details is too narrow for both. */
+.detail-reviews .cast-header {
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
   max-width: 900px;
 }
 
@@ -1052,9 +1367,415 @@ button.cast-member:hover .cast-photo {
   color: var(--color-accent-text);
 }
 
-/* "Remind me" on an episode not out yet: a bell in the watched check's place, lit while the show has a reminder. */
+/* "Remind me" on an episode not out yet: a bell at the line's end, lit while the show has a reminder. It lines up
+   with the download button of the episodes above (a check's end margin left it 12px short of that column). */
+.detail:not(.showcase) .episode-remind {
+  margin-inline-end: 0;
+}
+
 .episode-remind .icon {
   width: 16px;
   height: 16px;
   stroke-width: 2;
+}
+
+/* ⤢ on the banner: the artwork alone, filling the window (art-view.ts). In the top end corner,
+   out of the way of the title and its buttons. `.button` too, so `.button.icon-only`'s 44px can't win
+   in a build that loads this sheet first (the Showcase's speaker button beside it is 32px). */
+.detail-hero .button.art-view-button {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-4);
+  inset-inline-end: var(--space-4);
+  width: var(--control-chip);
+  height: var(--control-chip);
+}
+
+.detail-hero .art-view-button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Open: the banner leaves the page for the whole window; the menu bar and everything on it fade away.
+   Above the Showcase's own hero rules, whose see-through banner would let the page show behind. */
+:root .detail .detail-hero.art-view {
+  position: fixed;
+  z-index: 200;
+  inset: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: #000;
+  box-shadow: none;
+  cursor: zoom-out;
+  animation: page-in var(--duration-popover) var(--ease);
+}
+
+.detail-hero.art-view > :is(.detail-content, .trailer-sound, .art-view-button, .sc-content) {
+  display: none;
+}
+
+/* The Showcase's art fades out at its foot into the page: here it runs to the edge. */
+.detail-hero.art-view .sc-hero-media {
+  mask-image: none;
+}
+
+/* Only a soft shadow at the foot, for the title to sit on. */
+:root .detail .detail-hero.art-view .detail-shade {
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.6), transparent 32%);
+}
+
+/* The rest of the page too: the Showcase lifts its cast row into the banner, above it. On the view the art fills
+   (art-view.ts), not every `.view-shown`: keyed to the router's class, every page change restyled every element of
+   every page kept in the outlet. */
+:root.art-view-open :is(.titlebar, nav.nav), .detail.art-view-host > :not(.detail-hero) {
+  visibility: hidden;
+}
+
+.art-view-caption {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: var(--space-8);
+  bottom: var(--space-8);
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  color: #fff;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.5);
+}
+
+.art-view-caption strong {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: var(--font-display-weight);
+  letter-spacing: -0.01em;
+}
+
+.art-view-caption span {
+  opacity: 0.75;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.art-view-exit {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-6);
+  inset-inline-end: var(--space-6);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-chip);
+  padding: 0 6px 0 14px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.art-view-exit .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.art-view-exit kbd {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font: inherit;
+  font-size: var(--font-size-xs);
+}
+
+/* TMDB's tagline: one quiet line that belongs to the name above it, so it sits closer to the name than to the meta row.
+   Two lines at most: TMDB's are short, but a few run on like a synopsis. */
+.detail-tagline {
+  display: -webkit-box;
+  max-width: 48ch;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: calc(var(--space-2) - var(--space-4));
+  font-size: var(--font-size-lg);
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgba(236, 232, 227, 0.82);
+  text-wrap: balance;
+}
+
+/* A short window (900×600): the banner card is bottom-aligned and grows with what's in it, so with the studio logos,
+   a tall title logo, the tagline and a long overview Play was pushed below the window's edge (Inception: Play at
+   576–620 in 600 in Arc). There it keeps what you act on: the studio logos and tagline step aside, the title logo
+   is smaller and the overview stops at three lines. */
+@media (max-height: 760px) {
+  .detail-hero :is(.title-logos, .detail-tagline) {
+    display: none;
+  }
+
+  .detail-hero .detail-logo {
+    max-height: calc(var(--space-14) + var(--space-6));
+  }
+
+  .detail-hero .detail-desc {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+
+/* A season's TMDB ratings, a slim bar an episode (index.ts `seasonStrip`); the best one in the accent. */
+.rating-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.rating-strip-label,
+.rating-strip-best {
+  flex: none;
+  white-space: nowrap;
+}
+
+.rating-strip-label {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: var(--font-size-xs);
+}
+
+.rating-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 24px;
+  /* 10 px bars, narrower once a long season would run past the page. */
+  width: calc(var(--count, 1) * 13px);
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.rating-bar {
+  flex: 1 1 0;
+  min-width: 2px;
+  height: calc(var(--bar, 0) * 100%);
+  border-radius: 2px 2px 0 0;
+  background: color-mix(in srgb, var(--color-text) 24%, transparent);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.rating-bar.best {
+  background: var(--color-accent);
+}
+
+.rating-bar:hover {
+  background: color-mix(in srgb, var(--color-text) 55%, transparent);
+}
+
+.rating-bar.best:hover {
+  background: color-mix(in srgb, var(--color-accent) 75%, var(--color-text));
+}
+
+/* No rating: a hairline where the bar would be, so the bars keep their episode's place. */
+.rating-bar.empty {
+  height: 1px;
+  cursor: default;
+}
+
+/* "Your moments" (index.ts `renderMoments`): scenes saved from the player, a pill each. */
+.detail-moments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0 var(--page-gutter);
+}
+
+.moment-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.moment-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-text) 9%, transparent);
+}
+
+.moment-chip button {
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  border-radius: var(--radius-full);
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.moment-play {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-4);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.moment-play .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--color-accent);
+}
+
+/* A moment's name, after its time: cut short, as the pill keeps to one line. */
+.moment-note {
+  max-width: 22ch;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-variant-numeric: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Naming a moment: a field the pill's height, in its place. */
+.moment-name-field {
+  flex: none;
+  width: min(280px, 100%);
+  height: 36px;
+}
+
+.moment-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  margin-inline-end: 2px;
+  color: var(--color-text-muted);
+}
+
+.moment-remove .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.moment-chip button:hover {
+  background: color-mix(in srgb, var(--color-text) 12%, transparent);
+}
+
+.moment-remove:hover {
+  color: var(--color-text);
+}
+
+/* A season tab's watched share: a small ring after its name, filling as episodes are watched (index.ts, the season tabs). */
+.segment.season-watched::after {
+  content: '';
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-inline-start: 7px;
+  vertical-align: -0.5px;
+  border-radius: 50%;
+  background: conic-gradient(var(--color-accent) calc(var(--watched, 0) * 360deg), color-mix(in srgb, var(--color-text) 22%, transparent) 0);
+  mask: radial-gradient(circle, transparent 2px, #000 2.5px);
+}
+
+.season-done {
+  display: inline-block;
+  margin-inline-start: 6px;
+  vertical-align: -1px;
+  color: var(--color-accent);
+}
+
+.season-done .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* "Season finale" / "Series finale" after an episode's date and rating (index.ts `finaleTag`). */
+.finale-tag {
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--color-text) 22%, transparent);
+  border-radius: var(--radius-full);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  /* A long translation in a narrow episode card: cut, not spilling out. */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A long name set smaller (index.ts nameText): a block, so its lines are spaced for its own size, not the heading's. */
+.detail-title-long {
+  display: block;
+}
+
+/* While a trailer plays, a little more shade on the text's side: trailers put
+   big words of their own ("From the director of…") behind the title and its
+   buttons. The Panel page keeps its text off the picture, so it needs none. */
+.detail-hero:not(:has(.pn-media)):has(.detail-trailer.playing) .detail-shade::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(11, 10, 9, 0.6) 0%, rgba(11, 10, 9, 0.45) 40%, transparent 64%);
+}
+
+:root[dir='rtl'] .detail-hero:not(:has(.pn-media)):has(.detail-trailer.playing) .detail-shade::after {
+  background: linear-gradient(270deg, rgba(11, 10, 9, 0.6) 0%, rgba(11, 10, 9, 0.45) 40%, transparent 64%);
+}
+
+/* No artwork at all (none listed, or it failed to load): the banner's full height of black read as a
+   page that hadn't loaded. It's as tall as its text needs, on a quiet wash of the accent. Only once the picture is
+   chosen (`artless`, index.ts settleHero) and none is in it: none is in it yet either while it waits for the details
+   (`hero-pending`), and it grew to full height when they came, pushing the page down. */
+.detail-hero.artless:not(:has(.detail-art)) {
+  min-height: clamp(320px, 36vh, 480px);
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--color-accent) 18%, transparent), transparent 60%),
+    var(--color-surface);
+}
+
+:root .detail.showcase .detail-hero.artless:not(:has(.detail-art)) {
+  min-height: clamp(380px, 46vh, 560px);
+  background: radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 65%);
+}
+
+:root .detail.showcase.panel .detail-hero.artless:not(:has(.detail-art)) {
+  min-height: 0;
+  background: none;
+}
+
+.detail.showcase.panel .detail-hero.artless:not(:has(.detail-art)) .pn-stage {
+  aspect-ratio: auto;
+  min-height: clamp(260px, 32vh, 420px);
+  background: radial-gradient(90% 140% at 100% 0%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 65%);
+}
+
+/* The classic page's art and trailer stop a pixel inside the banner's edge, so a scaled display (125 or 150%)
+   never shows a line of bare artwork along its foot where the edge falls part way through a pixel (as on
+   Home's card banner, home.css). The Showcase and Panel pages have their own media layer. */
+.detail-art-frame {
+  display: contents;
+}
+
+.detail:not(.showcase) .detail-hero > .detail-art-frame {
+  position: absolute;
+  inset: 1px;
+  z-index: -2;
+  display: block;
+  overflow: clip;
+  border-radius: calc(var(--radius-xl) - 1px);
 }

@@ -74,6 +74,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': "系统钥匙串已锁定，无法打开已保存的链接。",
   'downloads.error.storage': "Orbit 无法保存下载的详细信息。",
   'downloads.error.not-found': "此下载已不存在。",
+  'downloads.error.cloud-gone': "该文件已不在你的 Debrid 账号中。",
   'downloads.error.missing': "文件已被移动或删除。重试以重新下载。",
   'downloads.error.invalid': "此影片无法下载。",
   'downloads.error.unknown': '下载意外停止了。请重试。',

@@ -14,6 +14,10 @@ import { ADDON_LINK, createInstallPanel } from './install';
 import { actionButton, addonLogo, badgeList } from './parts';
 import { errorState, errorText } from '../../components/state-message';
 import { reducedMotion } from '../../theme/appearance';
+import { icon } from '../../components/icons';
+import { openMenuFrom, type MenuItem } from '../../components/menu';
+import { arm, confirmed } from '../../lib/confirm-press';
+import { toast } from '../../components/toast';
 
 /** A tab Settings adds beside Installed (Source preferences). */
 export interface ExtraTab {
@@ -28,6 +32,9 @@ export interface ExtraTab {
  * event on the panel (the manifest URL) loads it for review. A SHOW_TAB event
  * on the panel (`installed` or the extra tab's id) switches tabs.
  */
+/** Which section of an addon's ⋯ menu an item is in, by its icon. */
+const MENU_SECTION = { info: 0, undo: 0, chevronUp: 1, chevronDown: 1, swap: 2 } as const;
+
 export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
   let addons: InstalledAddon[] = [];
   /** Shared addons this profile took off its list, which it can put back. */
@@ -39,10 +46,12 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
   const status = h('p', { class: 'status', role: 'status' });
   const linkedNote = h('p', { class: 'addons-linked muted', hidden: true });
   const list = h('ul', { class: 'addon-list', 'aria-label': t('integrations.addons.installed-list') });
-  const shareAll = actionButton(t('integrations.addons.share-all'), () => {
-    const shared = shareAll.dataset.share === 'true';
-    void run(() => registry.setAllShared(shared), 'share-all', shared ? t('integrations.addons.all-shared') : t('integrations.addons.all-private'));
-  }, { 'data-focus-id': 'share-all', hidden: true });
+  /** What the list's ⋯ offers besides Check for updates, as `renderList` last found it. */
+  const offers = { shareAll: false, allShared: false, shareBundle: false, importBundle: false };
+  const shareAll = () => {
+    const shared = !offers.allShared;
+    void run(() => registry.setAllShared(shared), 'addons-more', shared ? t('integrations.addons.all-shared') : t('integrations.addons.all-private'));
+  };
   // Fetches every addon's manifest again; the result goes in the status line.
   const checkUpdates = actionButton(t('integrations.addons.check-updates'), () => {
     checkUpdates.disabled = true;
@@ -59,17 +68,26 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
         checkUpdates.disabled = false;
       });
   }, { 'data-focus-id': 'check-updates' });
-  const shareBundle = actionButton(t('integrations.bundle.share'), () => openPage(createSharePage(backToList('share-bundle'))), { 'data-focus-id': 'share-bundle' });
-  const importBundle = actionButton(t('integrations.bundle.import'), () => openPage(createImportPage({
+  const shareBundle = () => openPage(createSharePage(backToList('addons-more')));
+  const importBundle = () => openPage(createImportPage({
     installedIds: () => new Set(addons.flatMap((a) => (a.manifest ? [a.manifest.id] : []))),
     onInstalled: () => refresh(),
     setUp: (name, configureUrl) => {
       backToList()();
       setUp(name, configureUrl);
     },
-    onBack: backToList('import-bundle'),
-  })), { 'data-focus-id': 'import-bundle' });
-  /** "N installed · M enabled", beside the Installed heading. */
+    onBack: backToList('addons-more'),
+  }));
+  // Sharing and bundles are used now and then: they wait behind ⋯ beside Check for updates, with icons, rather than
+  // four same-looking buttons in a row (two of them both saying "Share").
+  const listMenu = (): MenuItem[] => [
+    ...(offers.shareBundle ? [{ label: t('integrations.bundle.share'), action: shareBundle, icon: 'upload' as const }] : []),
+    ...(offers.importBundle ? [{ label: t('integrations.bundle.import'), action: importBundle, icon: 'download' as const }] : []),
+    ...(offers.shareAll ? [{ label: t(offers.allShared ? 'integrations.addons.stop-sharing-all' : 'integrations.addons.share-all'), action: shareAll, icon: 'swap' as const, divider: true }] : []),
+  ];
+  const listMore = h('button', { class: 'button icon-only', title: t('titles.detail.more-actions'), 'aria-label': t('titles.detail.more-actions'), 'aria-haspopup': 'menu', 'data-focus-id': 'addons-more' }, icon('more'));
+  listMore.addEventListener('click', () => openMenuFrom(listMore, listMenu(), 'end'));
+  /** How many, beside the Installed heading (see `renderList`). */
   const count = h('span', { class: 'segment-count addons-count' });
   /** Each row's "Didn't answer" mark, updated in place when an addon starts or stops answering. */
   const healthMarks = new Map<string, HTMLElement>();
@@ -89,12 +107,13 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
     setStatus(done);
     await refresh();
   }, (name, url) => setUp(name, url));
-  // On the Addons page, a heading and a line saying what the field takes.
+  // On the Addons page, a heading, the field, then what it takes and where links come from (the field first: it's
+  // what the section is for, and two lines of small print came before it).
   const installArea = page
-    ? h('section', { class: 'addons-install', 'aria-labelledby': 'addons-add-heading' }, h('h2', { id: 'addons-add-heading' }, t('addonspage.add-heading')), h('p', { class: 'muted addons-install-hint' }, t('addonspage.install-hint')), h('p', { class: 'muted addons-install-hint' }, t('addonspage.where-from')), install.element)
+    ? h('section', { class: 'addons-install', 'aria-labelledby': 'addons-add-heading' }, h('h2', { id: 'addons-add-heading' }, t('addonspage.add-heading')), install.element, h('p', { class: 'muted addons-install-hint' }, t('addonspage.install-hint')), h('p', { class: 'muted addons-install-hint' }, t('addonspage.where-from')))
     : install.element;
 
-  const main = h('div', {}, linkedNote, status, h('div', { class: 'addons-heading' }, h('h2', {}, t('integrations.addons.installed'), count), h('div', { class: 'addons-heading-actions' }, checkUpdates, shareAll, shareBundle, importBundle)), list, removedSection);
+  const main = h('div', {}, linkedNote, status, h('div', { class: 'addons-heading' }, h('h2', {}, t('integrations.addons.installed'), count), h('div', { class: 'addons-heading-actions' }, checkUpdates, listMore)), list, removedSection);
   // The extra tab is built the first time it's opened.
   let extraView: HTMLElement | undefined;
   let onExtra = false;
@@ -189,15 +208,15 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
 
   /**
    * Re-rendering replaces the buttons, so focus is moved to the equivalent new one.
-   * A stand-in is never a toggle (Enabled, Share): one more Enter would flip it.
+   * A stand-in is never a toggle (the Enabled switch): one more Enter would flip it.
    */
   function restoreFocus(focusId: string): void {
     const [key] = focusId.split(':');
     const exact = main.querySelector<HTMLButtonElement>(`[data-focus-id="${focusId}"]`);
     const target =
       (exact && !exact.disabled && !exact.hidden ? exact : null) ??
-      main.querySelector<HTMLButtonElement>(`[data-focus-id^="${key}:"]:not(:disabled):not([aria-pressed])`) ??
-      list.querySelector<HTMLButtonElement>('button:not(:disabled):not([aria-pressed])') ??
+      main.querySelector<HTMLButtonElement>(`[data-focus-id^="${key}:"]:not(:disabled):not([aria-pressed], [role='switch'])`) ??
+      list.querySelector<HTMLButtonElement>("button:not(:disabled, [hidden]):not([aria-pressed], [role='switch'])") ??
       checkUpdates;
     target?.focus();
   }
@@ -219,7 +238,7 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
     if (!addon.manifest) return;
     const details = createDetails({ ...addon, manifest: addon.manifest }, () => {
       // Back to the tabs and the list (not the list alone, which left the tabs off the panel).
-      backToList(`${addon.key}:details`)();
+      backToList(`${addon.key}:more`)();
     });
     room.replaceChildren(details);
     details.querySelector('button')?.focus();
@@ -227,12 +246,12 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
 
   /**
    * Where focus goes once the addon at `index` is removed: the next addon's Remove (or, from
-   * the last, the previous one's), which takes two presses; Details on a built-in, which has none.
+   * the last, the previous one's), which takes two presses; ⋯ on a built-in, which has none.
    */
   function afterRemove(index: number): string {
     const neighbour = addons[index + 1] ?? addons[index - 1];
     if (!neighbour) return 'check-updates';
-    return `${neighbour.key}:${neighbour.builtIn ? 'details' : 'remove'}`;
+    return `${neighbour.key}:${neighbour.builtIn ? 'more' : 'remove'}`;
   }
 
   function row(addon: InstalledAddon, index: number): HTMLElement {
@@ -240,33 +259,38 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
     const name = manifest?.name ?? addon.displayHost;
     const focusId = (action: string) => `${key}:${action}`;
 
-    const toggle = actionButton(t('integrations.addons.enabled'), () => void run(() => registry.setEnabled(key, !addon.enabled), focusId('toggle')), {
-      'data-focus-id': focusId('toggle'),
-      'aria-pressed': String(addon.enabled),
-      disabled: !manifest || !addon.urlReadable,
-    });
-    const up = actionButton(t('integrations.addons.move-up'), () => void run(() => registry.move(key, index - 1), focusId('up')), {
-      'data-focus-id': focusId('up'),
-      disabled: index === 0,
-    });
-    const down = actionButton(t('integrations.addons.move-down'), () => void run(() => registry.move(key, index + 1), focusId('down')), {
-      'data-focus-id': focusId('down'),
-      disabled: index === addons.length - 1,
-    });
-    const details = actionButton(t('integrations.addons.details'), () => showDetails(addon), {
-      'data-focus-id': focusId('details'),
-      disabled: !manifest,
-    });
+    // On/off is a switch, one focus stop like Settings' own; it sits first so every row's switch lines up.
+    const toggle = h('button', { class: 'switch', role: 'switch', 'aria-checked': String(addon.enabled), 'data-focus-id': focusId('toggle'), disabled: !manifest || !addon.urlReadable }, h('span', { class: 'switch-label' }, t('integrations.addons.enabled')), h('span', { class: 'switch-track', 'aria-hidden': 'true' }, h('span', { class: 'switch-knob' })));
+    toggle.addEventListener('click', () => void run(() => registry.setEnabled(key, !addon.enabled), focusId('toggle')));
     // Fetches this addon's manifest again (Check for updates does every one).
-    const refreshOne = actionButton(t('addons.health.refresh'), () => {
-      refreshOne.disabled = true;
+    const refreshOne = (): void => {
       setStatus(t('addons.health.refreshing', { name }));
       void registry
         .refreshManifests(key)
         .then(({ updated, failed }) => setStatus(failed ? t('addons.health.refresh-failed', { name }) : updated ? t('addons.health.refreshed', { name }) : t('addons.health.unchanged', { name }), failed > 0))
         .catch((err: unknown) => setStatus(describeAddonError(toAddonError(err)), true))
-        .finally(() => void refresh(focusId('refresh')));
-    }, { 'data-focus-id': focusId('refresh'), disabled: !addon.urlReadable });
+        .finally(() => void refresh(focusId('more')));
+    };
+    // Everything used now and then waits behind ⋯, so a row shows three things, not seven same-looking buttons.
+    // An item that can't be used here isn't listed. Focus comes back to ⋯ after each.
+    const menuItems = (): MenuItem[] => [
+      ...(manifest ? [{ label: t('integrations.addons.details'), action: () => showDetails(addon), icon: 'info' as const }] : []),
+      ...(addon.urlReadable ? [{ label: t('addons.health.refresh'), action: refreshOne, icon: 'undo' as const }] : []),
+      ...(linkedTo
+        ? []
+        : [
+            // Built-ins always stay at the top (Rust sorts them back): no move across that line, which did nothing.
+            ...(index > 0 && addons[index - 1]!.builtIn === addon.builtIn ? [{ label: t('integrations.addons.move-up'), action: () => void run(() => registry.move(key, index - 1), focusId('more')), icon: 'chevronUp' as const }] : []),
+            ...(index < addons.length - 1 && addons[index + 1]!.builtIn === addon.builtIn ? [{ label: t('integrations.addons.move-down'), action: () => void run(() => registry.move(key, index + 1), focusId('more')), icon: 'chevronDown' as const }] : []),
+            ...(addon.owned && otherProfiles
+              ? [{ label: t('integrations.addons.share-title'), checked: () => addon.shared, action: () => void run(() => registry.setShared(key, !addon.shared), focusId('more'), addon.shared ? t('integrations.addons.now-private', { name }) : t('integrations.addons.now-shared', { name })), icon: 'swap' as const }]
+              : []),
+          ]),
+      // A rule between what it is, where it sits and who shares it.
+    ].map((item, i, all) => ({ ...item, divider: i > 0 && MENU_SECTION[item.icon] !== MENU_SECTION[all[i - 1]!.icon] }));
+    const more = h('button', { class: 'button icon-only', title: t('titles.detail.more-actions'), 'aria-label': t('titles.detail.more-actions'), 'aria-haspopup': 'menu', 'data-focus-id': focusId('more') }, icon('more'));
+    more.addEventListener('click', () => openMenuFrom(more, menuItems(), 'end'));
+    more.hidden = !menuItems().length;
     // Someone else's shared addon only leaves this profile's list.
     const removeLabel = addon.owned ? t('integrations.common.remove') : t('integrations.addons.remove-from-list');
     const removed = addon.owned
@@ -276,9 +300,11 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
         : t('integrations.addons.removed-shared-unknown', { name });
     // Two-step remove: the first press arms it, leaving the button disarms it.
     const remove = actionButton(removeLabel, () => {
-      if (remove.dataset.armed) void run(() => registry.remove(key), afterRemove(index), removed, focusId('remove'));
-      else {
-        remove.dataset.armed = 'true';
+      if (remove.dataset.armed) {
+        // The second press of a double-click isn't a second look.
+        if (confirmed(remove)) void run(() => registry.remove(key), afterRemove(index), removed, focusId('remove'));
+      } else {
+        arm(remove);
         remove.textContent = addon.owned && addon.shared ? t('integrations.addons.remove-everyone') : t('integrations.addons.confirm-remove');
       }
     }, { class: 'button danger', 'data-focus-id': focusId('remove') });
@@ -286,17 +312,13 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
       delete remove.dataset.armed;
       remove.textContent = removeLabel;
     });
-    const share = actionButton(addon.shared ? t('integrations.addons.shared') : t('integrations.addons.share'), () => void run(() => registry.setShared(key, !addon.shared), focusId('share'), addon.shared ? t('integrations.addons.now-private', { name }) : t('integrations.addons.now-shared', { name })), {
-      'data-focus-id': focusId('share'),
-      'aria-pressed': String(addon.shared),
-      title: t('integrations.addons.share-title'),
-    });
 
     // A linked profile can look but not change anything.
     const actions = linkedTo
-      ? [details, refreshOne]
-      : // Built-in addons (Cinemeta) can be disabled but not removed.
-        [toggle, up, down, details, refreshOne, addon.owned && otherProfiles ? share : '', addon.builtIn ? '' : remove];
+      ? [more]
+      : // Built-in addons (Cinemeta) can be disabled but not removed. Remove comes first, so a row without one
+        // still has its switch and ⋯ in the same place as every other row's.
+        [addon.builtIn ? '' : remove, toggle, more];
     return h('li', { class: addon.enabled ? 'addon-row' : 'addon-row off' }, ...addonSummary(addon), h('div', { class: 'addon-actions' }, ...actions));
   }
 
@@ -314,10 +336,11 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
       h(
         'div',
         { class: 'addon-info' },
-        h('div', {}, h('strong', { dir: 'auto' }, name), manifest ? h('span', { class: 'muted' }, ` v${manifest.version}`) : '', health),
-        manifest?.description ? h('p', { class: 'addon-description', dir: 'auto' }, manifest.description) : '',
-        h('p', { class: 'muted' }, [addon.displayHost, ...(manifest?.types ?? [])].join(' · ')),
-        badgeList(manifest, addon),
+        // Badges sit on the name's line, so a row is three lines rather than four.
+        h('div', { class: 'addon-name-line' }, h('strong', { dir: 'auto' }, name), manifest ? h('span', { class: 'muted' }, ` v${manifest.version}`) : '', badgeList(manifest, addon), health),
+        // Isolated in its own direction, but lined up with the page's: an English one in Arabic sat at the left under a name at the right.
+        manifest?.description ? h('p', { class: 'addon-description' }, h('bdi', {}, manifest.description)) : '',
+        h('p', { class: 'muted addon-meta' }, [addon.displayHost, ...(manifest?.types ?? [])].join(' · ')),
       ),
     ];
   }
@@ -336,13 +359,15 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
     installArea.hidden = !!linkedTo || onExtra;
     const own = addons.filter((a) => a.owned && !a.builtIn);
     const allShared = own.every((a) => a.shared);
-    shareAll.hidden = !!linkedTo || !otherProfiles || own.length < 2;
-    shareAll.textContent = allShared ? t('integrations.addons.stop-sharing-all') : t('integrations.addons.share-all');
-    shareAll.dataset.share = String(!allShared);
+    offers.shareAll = !linkedTo && otherProfiles && own.length >= 2;
+    offers.allShared = allShared;
     // Built-ins aren't shared (everyone has them); a linked profile can't add addons.
-    shareBundle.hidden = !addons.some((a) => !a.builtIn);
-    importBundle.hidden = !!linkedTo;
-    count.textContent = addons.length ? ` ${t('addons.health.count', { installed: tn('addons.health.installed', addons.length), enabled: tn('addons.health.enabled', addons.filter((a) => a.enabled).length) })}` : '';
+    offers.shareBundle = addons.some((a) => !a.builtIn);
+    offers.importBundle = !linkedTo;
+    listMore.hidden = !listMenu().length;
+    // "Installed 4", and "· 3 enabled" only when some are off: the heading already says they're installed.
+    const on = addons.filter((a) => a.enabled).length;
+    count.textContent = !addons.length ? '' : on === addons.length ? ` ${addons.length}` : ` ${t('addons.health.count', { installed: String(addons.length), enabled: tn('addons.health.enabled', on) })}`;
     healthMarks.clear();
     list.replaceChildren(
       ...(addons.length
@@ -356,7 +381,7 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
     drawHealth();
   }
 
-  void refresh();
+  const firstRead = refresh();
   room.addEventListener(SHOW_TAB, (event) => {
     const index = tabIds.indexOf((event as CustomEvent<string>).detail);
     const segment = tabs.children[index];
@@ -366,10 +391,16 @@ export function createAddonsPanel(extra?: ExtraTab, page = false): HTMLElement {
     segment.click();
   });
   // An install link from a website (app/deep-link.ts): its review, as for a pasted URL.
+  // On a profile that uses another's addons there's no review to show (only they can add one): a toast says so,
+  // once the first read knows whose addons these are.
   room.addEventListener(ADDON_LINK, (event) => {
-    if (!view.isConnected) backToList()();
-    install.load((event as CustomEvent<string>).detail, true);
-    installArea.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    const url = (event as CustomEvent<string>).detail;
+    void firstRead.then(() => {
+      if (linkedTo) return toast(t('integrations.addons.linked', { owner: linkedTo }));
+      if (!view.isConnected) backToList()();
+      install.load(url, true);
+      installArea.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    });
   });
   return room;
 }

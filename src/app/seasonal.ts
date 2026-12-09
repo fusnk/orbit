@@ -3,9 +3,15 @@
  * the title bar's wordmark (a bat from 15 to 31 October, a leaf through
  * November for Thanksgiving, a snowflake through December), drawn in the
  * season's colour, and `data-season` on the root so the artwork glow on Home
- * and title pages warms up (styles.css `.ambient`). Still: no particles, no
- * motion. Reduce visual effects hides both (fun.css, styles.css). The date is
+ * and title pages warms up (styles.css `.ambient`). The glyph and glow stand
+ * still. Reduce visual effects hides both (fun.css, styles.css). The date is
  * looked at again every hour, so a session left open across the 1st still changes.
+ *
+ * Through the Christmas season, with Christmas snow on too, `data-snow` on the
+ * root lets slow snow fall over the pages (three fixed layers of dots, moved
+ * 30 times a second, and not at all while hidden) and puts a little snow on top
+ * of the cards (fun.css). Never in the player or the picture viewer; the falling
+ * snow stops with Reduce motion, and both go with Reduce visual effects.
  */
 import { t } from '../i18n';
 import { seasonOn, type Season } from '../lib/fun';
@@ -47,6 +53,7 @@ export function installSeasonal(wordmark: HTMLElement): void {
   let shown: Season | null = null;
   const sync = () => {
     const season = seasonNow();
+    syncSnow(season);
     if (season === shown) return;
     shown = season;
     wordmark.querySelector('.seasonal-mark')?.remove();
@@ -79,4 +86,91 @@ export function seasonGlyph(season: Season, tooltip = true): SVGSVGElement {
   shape.setAttribute('d', path);
   svg.append(...(tooltip ? [title] : []), shape);
   return svg;
+}
+
+/** The falling snow's layer: one for the window, however many wordmarks keep the season. */
+let snowfall: HTMLElement | null = null;
+
+/**
+ * Each depth: its tile (as fun.css draws it, px), seconds to fall one tile, seconds per sway each way, and a
+ * head start so the three don't sway together. Far flakes are small, faint and slow; near ones a little quicker.
+ */
+const SNOW_DEPTHS = [
+  { name: 'far', tile: 190, fall: 19, sway: 7, start: 0 },
+  { name: 'mid', tile: 290, fall: 21, sway: 9, start: 3 },
+  { name: 'near', tile: 430, fall: 23, sway: 11, start: 6 },
+] as const;
+/** How far the snow sways each way (px): --space-3. */
+const SNOW_SWAY = 12;
+/** Frames a second. Slow snow moves well under a pixel a frame at this rate; the screen's own rate (300 Hz on a gaming monitor) only cost GPU. */
+const SNOW_FPS = 30;
+
+/** Shows the Christmas snow, or takes it away, as the season and its switch say. */
+function syncSnow(season: Season | null): void {
+  const root = document.documentElement;
+  if (season !== 'christmas' || !funPrefs().snow) {
+    delete root.dataset['snow'];
+    return;
+  }
+  root.dataset['snow'] = '';
+  if (snowfall?.isConnected) return;
+  snowfall = document.createElement('div');
+  snowfall.className = 'snowfall';
+  snowfall.setAttribute('aria-hidden', 'true');
+  const layers = SNOW_DEPTHS.map((depth) => {
+    const layer = document.createElement('div');
+    layer.className = `snow-layer ${depth.name}`;
+    return layer;
+  });
+  snowfall.append(...layers);
+  document.body.append(snowfall);
+  driveSnow(layers);
+}
+
+/** Windows' own animation setting; looked up only once there is snow (module load runs in tests without a window). */
+let reducedMotion: MediaQueryList | null = null;
+
+/** Whether the snow shows (the same conditions as fun.css's `.snowfall { display: block }`), and the page can be seen. */
+function snowShowing(): boolean {
+  const root = document.documentElement;
+  return (
+    'snow' in root.dataset &&
+    !document.hidden &&
+    // Ambient mode over the page, or the window hidden or not in front (window-activity.ts): held still, not moved.
+    !root.hasAttribute('data-page-unseen') &&
+    !root.classList.contains('player-open') &&
+    !root.classList.contains('art-view-open') &&
+    root.dataset['motion'] !== 'reduce' &&
+    root.dataset['effects'] !== 'reduced' &&
+    !reducedMotion?.matches
+  );
+}
+
+/** Moves the layers SNOW_FPS times a second while the snow shows, and not at all otherwise (no timer runs). */
+function driveSnow(layers: HTMLElement[]): void {
+  reducedMotion ??= matchMedia('(prefers-reduced-motion: reduce)');
+  let timer = 0;
+  const step = () => {
+    const seconds = performance.now() / 1000;
+    SNOW_DEPTHS.forEach((depth, i) => {
+      const t = seconds + depth.start;
+      const y = ((t / depth.fall) % 1) * depth.tile;
+      const x = SNOW_SWAY * Math.sin((Math.PI * t) / depth.sway);
+      layers[i]!.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
+    });
+  };
+  const sync = () => {
+    const showing = snowShowing();
+    if (showing && !timer) {
+      step();
+      timer = window.setInterval(step, 1000 / SNOW_FPS);
+    } else if (!showing && timer) {
+      window.clearInterval(timer);
+      timer = 0;
+    }
+  };
+  sync();
+  new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-snow', 'data-motion', 'data-effects', 'data-page-unseen'] });
+  document.addEventListener('visibilitychange', sync);
+  reducedMotion.addEventListener('change', sync);
 }

@@ -19,6 +19,13 @@ const NONCE_LEN: usize = 12;
 
 static CIPHER: Mutex<Option<Aes256Gcm>> = Mutex::new(None);
 
+/// On a Mac, reading the key can make macOS ask for the login password (an unsigned
+/// Orbit counts as a new app after every update). Once the person says no, every
+/// later read asked again: a stack of prompts in a row, one per sealed value. Asked
+/// once per run instead; the next start asks again.
+#[cfg(target_os = "macos")]
+static REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum VaultError {
     /// The keychain (or the OS RNG) couldn't be used; nothing was changed.
@@ -36,7 +43,17 @@ pub fn cipher() -> Result<Aes256Gcm, VaultError> {
         return Ok(cipher.clone());
     }
 
-    let mut key = match keychain::get_bytes(KEY_ENTRY).map_err(|_| VaultError::Unavailable)? {
+    #[cfg(target_os = "macos")]
+    if REFUSED.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(VaultError::Unavailable);
+    }
+    let read = keychain::get_bytes(KEY_ENTRY);
+    #[cfg(target_os = "macos")]
+    if read.is_err() {
+        REFUSED.store(true, std::sync::atomic::Ordering::Relaxed);
+        crate::diagnostics::warn("vault: the keychain wouldn't give Orbit its data key (refused or locked); saved secrets stay closed until the next start");
+    }
+    let mut key = match read.map_err(|_| VaultError::Unavailable)? {
         Some(key) => key,
         // Only a confirmed-missing entry creates a key. A locked or unreachable
         // keychain returns `Err` above instead, because generating a new key
@@ -165,3 +182,6 @@ mod tests {
         assert_eq!(nonces.len(), 2000);
     }
 }
+
+#[cfg(test)]
+mod coverage_tests;

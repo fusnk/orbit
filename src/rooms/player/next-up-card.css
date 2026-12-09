@@ -1,0 +1,88 @@
+/* Next Up card (Hero: the still is the card, the words and buttons sit on it), over the shared parts in player.css. Not the credits takeover or the side panel. */
+
+/* ── D · Hero: the still is the card, the words and buttons sit on it ── */
+
+.player .next-up:not(.takeover, .docked) {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(400px, calc(100% - 48px));
+  padding: 0;
+  overflow: clip;
+  border-radius: var(--radius-lg);
+  background: #141312;
+}
+
+.player .next-up:not(.takeover, .docked) > * {
+  grid-area: 1 / 1;
+}
+
+.player .next-up:not(.takeover, .docked) .next-up-media {
+  align-self: stretch;
+}
+
+.player .next-up:not(.takeover, .docked) .next-up-art {
+  height: 100%;
+  min-height: 225px;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+/* A shade from the foot, so the words read on any still. */
+
+.player .next-up:not(.takeover, .docked) .next-up-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(10, 9, 8, 0.94) 0%, rgba(10, 9, 8, 0.72) 42%, rgba(10, 9, 8, 0.1) 75%, transparent);
+}
+
+.player .next-up:not(.takeover, .docked) .next-up-timer {
+  height: 3px;
+  border-radius: 0;
+}
+
+.player .next-up:not(.takeover, .docked) .next-up-text {
+  position: relative;
+  align-self: end;
+  gap: 8px;
+  padding: 72px 18px 18px;
+}
+
+/* The label as a small frosted pill, like the hero's badges. */
+
+.player .next-up:not(.takeover, .docked) .next-up-label {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: var(--font-size-2xs);
+}
+
+.player .next-up:not(.takeover, .docked) .next-up-name {
+  font-size: 22px;
+  line-height: 1.15;
+  -webkit-line-clamp: 2;
+  text-wrap: balance;
+}
+
+.player .next-up:not(.takeover, .docked) .next-up-code {
+  color: rgba(244, 241, 236, 0.75);
+}
+
+.player .next-up:not(.takeover, .docked) .next-up-art:empty {
+  min-height: 0;
+}
+
+/* The Glass Look keeps its plate off the stills (glass.css): they're the card. */
+
+:root[data-theme-style='glass'] .player .next-up:not(.takeover, .docked) {
+  background: #141312;
+}
+
+/* Right to left the words start at the screen's edge, so the shade comes from there instead. */
+
+.player .next-up:not(.takeover, .docked):has(.next-up-art:empty) .next-up-text {
+  padding-top: 18px;
+}

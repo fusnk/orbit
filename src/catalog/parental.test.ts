@@ -16,15 +16,20 @@ const ratings: Record<string, { certs: Record<string, string>; adult?: boolean }
   tt4: { certs: { US: 'NC-17' } },
   tt5: { certs: { US: 'G' }, adult: true },
   tt6: { certs: {} },
+  // The TMDB addon's ids: an R-rated film and a family film.
+  'tmdb:603': { certs: { US: 'R' } },
+  'tmdb:862': { certs: { US: 'G' } },
 };
 /** Ids whose own lookup fails (one title timing out, say): Rust leaves them out of its answer. */
 const dropped = new Set<string>();
 /** While set, lookups wait for it: TMDB being slow. */
 let hold: Promise<void> | undefined;
 const asked: string[][] = [];
+/** The kind each lookup was asked as (Rust takes only movie and series). */
+const kindsAsked: string[] = [];
 
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (cmd: string, args: { titles?: { id: string }[] }) => {
+  invoke: async (cmd: string, args: { titles?: { id: string; kind?: string }[] }) => {
     if (cmd === 'profile_list') return [{ id: 'kid', name: 'Kid', color: '#46c28e', avatar: null, addonsFrom: null, hasPin: false, contentLimit: profileLimit }];
     if (cmd === 'profile_active') return 'kid';
     if (cmd === 'tmdb_token_saved') {
@@ -34,6 +39,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (cmd === 'tmdb_certifications') {
       if (lookupFails) throw new Error('offline');
       asked.push(args.titles!.map((t) => t.id));
+      kindsAsked.push(...args.titles!.map((t) => t.kind ?? ''));
       await hold;
       return args.titles!.flatMap(({ id }) => (dropped.has(id) ? [] : [{ id, certs: ratings[id]?.certs ?? {}, adult: ratings[id]?.adult ?? false }]));
     }
@@ -65,6 +71,17 @@ describe('content limits', () => {
     dropped.clear();
     asked.length = 0;
     hold = undefined;
+  });
+
+  it('rates a show an addon types as anime, as a series', async () => {
+    kindsAsked.length = 0;
+    const kids = await load({ level: 'kids', allowUnrated: false, allowLiveTv: false });
+    // A G-rated show was hidden on Kids (never rated, so blocked as unrated).
+    expect(ids(await kids.allowedTitles([title('tt1', 'anime')]))).toEqual(['tt1']);
+    expect(kindsAsked).toEqual(['series']);
+    // An R-rated one got through where unrated titles are allowed.
+    const teens = await load({ level: 'teens', allowUnrated: true, allowLiveTv: true });
+    expect(ids(await teens.allowedTitles([title('tt3', 'anime')]))).toEqual([]);
   });
 
   it('keeps titles blocked while their ratings can’t be looked up, even where unrated ones are allowed', async () => {
@@ -173,6 +190,16 @@ describe('content limits', () => {
     expect(ids(await p.allowedTitles(all))).toEqual(['tt1', 'tt2', 'tt3']);
     expect(p.isAdult(title('tt5'))).toBe(true);
     expect(p.certificationOf(title('tt3'))).toBe('R');
+  });
+
+  it('rates the TMDB addon’s "tmdb:" titles, so an R film from it is kept from a teen', async () => {
+    const p = await load({ level: 'teens', allowUnrated: true, allowLiveTv: true });
+    expect(ids(await p.allowedTitles([title('tmdb:603'), title('tmdb:862')]))).toEqual(['tmdb:862']);
+    expect(p.certificationOf(title('tmdb:603'))).toBe('R');
+    // Ids Rust would refuse (failing the whole batch) aren't asked about: they're unrated.
+    asked.length = 0;
+    expect(ids(await p.allowedTitles([title('tmdb:0'), title('tmdb:9999999999'), title('tmdb:007')]))).toEqual(['tmdb:0', 'tmdb:9999999999', 'tmdb:007']);
+    expect(asked).toEqual([]);
   });
 
   it('asks once per title, in batches', async () => {

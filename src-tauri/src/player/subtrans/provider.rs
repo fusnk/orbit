@@ -32,6 +32,8 @@ const ANTHROPIC_VERSION: &str = "2023-06-01";
 const ANTHROPIC_MAX_TOKENS: u32 = 16_000;
 /// A batch's answer is a few kilobytes; model lists are larger but bounded.
 const ANSWER_LIMIT: usize = 4 * 1024 * 1024;
+/// An error's answer: a few hundred bytes.
+const ERROR_LIMIT: usize = 64 * 1024;
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
 const CLOUD_TIMEOUT: Duration = Duration::from_secs(120);
 /// A local model on a modest PC (and one that reasons first) can take minutes per batch.
@@ -267,6 +269,8 @@ async fn send(endpoint: &Endpoint, method: Method, path: &str, key: Option<&Key>
         404 => return Err(Fail::BadModel),
         429 => return Err(Fail::RateLimited),
         529 => return Err(Fail::Overloaded),
+        // Gemini answers a wrong or expired key with 400 too: its answer says which.
+        400 if endpoint.shape == Shape::Gemini => return Err(gemini_refusal(response).await),
         400 | 422 => return Err(Fail::Rejected),
         status if !response.status().is_success() => return Err(Fail::Status(status)),
         _ => {}
@@ -282,6 +286,22 @@ async fn send(endpoint: &Endpoint, method: Method, path: &str, key: Option<&Key>
         bytes.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&bytes).map_err(|_| Fail::BadAnswer)
+}
+
+/// Why Gemini answered 400: a key it doesn't take (wrong, deleted or expired: Google's reason
+/// `API_KEY_INVALID`, see google/api/error_reason.proto) is `Denied`, anything else `Rejected`.
+async fn gemini_refusal(mut response: reqwest::Response) -> Fail {
+    let mut bytes = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        // An error answer is small: one that runs on is no key refusal.
+        if bytes.len() + chunk.len() > ERROR_LIMIT {
+            return Fail::Rejected;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let answer: Option<Value> = serde_json::from_slice(&bytes).ok();
+    let details = answer.as_ref().and_then(|a| a.pointer("/error/details")).and_then(Value::as_array);
+    if details.is_some_and(|details| details.iter().any(|d| d.get("reason").and_then(Value::as_str) == Some("API_KEY_INVALID"))) { Fail::Denied } else { Fail::Rejected }
 }
 
 /// The models the service offers (also a test of the connection and the key).

@@ -61,3 +61,36 @@ describe('downloads started outside the download window', () => {
     expect(waitingForWindow(item())).toEqual({ start: 1, end: 7 });
   });
 });
+
+describe("a title page's Download button outside the download window", () => {
+  it('says "Waiting for 01:00", as the Downloads page does, not "Downloading"', async () => {
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'download_list') return [{ ...row, state: 'queued' }];
+      if (command === 'settings_get') return (args as { key: string }).key === 'downloads.window' ? { start: 1, end: 7 } : null;
+      if (command === 'download_schedule_set') return false;
+      return undefined;
+    });
+    await loadDownloads();
+    await applyDownloadSchedule();
+    const { progressText } = await import('../rooms/downloads/progress-text');
+    expect(progressText(allDownloads()[0]!)).toMatch(/^Waiting for /);
+  });
+});
+
+describe("a title page's Download button while it waits its turn", () => {
+  // Only a few downloads run at once (downloads/mod.rs MAX_ACTIVE): the rest wait, and the Downloads page says
+  // "Waiting". The title page's button said "Downloading 0%", or "Downloading 40%" for one resumed part-way.
+  it('says "Waiting", as the Downloads page does, not "Downloading"', async () => {
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      if (command === 'download_list') return [{ ...row, state: 'queued', doneBytes: 400, totalBytes: 1000 }];
+      if (command === 'download_schedule_set') return false;
+      return null;
+    });
+    await loadDownloads();
+    await applyDownloadSchedule();
+    const { progressText } = await import('../rooms/downloads/progress-text');
+    expect(waitingForWindow(allDownloads()[0]!)).toBeNull();
+    expect(progressText(allDownloads()[0]!)).toBe('Waiting');
+    expect(progressText({ ...allDownloads()[0]!, state: 'running' })).toBe('Downloading 40%');
+  });
+});

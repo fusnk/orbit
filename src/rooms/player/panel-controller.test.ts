@@ -71,11 +71,14 @@ class FakeEl extends EventTarget {
 /** The subtitles the addons offer for the title, as loadSubtitles answers. */
 let offered: Promise<{ subtitles: unknown[]; failed: string[] }>;
 const visible = { was: true };
+/** What the Subtitles view was last drawn with. */
+let shownTracks: { onExpand(key: string | null): void; forget?: { label: string } } | undefined;
 const stores = new Map<string, { value: unknown }>();
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async (cmd: string) => (cmd === 'player_set_subtitles_visible' ? visible.was : null)) }));
 vi.mock('../../catalog/service', () => ({ loadSubtitles: vi.fn(() => offered) }));
 vi.mock('../../components/icons', () => ({ icon: () => new FakeEl('svg') }));
+vi.mock('../../components/scroll-fade', () => ({ scrollFade: <T>(el: T) => el, scrollRow: () => {} }));
 vi.mock('../../components/text-field', () => ({ editingAt: () => null, resumeEditing: () => {} }));
 vi.mock('../../components/toast', () => ({ toast: vi.fn() }));
 vi.mock('../../i18n', () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key} ${JSON.stringify(vars)}` : key), tn: (key: string) => key, locale: () => 'en', language: () => 'en', isRtl: () => false }));
@@ -88,7 +91,7 @@ vi.mock('../../lib/dom', () => ({
   },
 }));
 vi.mock('../../lib/ipc', () => ({ settings: { get: async () => undefined, set: async () => {} } }));
-vi.mock('../../lib/platform', () => ({ isAndroid: false }));
+vi.mock('../../lib/platform', () => ({ isAndroid: false, isMac: false }));
 vi.mock('../../lib/source-filter', () => ({ addonFilter: { resolve: () => null, choose: () => {} }, addonGroups: () => [] }));
 vi.mock('../../library/queue', () => ({ dequeue: async () => {}, moveQueued: async () => {}, queueItems: () => [] }));
 vi.mock('../detail/queue-actions', () => ({ playQueued: () => {} }));
@@ -104,7 +107,7 @@ vi.mock('./panels', () => {
   const names = new Proxy({}, { get: (_t, key) => String(key) });
   return {
     audioView: view, chaptersView: view, controlsSizeView: view, copyLinkView: view, episodesPanel: view, filesPanel: view, infoPanel: view, pictureView: view,
-    queuePanel: view, sleepView: view, soundView: view, sourcePanel: view, speedView: view, subtitlesView: view, subtitleStyleView: view, timingView: view,
+    queuePanel: view, sleepView: view, soundView: view, sourcePanel: view, speedView: view, subtitlesView: (data: typeof shownTracks) => ((shownTracks = data), []), subtitleStyleView: view, timingView: view,
     formatDelay: String, MAX_SUBTITLE_BYTES: 1, PANEL_TITLES: names, QUALITY_NAMES: names, SLEEP_CHOICES: [],
   };
 });
@@ -248,7 +251,8 @@ describe('the panel’s views', () => {
   });
 
   it('works the docked episode list from the Episodes button', () => {
-    const { panels, host } = setup({ docked: true });
+    const series = { ...movie, type: 'series', seasons: [{ number: 1, episodes: [] }] } as unknown as Title;
+    const { panels, host } = setup({ docked: true, request: { title: series } });
     panels.toggle('hub');
     panels.toggle('episodes');
     expect(panels.kind()).toBeNull();
@@ -275,6 +279,17 @@ describe('subtitles picked by themselves', () => {
     expect(calls('player_add_subtitle')).toEqual([{ url: 'https://subs.test/fr.srt', title: 'Subs addon · French 1', lang: 'fr' }]);
   });
 
+  it('puts a timing set for the last episode’s addon file back to 0 when it loads this one’s', async () => {
+    offered = Promise.resolve({ subtitles: [offer('fr')], failed: [] });
+    const { panels, host } = setup();
+    // +1 s, set on the episode before (kept per title, as the series' timing).
+    host.adjust.delays = () => ({ sub: 1, audio: 0 });
+    panels.preferSubtitles(['fr'], false);
+    await start(panels, [track(1, 'audio', 'en', { selected: true })]);
+    expect(host.adjust.setDelay).toHaveBeenCalledWith('sub', 0);
+    expect(toast).toHaveBeenCalledWith('pstream.timing.reset');
+  });
+
   it('loads nothing when the file has a subtitle in that language', async () => {
     offered = Promise.resolve({ subtitles: [offer('fr')], failed: [] });
     const { panels, calls } = setup();
@@ -297,6 +312,90 @@ describe('subtitles picked by themselves', () => {
     panels.setTracks([track(1, 'audio', 'en', { selected: true }), track(3, 'sub', 'fr', { selected: true, external: true })]);
     panels.started();
     expect(calls('player_add_subtitle')).toHaveLength(1);
+  });
+
+  describe('tested against the file’s own subtitles', () => {
+    const fr1 = 'https://subs.test/fr-1.srt';
+    const fr2 = 'https://subs.test/fr-2.srt';
+    /** Rust's answer to the timing test, given once `answer` is called. */
+    function testing() {
+      let answer!: (found: unknown) => void;
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'player_check_subtitles' ? new Promise((resolve) => (answer = resolve)) : null));
+      return (found: unknown) => answer(found);
+    }
+    const added = (id: number, title: string) => track(id, 'sub', 'fr', { selected: true, external: true, title });
+    afterEach(() => vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'player_set_subtitles_visible' ? visible.was : null)));
+
+    it('swaps the automatic pick for another offer when it’s timed for another version', async () => {
+      offered = Promise.resolve({ subtitles: [offer('fr', fr1), offer('fr', fr2)], failed: [] });
+      const answer = testing();
+      const { panels, calls } = setup();
+      panels.preferSubtitles(['fr'], false);
+      await start(panels, [track(1, 'audio', 'en', { selected: true }), track(2, 'sub', 'en')]);
+      expect(invoke).toHaveBeenCalledWith('player_check_subtitles', { urls: [fr1, fr2] });
+      expect(calls('player_add_subtitle').map((c) => c.url)).toEqual([fr1]);
+      panels.setTracks([track(1, 'audio', 'en', { selected: true }), track(2, 'sub', 'en'), added(3, 'Subs addon · French 1')]);
+      answer([{ url: fr1, verdict: 'mismatch', shift: 0 }, { url: fr2, verdict: 'fits', shift: -1.5 }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls('player_add_subtitle').map((c) => c.url)).toEqual([fr1, fr2]);
+      expect(toast).toHaveBeenCalledWith('player.sync.check.switched');
+    });
+
+    it('tests a language opened by hand, not only the one picked automatically', async () => {
+      offered = Promise.resolve({ subtitles: [offer('fr', fr1), offer('fr', fr2), offer('de')], failed: [] });
+      const answer = testing();
+      const { panels } = setup();
+      // No subtitles wanted: nothing is picked or tested by itself.
+      await start(panels, [track(1, 'audio', 'en', { selected: true })]);
+      expect(invoke).not.toHaveBeenCalledWith('player_check_subtitles', expect.anything());
+      panels.toggle('subtitles');
+      shownTracks!.onExpand('fr');
+      expect(invoke).toHaveBeenCalledWith('player_check_subtitles', { urls: [fr1, fr2] });
+      // Opened again: not tested twice.
+      shownTracks!.onExpand('fr');
+      expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'player_check_subtitles')).toHaveLength(1);
+      answer([{ url: fr1, verdict: 'mismatch', shift: 0 }, { url: fr2, verdict: 'in-sync', shift: 0 }]);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    it('keeps a subtitle picked by hand while the test ran', async () => {
+      offered = Promise.resolve({ subtitles: [offer('fr', fr1), offer('fr', fr2)], failed: [] });
+      const answer = testing();
+      const { panels, calls } = setup();
+      panels.preferSubtitles(['fr'], false);
+      await start(panels, [track(1, 'audio', 'en', { selected: true }), track(2, 'sub', 'en')]);
+      panels.setTracks([track(1, 'audio', 'en', { selected: true }), track(2, 'sub', 'en', { selected: true })]);
+      answer([{ url: fr1, verdict: 'mismatch', shift: 0 }, { url: fr2, verdict: 'fits', shift: -1.5 }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls('player_add_subtitle').map((c) => c.url)).toEqual([fr1]);
+    });
+
+    it('drops an answer about the file before', async () => {
+      offered = Promise.resolve({ subtitles: [offer('fr', fr1), offer('fr', fr2)], failed: [] });
+      const answer = testing();
+      const { panels, calls } = setup();
+      panels.preferSubtitles(['fr'], false);
+      await start(panels, [track(1, 'audio', 'en', { selected: true }), track(2, 'sub', 'en')]);
+      panels.newFile();
+      panels.setTracks([track(1, 'audio', 'en', { selected: true }), added(3, 'Subs addon · French 1')]);
+      answer([{ url: fr1, verdict: 'mismatch', shift: 0 }, { url: fr2, verdict: 'fits', shift: -1.5 }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls('player_add_subtitle').map((c) => c.url)).toEqual([fr1]);
+    });
+
+    it('stays quiet when the file has no subtitles of its own to test against', async () => {
+      offered = Promise.resolve({ subtitles: [offer('fr', fr1), offer('fr', fr2)], failed: [] });
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === 'player_check_subtitles') throw 'no-reference';
+        return null;
+      });
+      const { panels, calls } = setup();
+      panels.preferSubtitles(['fr'], false);
+      await start(panels, [track(1, 'audio', 'en', { selected: true })]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls('player_add_subtitle').map((c) => c.url)).toEqual([fr1]);
+      expect(toast).not.toHaveBeenCalled();
+    });
   });
 
   it('picks again for another source of the same title', async () => {
@@ -322,12 +421,37 @@ describe('subtitles picked by themselves', () => {
     offered = Promise.resolve({ subtitles: [offer('fr', 'https://b.test/fr.srt')], failed: [] });
     source = { ...playing, id: 's2', url: 'https://example.test/other.mkv', filename: 'Film.2020.720p.mkv', subtitles: [{ url: 'https://b.test/fr.srt', lang: 'fr' }] };
     panels.newFile();
+    await vi.advanceTimersByTimeAsync(0);
     expect(loadSubtitles).toHaveBeenCalledOnce();
     expect(vi.mocked(loadSubtitles).mock.calls[0]?.[2]).toEqual({ filename: 'Film.2020.720p.mkv', videoSize: undefined, videoHash: undefined });
-    await vi.advanceTimersByTimeAsync(0);
     panels.setTracks([track(1, 'audio', 'en', { selected: true })]);
     panels.started();
     expect(calls('player_add_subtitle').map((c) => c.url)).toEqual(['https://a.test/fr.srt', 'https://b.test/fr.srt']);
+  });
+
+  it('tells the addons the file\'s OpenSubtitles hash when the stream\'s addon gave none', async () => {
+    const { loadSubtitles } = await import('../../catalog/service');
+    vi.mocked(loadSubtitles).mockClear();
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'player_video_hash' ? ['8e245d9679d31e12', 12909756] : null));
+    try {
+      const { panels } = setup();
+      panels.newTitle();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(invoke).toHaveBeenCalledWith('player_video_hash', { url: playing.url });
+      expect(vi.mocked(loadSubtitles).mock.calls[0]?.[2]).toEqual({ filename: 'Film.2020.1080p.mkv', videoSize: 12909756, videoHash: '8e245d9679d31e12' });
+    } finally {
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'player_set_subtitles_visible' ? visible.was : null));
+    }
+  });
+
+  it('keeps the hash the stream\'s addon gave, without reading the file', async () => {
+    const { loadSubtitles } = await import('../../catalog/service');
+    vi.mocked(loadSubtitles).mockClear();
+    const { panels } = setup({ request: { source: { ...playing, videoHash: 'aaaaaaaaaaaaaaaa', videoSize: 5 } } as unknown as Partial<PlayRequest> });
+    panels.newTitle();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke).not.toHaveBeenCalledWith('player_video_hash', expect.anything());
+    expect(vi.mocked(loadSubtitles).mock.calls[0]?.[2]).toEqual({ filename: 'Film.2020.1080p.mkv', videoSize: 5, videoHash: 'aaaaaaaaaaaaaaaa' });
   });
 
   it('asks the addons once when the player moves to another title', async () => {
@@ -339,6 +463,7 @@ describe('subtitles picked by themselves', () => {
     title = { ...movie, id: 'tt8' };
     panels.newFile();
     panels.newTitle();
+    await vi.advanceTimersByTimeAsync(0);
     expect(loadSubtitles).toHaveBeenCalledOnce();
   });
 
@@ -457,6 +582,32 @@ describe('“What did they say?”', () => {
     expect(calls('player_select_track')).toEqual([]);
   });
 
+  it('hides them again when the next file starts before playback caught up (mpv keeps them shown from file to file)', async () => {
+    visible.was = false;
+    const { panels, calls } = setup();
+    await start(panels, [track(2, 'sub', 'en', { selected: true })]);
+    panels.whatDidTheySay();
+    await vi.advanceTimersByTimeAsync(0);
+    panels.newFile();
+    expect(calls('player_set_subtitles_visible')).toEqual([{ visible: false }]);
+    // Caught up on the new file: nothing more to put back.
+    panels.tick(200);
+    expect(calls('player_set_subtitles_visible')).toHaveLength(1);
+  });
+
+  it('hides them again when the next file starts before mpv even answered', async () => {
+    visible.was = false;
+    const { panels, calls } = setup();
+    await start(panels, [track(2, 'sub', 'en', { selected: true })]);
+    panels.whatDidTheySay();
+    panels.newFile();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls('player_set_subtitles_visible')).toEqual([{ visible: false }]);
+    // Nothing waits for the old file's position on this one.
+    panels.tick(5000);
+    expect(calls('player_set_subtitles_visible')).toHaveLength(1);
+  });
+
   it('leaves subtitles that were showing alone', async () => {
     const { panels, calls } = setup();
     await start(panels, [track(2, 'sub', 'en', { selected: true })]);
@@ -490,5 +641,39 @@ describe('“What did they say?”', () => {
     panels.newFile();
     panels.tick(100);
     expect(calls('player_select_track')).toEqual([{ kind: 'sub', id: 2 }]);
+  });
+});
+
+// A series' trailer plays under a `trailer:` id: picking an episode there played the real episode, and saved its
+// progress, Continue Watching card and ticks under that fake id.
+describe('a series’ trailer', () => {
+  const show = { ...movie, id: 'trailer:tt9', type: 'series', seasons: [{ number: 1, episodes: [{ id: 'tt9:1:1', number: 1, title: 'Pilot' }] }] } as unknown as Title;
+
+  it('offers no Episodes, from its button or its key', () => {
+    const { panels } = setup({ request: { title: show, trailer: true } });
+    panels.renderRequest();
+    expect((panels.buttons.episodes as unknown as FakeEl).hidden).toBe(true);
+    panels.toggle('episodes');
+    expect(panels.kind()).toBeNull();
+  });
+
+  it('still offers them for the show’s own episodes', () => {
+    const { panels } = setup({ request: { title: { ...show, id: 'tt9' } } });
+    panels.renderRequest();
+    expect((panels.buttons.episodes as unknown as FakeEl).hidden).toBe(false);
+    panels.toggle('episodes');
+    expect(panels.kind()).toBe('episodes');
+  });
+});
+
+// An addon's "anime" (a show by its episodes) offered "Forget audio & subtitles for this movie".
+describe('forgetting a title’s audio and subtitles', () => {
+  it('says "this show" for another type with episodes', async () => {
+    const anime = { ...movie, type: 'anime', seasons: [{ number: 1, episodes: [{ id: 'tt7:1:1', number: 1, title: 'One' }] }] } as unknown as Title;
+    const { panels } = setup({ request: { title: anime } });
+    trackMemory.remember('tt7', 'sub', 'off');
+    await start(panels, [track(2, 'sub', 'it')]);
+    panels.toggle('subtitles');
+    expect(shownTracks?.forget?.label).toBe('watching.tracks.forget-show');
   });
 });

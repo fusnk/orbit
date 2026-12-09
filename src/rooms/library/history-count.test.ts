@@ -13,7 +13,7 @@ vi.mock('../detail/streams', () => ({ playTitle: async () => {} }));
 // A content limit that blocks the even films and is still looking up film 1's rating.
 vi.mock('../../catalog/parental', () => ({
   shownNow: <T>(entries: readonly T[]) => [...entries],
-  verdictNow: (title: { id: string }) => (title.id === 'tt1' ? 'pending' : Number(title.id.slice(2)) % 2 ? 'allowed' : 'blocked'),
+  offeredNow: (title: { id: string }) => (title.id === 'tt1' ? 'pending' : Number(title.id.slice(2)) % 2 ? 'allowed' : 'blocked'),
 }));
 const DAY = 24 * 60 * 60 * 1000;
 vi.mock('../../library/watch', () => ({

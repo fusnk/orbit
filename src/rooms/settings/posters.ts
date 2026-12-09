@@ -86,8 +86,11 @@ function rpdbKeyRow(): HTMLElement {
     remove.addEventListener('click', () => {
       void clearRpdbKey()
         .then(() => {
+          const hadFocus = control.contains(document.activeElement);
           message.textContent = t('posters.rpdb.removed');
           showEmpty();
+          // Remove replaced itself: focus goes on to the key field rather than the page.
+          if (hadFocus) control.querySelector<HTMLElement>('input')?.focus();
         })
         .catch((err: unknown) => (message.textContent = errorText(err)));
     });
@@ -100,18 +103,27 @@ function rpdbKeyRow(): HTMLElement {
     const saveButton = h('button', { class: 'button primary' }, t('integrations.common.save'));
     saveButton.addEventListener('click', () => void save());
     keyField(field, save);
-    async function save(): Promise<boolean> {
-      if (!field.value.trim()) return false;
-      saveButton.disabled = true;
+    // While RPDB is asked, saving again (Enter, or setup's Finish) waits for the same answer. Not `disabled`:
+    // disabling the focused button would drop focus to the page.
+    let saving: Promise<boolean> | null = null;
+    function save(): Promise<boolean> {
+      if (!saving && field.value.trim()) saving = check().finally(() => (saving = null));
+      return saving ?? Promise.resolve(false);
+    }
+    async function check(): Promise<boolean> {
+      saveButton.setAttribute('aria-busy', 'true');
       message.textContent = t('posters.rpdb.checking');
       try {
         await setRpdbKey(field.value);
+        const hadFocus = control.contains(document.activeElement);
         message.textContent = t('posters.rpdb.connected');
         showSaved();
+        // The field and Save are gone: focus goes to Remove rather than the page.
+        if (hadFocus) control.querySelector<HTMLElement>('button')?.focus();
         return true;
       } catch (err) {
         message.textContent = keyError(err);
-        saveButton.disabled = false;
+        saveButton.removeAttribute('aria-busy');
         return false;
       }
     }

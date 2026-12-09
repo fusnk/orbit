@@ -40,7 +40,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 25%;
+  object-position: var(--art-focus);
 }
 
 /* The whole picture shows, letterboxed in black, whatever the window's shape. */

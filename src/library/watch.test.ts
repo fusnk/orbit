@@ -12,6 +12,7 @@ import {
   historyClearedAt,
   historyRows,
   historyUndo,
+  hasStarted,
   importWatch,
   isWatched,
   lastWatchedAt,
@@ -32,6 +33,7 @@ import {
   watchHistory,
   watchLoadError,
 } from './watch';
+import { setSpoilers } from './spoilers';
 
 const mocked = vi.mocked(invoke);
 const ep = (number: number): Episode => ({ id: `tt9:1:${number}`, number, title: `Episode ${number}`, thumbnail: `https://img.example/${number}.jpg` });
@@ -57,6 +59,18 @@ describe('reading history', () => {
     mocked.mockImplementation(async (cmd) => (cmd === 'watch_list' ? { titles: [], progress: [] } : undefined));
     await readWatch();
     expect(watchLoadError()).toBeNull();
+  });
+
+  it("keeps progress recorded while history is being read again (the read doesn't have it yet)", async () => {
+    let answer!: (state: { titles: unknown[]; progress: unknown[] }) => void;
+    mocked.mockImplementation((cmd) => (cmd === 'watch_list' ? new Promise((resolve) => (answer = resolve)) : Promise.resolve(undefined)));
+    // My Library's Try again, while a film plays on.
+    const reading = readWatch();
+    recordProgress(movie, undefined, 1800, 6000);
+    answer({ titles: [], progress: [] });
+    await reading;
+    expect(resumePosition(movie)).toBe(1800);
+    expect(continueWatching()).toEqual([expect.objectContaining({ sub: '2020' })]);
   });
 });
 
@@ -96,6 +110,16 @@ describe('movies', () => {
     setWatched(movie, false);
     expect(isWatched(movie)).toBe(false);
   });
+
+  it('counts a title as started once some of it is watched or begun, not because it was unmarked', () => {
+    expect(hasStarted('tt1')).toBe(false);
+    setWatched(movie, true);
+    setWatched(movie, false);
+    // Unmarking writes the film's row, but nothing of it has been watched.
+    expect(hasStarted('tt1')).toBe(false);
+    recordProgress(movie, undefined, 1200, 6000);
+    expect(hasStarted('tt1')).toBe(true);
+  });
 });
 
 describe('series', () => {
@@ -103,7 +127,18 @@ describe('series', () => {
     recordProgress(show, { season: 1, episode: ep(1) }, 1500, 1600);
     expect(episodeState(show, 1, ep(1)).kind).toBe('watched');
     expect(episodeState(show, 1, ep(2)).kind).toBe('up-next');
-    expect(continueWatching()[0]).toMatchObject({ badge: 'Next episode', sub: 'S1 · E2 · Episode 2', still: 'https://img.example/2.jpg' });
+    expect(continueWatching()[0]).toMatchObject({ badge: 'Next episode', sub: 'S1 · E2 · Episode 2' });
+  });
+
+  // Blurred against spoilers, the next episode's still was a grey smear that read as a picture that failed to load:
+  // the card shows the show's own art instead (cards.ts falls back to its backdrop).
+  it("shows a next episode's still only when spoiler protection doesn't hide it", async () => {
+    recordProgress(show, { season: 1, episode: ep(1) }, 1500, 1600);
+    await setSpoilers({ thumbnails: false });
+    expect(continueWatching()[0]!.still).toBe('https://img.example/2.jpg');
+    // Orbit's default.
+    await setSpoilers({ thumbnails: true });
+    expect(continueWatching()[0]!.still).toBeUndefined();
   });
 
   it('shows an episode in progress with its time left', () => {
@@ -472,16 +507,25 @@ describe('watching again', () => {
     expect(watchedTitles().map((t) => t.title.id)).toEqual(['tt9']);
   });
 
+  // Each step a second apart, as in real use: in the same millisecond no row is the newest, and the test passed or
+  // failed by chance (it still expected the 80% line for watched rows that the rewatch fix removed).
   it('a finished show being watched again stays in Continue Watching between episodes', () => {
+    let at = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at);
+    const step = () => (at += 1000);
     setEpisodesWatched(show, [1, 2, 3].map((n) => ({ season: 1, episode: ep(n) })), true);
+    step();
     recordProgress(show, { season: 1, episode: ep(1) }, 1550, 1600);
     expect(continueWatching()).toEqual([expect.objectContaining({ sub: 'S1 · E2 · Episode 2' })]);
-    // Stopped at 85%: past where a watched episode counts as part way, short of finishing it.
+    step();
+    // Stopped at 85%: short of finishing it under 90%, so it resumes there, as a first watch does.
     recordProgress(show, { season: 1, episode: ep(2) }, 1360, 1600);
-    expect(continueWatching()).toEqual([expect.objectContaining({ sub: 'S1 · E2 · Episode 2' })]);
+    expect(continueWatching()).toEqual([expect.objectContaining({ sub: 'S1 · E2', progress: 0.85 })]);
     expect(isWatched(show)).toBe(true);
+    step();
     recordProgress(show, { season: 1, episode: ep(3) }, 1550, 1600);
     expect(continueWatching()).toEqual([]);
+    clock.mockRestore();
   });
 
   it("an episode not yet watched still counts only once it's finished", () => {
@@ -491,7 +535,8 @@ describe('watching again', () => {
     expect(isWatched(show)).toBe(false);
   });
 
-  it('a movie finished at 85% stays finished with the threshold at 90%', async () => {
+  // Its row can't tell a rewatch stopped at 85% from one finished there under an 85% threshold: both resume under 90%, as a first watch does.
+  it('a watched movie stopped at 85% resumes there with the threshold at 90%, and stays watched', async () => {
     mocked.mockImplementation(async (cmd) =>
       cmd === 'watch_list'
         ? {
@@ -502,7 +547,7 @@ describe('watching again', () => {
     );
     await loadWatch();
     expect(isWatched(movie)).toBe(true);
-    expect(resumePosition(movie)).toBe(0);
-    expect(continueWatching()).toEqual([]);
+    expect(resumePosition(movie)).toBe(5100);
+    expect(continueWatching(1)).toEqual([expect.objectContaining({ left: '15m left' })]);
   });
 });

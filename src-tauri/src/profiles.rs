@@ -622,7 +622,7 @@ pub(crate) fn check_group_pin(db: &Db, active: &ActiveProfile, pin: &str) -> Res
 
 /// Settings kept per profile, as `{prefix}.{profile id}` (see the page's
 /// player/profile-store.ts, home/rows.ts and `profileSetting` in library/profiles.ts).
-pub(crate) const PROFILE_SETTINGS: [&str; 35] = [
+pub(crate) const PROFILE_SETTINGS: [&str; 42] = [
     "home.layout",
     "player.track-memory",
     "player.transcript-whole",
@@ -633,10 +633,14 @@ pub(crate) const PROFILE_SETTINGS: [&str; 35] = [
     // Titles still to send to Stremio, kept across restarts (see the page's library/stremio-sync.ts).
     "stremio.pending",
     "anilist.sync",
+    "simkl.sync",
     "library.queue",
     "downloads.keep-next",
     "discover.recent-genres",
     "history.cleared",
+    "continue.hidden",
+    // Movies and episodes taken off Continue Watching part way, kept in History (see the page's library/watch.ts).
+    "history.played",
     // Discover: its sections' order, and the profile's taste (liked, not interested, added Letterboxd lists).
     "explore.layout",
     "explore.taste",
@@ -677,6 +681,14 @@ pub(crate) const PROFILE_SETTINGS: [&str; 35] = [
     "shorts.sound",
     // Live TV's last group and channel (see the page's live/surf.ts).
     "live.last",
+    // Titles the person blocked: never offered anywhere (see the page's catalog/blocked.ts).
+    "titles.blocked",
+    // Scenes saved from the player, listed on their title's page (see the page's library/moments.ts).
+    "library.moments",
+    // Releases numbered another way than the episode list, per show (see the page's player/misnumbered.ts).
+    "player.misnumbered",
+    // What a restored backup said was signed in where it was made (see backup.rs `backup_sign_ins`).
+    crate::backup::SIGN_INS_SETTING,
 ];
 
 /// Whether settings key `key` is `profile`'s own copy of a per-profile setting.
@@ -723,7 +735,7 @@ fn delete_rows(conn: &mut Connection, id: &str) -> rusqlite::Result<()> {
 
 #[tauri::command]
 pub async fn profile_list(db: State<'_, Db>) -> Result<Vec<Profile>, String> {
-    let profiles = list(&*db.lock()?)?;
+    let profiles = list(&*db.read()?)?;
     Ok(with_pins(profiles))
 }
 
@@ -734,7 +746,7 @@ pub async fn profile_active(active: State<'_, ActiveProfile>) -> Result<Option<S
 
 /// Makes `id` the active profile, checking its PIN if it has one.
 #[tauri::command]
-pub async fn profile_select(db: State<'_, Db>, active: State<'_, ActiveProfile>, remote: State<'_, crate::remote::Remote>, id: String, pin: Option<String>) -> Result<(), String> {
+pub async fn profile_select(app: tauri::AppHandle, db: State<'_, Db>, active: State<'_, ActiveProfile>, remote: State<'_, crate::remote::Remote>, id: String, pin: Option<String>) -> Result<(), String> {
     if !exists(&*db.lock()?, &id)? {
         return Err("no such profile".into());
     }
@@ -745,7 +757,7 @@ pub async fn profile_select(db: State<'_, Db>, active: State<'_, ActiveProfile>,
     crate::iptv::lock_groups();
     // A paired phone's search results were the last profile's (and its content limit's).
     remote.clear_search();
-    remote.clear_picker();
+    remote.clear_picker(&app);
     active.set(Some(id))
 }
 
@@ -909,6 +921,7 @@ pub async fn profile_delete(app: AppHandle, db: State<'_, Db>, active: State<'_,
         ("PIN", keychain::delete(&pin_entry(&id))),
         ("Stremio sign-in", crate::stremio::forget(&id)),
         ("AniList sign-in", crate::anilist::forget(&id)),
+        ("Simkl sign-in", crate::simkl::forget(&id)),
         ("debrid keys", crate::debrid::forget(&id)),
         ("translation keys", crate::player::subtrans::forget(&id)),
         ("downloads", downloads),
@@ -924,7 +937,7 @@ pub(crate) fn all_done<'a>(steps: impl IntoIterator<Item = (&'a str, Result<(), 
     if failed.is_empty() {
         return Ok(());
     }
-    eprintln!("profile cleanup: couldn't remove {}", failed.join(", "));
+    crate::diagnostics::warn(&format!("profile cleanup: couldn't remove {}", failed.join(", ")));
     Err("err.profile.cleanup".into())
 }
 
@@ -1124,6 +1137,7 @@ mod tests {
         assert_eq!(profile_setting("explore.layout.main"), Some(("explore.layout", "main")));
         assert_eq!(profile_setting("explore.taste.main"), Some(("explore.taste", "main")));
         assert_eq!(profile_setting("explore.taste"), None);
+        assert_eq!(profile_setting("player.misnumbered.main"), Some(("player.misnumbered", "main")));
         assert_eq!(profile_setting("playback.autoplay-limits.main"), Some(("playback.autoplay-limits", "main")));
         assert_eq!(profile_setting("playback.autoplay-limits"), None);
         assert_eq!(profile_setting("library.sort"), None);

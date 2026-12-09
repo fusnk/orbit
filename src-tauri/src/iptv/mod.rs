@@ -214,6 +214,11 @@ fn legacy_channel_aad(source: &str, key: &str) -> Vec<u8> {
     format!("iptv-channel:{source}:{key}").into_bytes()
 }
 
+/// Whether a source's sealed address and login open on this computer (a backup's "sign in again" list, see backup.rs).
+pub(crate) fn source_opens(cipher: &aes_gcm::Aes256Gcm, id: &str, profile: &str, sealed: &[u8]) -> bool {
+    open_sealed(cipher, &source_aad(id, profile), &legacy_source_aad(id), sealed).is_ok()
+}
+
 fn seal_json<T: Serialize>(aad: &[u8], value: &T) -> Result<Vec<u8>, String> {
     let cipher = vault::cipher().map_err(|_| "err.keychain.unavailable")?;
     let plain = serde_json::to_vec(value).map_err(|e| e.to_string())?;
@@ -366,7 +371,7 @@ pub struct Guide {
 /// A channel as downloaded, before it's stored.
 struct Fetched {
     key: String,
-    /// The key an older version gave it, when that differs (see `m3u::Entry::before_latin1`).
+    /// The key an older version gave it, when that differs (see `m3u::Entry::read_before`).
     key_before: Option<String>,
     name: String,
     logo: Option<String>,
@@ -474,6 +479,7 @@ async fn fetch_channels(kind: &str, secret: &mut Secret, cache: &std::path::Path
                 .find(|e| e.catchup.as_ref().is_some_and(|c| c.kind == "xc"))
                 .and_then(|e| catchup::xc_parts(&e.url))
                 .filter(|(server, ..)| local || !is_private_host(server));
+            let asked = panel.is_some();
             let account = match panel {
                 Some((server, username, password, _, _)) => {
                     let login = xtream::Login { server, username, password };
@@ -484,7 +490,7 @@ async fn fetch_channels(kind: &str, secret: &mut Secret, cache: &std::path::Path
                 }
                 None => None,
             };
-            (secret.offset, secret.zone) = account.map_or((None, None), |a| (a.offset, a.zone));
+            (secret.offset, secret.zone) = panel_clock(asked, account, (secret.offset.take(), secret.zone.take()));
             let (mut seen, mut seen_before) = (HashMap::new(), HashMap::new());
             Ok(playlist
                 .entries
@@ -492,7 +498,7 @@ async fn fetch_channels(kind: &str, secret: &mut Secret, cache: &std::path::Path
                 .map(|e| {
                     let key = channel_key(&mut seen, &e.name, e.group.as_deref());
                     // Numbered among the names as they were read then, as the keys were.
-                    let (name_before, group_before) = e.before_latin1.as_ref().map_or((&e.name, e.group.as_ref()), |(n, g)| (n, g.as_ref()));
+                    let (name_before, group_before) = e.read_before.as_ref().map_or((&e.name, e.group.as_ref()), |(n, g)| (n, g.as_ref()));
                     let before = channel_key(&mut seen_before, name_before, group_before.map(String::as_str));
                     let archive_days = e.catchup.as_ref().map_or(0, |c| c.days);
                     let replay = e.catchup.map(|c| Replay { kind: c.kind.to_string(), source: c.source });
@@ -546,7 +552,7 @@ fn store_channels(conn: &mut Connection, id: &str, channels: &[Fetched], sealed:
         stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?.collect::<rusqlite::Result<_>>().map_err(|e| e.to_string())?
     };
     tx.execute("DELETE FROM iptv_channels WHERE source_id = ?1", [id]).map_err(|e| e.to_string())?;
-    // A Latin-1 playlist's channels had other keys before (see `m3u::Entry::before_latin1`): their
+    // Some M3U channels had other keys before, as older versions read them (see `m3u::Entry::read_before`): their
     // favourites move to the new keys, unless an old key is still some channel's own. Once moved
     // nothing is left under the old keys, so later refreshes change nothing.
     let keys: HashSet<&str> = channels.iter().map(|c| c.key.as_str()).collect();
@@ -711,8 +717,8 @@ pub fn sweep_orphans_later(app: &AppHandle) {
 /// Downloads a source's guides one after another and stores them merged
 /// (earlier guides win a channel; see guide_merge.rs), then matches its
 /// channels to them (by guide id, then by name). A guide that fails is left
-/// out and named in the source's guide error; if every one fails, the old
-/// guide stays.
+/// out and named in the source's guide error; if every one fails, or none
+/// has a programme to show, the old guide stays.
 ///
 /// The new guide is written next to the old one as the source's next
 /// generation, which the page can't see until `publish_guide` switches to it.
@@ -721,13 +727,7 @@ async fn refresh_guide(app: &AppHandle, id: &str, secret: &Secret, cache: &std::
     if addresses.is_empty() {
         // No guide (any more): nothing of an old one should linger.
         let id = id.to_string();
-        // A chunk per lock (see `drop_programmes`): the last guide removed can be hundreds of thousands of rows.
-        return with_db(app, move |db| {
-            drop_programmes(db, &id, i64::MIN..=i64::MAX)?;
-            db.lock()?.execute("UPDATE iptv_sources SET epg_error = NULL WHERE id = ?1", [&id]).map_err(|e| e.to_string())?;
-            Ok(())
-        })
-        .await;
+        return with_db(app, move |db| drop_guide(db, &id)).await;
     }
     std::fs::create_dir_all(cache).map_err(|e| e.to_string())?;
     // Whatever an interrupted refresh left of another generation goes first.
@@ -768,21 +768,65 @@ async fn refresh_guide(app: &AppHandle, id: &str, secret: &Secret, cache: &std::
             Err(e) => {
                 let (id, dropped) = (id.to_string(), merge.drop_guide());
                 with_db(app, move |db| unstage(db, &id, next, &dropped)).await?;
-                failures.push(if several { format!("Guide {}: {e}", n + 1) } else { e });
+                failures.push((n + 1, e));
             }
         }
     }
     let id = id.to_string();
-    if merge.kept == 0 {
-        let _ = with_db(app, move |db| drop_programmes(db, &id, next..=i64::MAX)).await;
-        // Every guide read, none with a programme in the window (or none Orbit could read).
-        if failures.is_empty() {
-            return Err("err.iptv.guide-empty".into());
+    let error = match guide_outcome(&merge, guide_error(&failures, several)) {
+        Ok(error) => error,
+        Err(e) => {
+            let _ = with_db(app, move |db| drop_programmes(db, &id, next..=i64::MAX)).await;
+            return Err(e);
         }
-        return Err(failures.join(" "));
-    }
-    let error = (!failures.is_empty()).then(|| failures.join(" "));
+    };
     with_db(app, move |db| publish_guide(db, &id, next, &merge, error.as_deref())).await
+}
+
+/// A source with no guide (any more): its programmes go, and so does what was said about the last one.
+fn drop_guide(db: &Db, id: &str) -> Result<(), String> {
+    // A chunk per lock (see `drop_programmes`): the last guide removed can be hundreds of thousands of rows.
+    drop_programmes(db, id, i64::MIN..=i64::MAX)?;
+    db.lock()?.execute("UPDATE iptv_sources SET epg_at = NULL, epg_error = NULL WHERE id = ?1", [id]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// What the guides read add up to: the merged guide to publish, with what failed
+/// beside it; or, when no guide had a programme to show, the guide shown now stays
+/// and the reason is shown.
+fn guide_outcome(merge: &guide_merge::GuideMerge, error: Option<String>) -> Result<Option<String>, String> {
+    if merge.programmes == 0 {
+        // No programme in the window from any guide (or none Orbit could read): an empty guide (a
+        // provider's guide switched off, or one no longer updated) mustn't replace the one shown.
+        return Err(error.unwrap_or_else(|| "err.iptv.guide-empty".into()));
+    }
+    Ok(error)
+}
+
+/// The source's guide error for the guides that failed (numbered from 1): the
+/// first one's. It stays a code the page has words for; with several guides the
+/// code also says which guide (`|guide=n`, see live-tv.ts).
+fn guide_error(failures: &[(usize, String)], several: bool) -> Option<String> {
+    let (n, e) = failures.first()?;
+    Some(if !several {
+        e.clone()
+    } else if e.starts_with("err.") {
+        format!("{e}|guide={n}")
+    } else {
+        format!("Guide {n}: {e}")
+    })
+}
+
+/// The clock (UTC offset, time zone) of the panel behind an M3U playlist's
+/// Xtream-style replays: what it says now; if it was `asked` but didn't answer
+/// (timed out, a 5xx, a rate-limit page), what it said `before`, so one failed
+/// check doesn't start replays at the wrong hour; none if no panel is named.
+fn panel_clock(asked: bool, account: Option<xtream::AccountInfo>, before: (Option<i64>, Option<String>)) -> (Option<i64>, Option<String>) {
+    match account {
+        Some(a) => (a.offset, a.zone),
+        None if asked => before,
+        None => (None, None),
+    }
 }
 
 /// Programmes written to the database per transaction while a guide is staged.
@@ -1096,11 +1140,8 @@ pub async fn iptv_add(app: AppHandle, db: State<'_, Db>, active: State<'_, Activ
     }
     let (app2, id2) = (app.clone(), id.clone());
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = refresh_guide(&app2, &id2, &secret, &cache).await
-            && let Ok(conn) = app2.state::<Db>().lock()
-        {
-            let _ = conn.execute("UPDATE iptv_sources SET epg_error = ?2 WHERE id = ?1", params![id2, e]);
-        }
+        let guide = refresh_guide(&app2, &id2, &secret, &cache).await;
+        guide_refreshed(&app2.state::<Db>(), &id2, guide, now_ms());
         app2.state::<Refreshing>().release(&id2);
         let _ = app2.emit(UPDATED_EVENT, &id2);
     });
@@ -1155,6 +1196,17 @@ static GUIDE_DUE: std::sync::LazyLock<Mutex<HashMap<String, i64>>> = std::sync::
 fn guide_tried(id: &str, ok: bool, now: i64) {
     if let Ok(mut due) = GUIDE_DUE.lock() {
         due.insert(id.to_string(), now + if ok { GUIDE_FRESH_MS } else { GUIDE_RETRY_MS });
+    }
+}
+
+/// After a guide refresh started by adding a source or changing its guides
+/// (`refresh` does the same): when to try again, and why it failed.
+fn guide_refreshed(db: &Db, id: &str, result: Result<(), String>, now: i64) {
+    guide_tried(id, result.is_ok(), now);
+    if let Err(e) = result
+        && let Ok(conn) = db.lock()
+    {
+        let _ = conn.execute("UPDATE iptv_sources SET epg_error = ?2 WHERE id = ?1", params![id, e]);
     }
 }
 
@@ -1321,11 +1373,8 @@ pub async fn iptv_guides_change(app: AppHandle, db: State<'_, Db>, active: State
     };
     let guides = guides_of(&secret);
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = refresh_guide(&app, &id, &secret, &cache).await
-            && let Ok(conn) = app.state::<Db>().lock()
-        {
-            let _ = conn.execute("UPDATE iptv_sources SET epg_error = ?2 WHERE id = ?1", params![id, e]);
-        }
+        let guide = refresh_guide(&app, &id, &secret, &cache).await;
+        guide_refreshed(&app.state::<Db>(), &id, guide, now_ms());
         release(&app, &id);
         let _ = app.emit(UPDATED_EVENT, &id);
     });
@@ -1335,7 +1384,7 @@ pub async fn iptv_guides_change(app: AppHandle, db: State<'_, Db>, active: State
 #[tauri::command]
 pub async fn iptv_channels(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> Result<Vec<ChannelInfo>, String> {
     let profile = active.id()?;
-    let conn = db.lock()?;
+    let conn = db.read()?;
     // A content limit with Live TV off: nothing to list, not only a page that hides it.
     if !crate::profiles::live_tv_allowed(&conn, &profile)? {
         return Ok(Vec::new());
@@ -1363,7 +1412,7 @@ fn channels(conn: &Connection, profile: &str, unlocked: bool) -> rusqlite::Resul
 #[tauri::command]
 pub async fn iptv_guide(db: State<'_, Db>, active: State<'_, ActiveProfile>, channels: Vec<(String, String)>) -> Result<Vec<Guide>, String> {
     let profile = active.id()?;
-    let conn = db.lock()?;
+    let conn = db.read()?;
     // A content limit with Live TV off: nothing to list, not only a page that hides it.
     if !crate::profiles::live_tv_allowed(&conn, &profile)? {
         return Ok(Vec::new());
@@ -1523,6 +1572,47 @@ pub(crate) fn fuzz_input(target: &str, data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panel_that_doesnt_answer_keeps_the_clock_it_gave_before() {
+        let berlin = (Some(3600), Some("Europe/Berlin".to_string()));
+        let answer = |offset: Option<i64>, zone: Option<&str>| Some(xtream::AccountInfo { ext: "ts", offset, zone: zone.map(String::from) });
+        // The panel answered: its clock now, whatever it was.
+        assert_eq!(panel_clock(true, answer(Some(7200), Some("Europe/Athens")), berlin.clone()), (Some(7200), Some("Europe/Athens".into())));
+        assert_eq!(panel_clock(true, answer(None, None), berlin.clone()), (None, None));
+        // It didn't (timed out, a 5xx, a rate-limit page): the clock it gave before stays.
+        assert_eq!(panel_clock(true, None, berlin.clone()), berlin);
+        // No panel named any more: no panel clock.
+        assert_eq!(panel_clock(false, None, berlin), (None, None));
+    }
+
+    #[test]
+    fn a_guide_without_programmes_keeps_the_guide_shown_now() {
+        // Read to the end, but nothing in it for now or the coming days (an empty guide, or one no longer updated).
+        let mut empty = guide_merge::GuideMerge::default();
+        empty.finish_guide();
+        assert_eq!(guide_outcome(&empty, None), Err("err.iptv.guide-empty".to_string()));
+        // Another guide failed too: that's what's said.
+        assert_eq!(guide_outcome(&empty, Some("err.iptv.too-large|guide=2".into())), Err("err.iptv.too-large|guide=2".to_string()));
+        // A guide with programmes is shown, with any other guide's failure beside it.
+        let mut read = guide_merge::GuideMerge::default();
+        assert!(read.keep(&xmltv::Programme { channel: "c".into(), start: 0, stop: 60, title: "x".into(), description: None }));
+        read.finish_guide();
+        assert_eq!(guide_outcome(&read, None), Ok(None));
+        assert_eq!(guide_outcome(&read, Some("err.iptv.timeout|guide=2".into())), Ok(Some("err.iptv.timeout|guide=2".into())));
+    }
+
+    #[test]
+    fn a_failed_guide_keeps_its_code_and_says_which_guide() {
+        assert_eq!(guide_error(&[], true), None);
+        // One guide: what went wrong, as it is.
+        assert_eq!(guide_error(&[(1, "err.iptv.status|status=404".into())], false).as_deref(), Some("err.iptv.status|status=404"));
+        // Several: still a code the page has words for, with the guide's number beside it.
+        assert_eq!(guide_error(&[(2, "err.iptv.status|status=404".into())], true).as_deref(), Some("err.iptv.status|status=404|guide=2"));
+        assert_eq!(guide_error(&[(1, "err.iptv.too-large".into()), (3, "err.iptv.timeout".into())], true).as_deref(), Some("err.iptv.too-large|guide=1"));
+        // Not a code (no words for it on the page): said in English, as before.
+        assert_eq!(guide_error(&[(2, "disk full".into())], true).as_deref(), Some("Guide 2: disk full"));
+    }
 
     #[test]
     fn a_source_without_a_guide_isnt_refreshed_on_every_visit() {
@@ -1818,6 +1908,51 @@ mod tests {
         assert_eq!(schedule_limit(0, 3600), 100);
         assert_eq!(schedule_limit(0, 2 * 86_400), 576);
         assert_eq!(schedule_limit(0, i64::from(i32::MAX)), 600);
+    }
+
+    #[test]
+    fn removing_the_last_guide_doesnt_leave_it_updated_hours_ago() {
+        let path = std::env::temp_dir().join(format!("orbit-guide-test-{}.db", random_id().unwrap()));
+        let db = Db::open(&path).unwrap();
+        {
+            let conn = db.lock().unwrap();
+            conn.execute("INSERT INTO iptv_sources (id, profile_id, name, kind, host, insecure, secret, channel_count, added_at, epg_at, epg_error) VALUES ('s', 'p', 'TV', 'm3u', 'h', 0, x'00', 0, 1, 1000, 'err.iptv.timeout|guide=2')", []).unwrap();
+            conn.execute("INSERT INTO iptv_programmes (source_id, channel, start, stop, title, gen) VALUES ('s', 'n1', 100, 200, 'Old', 0)", []).unwrap();
+        }
+        drop_guide(&db, "s").unwrap();
+        let (programmes, epg_at, epg_error): (i64, Option<i64>, Option<String>) = db
+            .lock()
+            .unwrap()
+            .query_row("SELECT (SELECT COUNT(*) FROM iptv_programmes WHERE source_id = 's'), epg_at, epg_error FROM iptv_sources WHERE id = 's'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        // "Guide loading or not available", not "guide updated 3 hours ago".
+        assert_eq!((programmes, epg_at, epg_error), (0, None, None));
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
+    }
+
+    #[test]
+    fn a_guide_loaded_after_adding_a_source_or_changing_its_guides_counts_as_tried() {
+        let path = std::env::temp_dir().join(format!("orbit-guide-test-{}.db", random_id().unwrap()));
+        let db = Db::open(&path).unwrap();
+        db.lock().unwrap().execute("INSERT INTO iptv_sources (id, profile_id, name, kind, host, insecure, secret, channel_count, added_at) VALUES ('tv-added', 'p', 'TV', 'm3u', 'h', 0, x'00', 0, 1)", []).unwrap();
+        let now = 1_800_000_000_000;
+        let fresh = Some(now - 1000);
+        // Just added, no guide named: the next visit to Live TV doesn't download the whole playlist again.
+        guide_refreshed(&db, "tv-added", Ok(()), now);
+        assert!(!is_stale("tv-added", fresh, None, now + 1000));
+        // Its guides failed: the reason is shown, and they're tried again within the hour, not on each visit.
+        guide_refreshed(&db, "tv-added", Err("err.iptv.timeout".into()), now);
+        let error: Option<String> = db.lock().unwrap().query_row("SELECT epg_error FROM iptv_sources WHERE id = 'tv-added'", [], |r| r.get(0)).unwrap();
+        assert_eq!(error.as_deref(), Some("err.iptv.timeout"));
+        assert!(!is_stale("tv-added", fresh, None, now + 1000));
+        assert!(is_stale("tv-added", fresh, None, now + GUIDE_RETRY_MS));
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
     }
 
     #[test]

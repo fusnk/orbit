@@ -79,7 +79,7 @@ pub(crate) fn fresh(saved_at: i64, now: i64, max_age: i64) -> bool {
 #[tauri::command]
 pub async fn library_list(db: State<'_, Db>, active: State<'_, ActiveProfile>) -> Result<Vec<LibraryItem>, String> {
     let profile = active.id()?;
-    let conn = db.lock()?;
+    let conn = db.read()?;
     list(&conn, &profile).map_err(|e| e.to_string())
 }
 

@@ -123,7 +123,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': "Bir koleksiyon dosyası yapıştır",
   'collections.import.read': "Oku",
   'collections.import.choose': "Dosya seç…",
-  'collections.import.too-large': "Bu dosya çok büyük (koleksiyon dosyaları 2 MB’ın altındadır).",
+  'collections.import.too-large': "Bu dosya çok büyük (koleksiyon dosyaları 8 MB’ın altındadır).",
   'collections.import.not-json': "Bu, Orbit’in okuyabileceği bir koleksiyon dosyası değil.",
   'collections.import.not-collections': "Bu dosyada koleksiyon yok.",
   'collections.import.found.one': "Bu dosyada {count} koleksiyon var. Eklenecekleri seç.",

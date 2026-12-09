@@ -11,6 +11,24 @@
   contain: layout;
 }
 
+/* The window's buttons are the panel's own while it's open (index.ts): the title bar's would sit at the narrowed
+   app's edge, in the middle of the window's top. */
+:root[data-studio='open']:not(.player-open) .titlebar .caption {
+  display: none;
+}
+
+.studio-caption {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+}
+
+/* Its own Close stays a clear step below the window's Close in the same corner: 8 px apart, a click a little high
+   on the Studio's X quit Orbit. */
+.studio-caption + .studio-header {
+  padding-block-start: var(--space-6);
+}
+
 /* The player has the whole window; the panel comes back when it closes. */
 html.player-open .studio {
   display: none;
@@ -652,8 +670,23 @@ html.player-open .studio {
   opacity: 0.5;
 }
 
-.studio-nav-item[data-hidden='true'] .text-field {
+.studio-nav-item[data-hidden='true'] .text-field,
+.studio-nav-item[data-waiting='true'] .text-field {
   opacity: 0.5;
+}
+
+/* Why Orbit keeps a page out of the menu (layout-tab.ts): its own line, under the name. */
+.studio-nav-item[data-waiting='true'] {
+  flex-wrap: wrap;
+}
+
+.studio-nav-note {
+  flex-basis: 100%;
+  margin: 0;
+  padding-inline-start: calc(20px + var(--space-2));
+  padding-block-end: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
 }
 
 .studio-nav-item .text-field {
@@ -704,6 +737,12 @@ html.player-open .studio {
   user-select: text;
   direction: ltr;
   text-align: start;
+}
+
+/* The example in an empty box is an example, not CSS already applied: italic and faint. */
+.studio-css::placeholder {
+  color: var(--color-text-faint);
+  font-style: italic;
 }
 
 .studio-css.editing {

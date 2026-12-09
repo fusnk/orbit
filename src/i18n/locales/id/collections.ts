@@ -131,7 +131,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': 'Tempel file koleksi',
   'collections.import.read': 'Baca',
   'collections.import.choose': 'Pilih file…',
-  'collections.import.too-large': 'File itu terlalu besar (file koleksi berukuran di bawah 2 MB).',
+  'collections.import.too-large': 'File itu terlalu besar (file koleksi berukuran di bawah 8 MB).',
   'collections.import.not-json': 'Itu bukan file koleksi yang bisa dibaca Orbit.',
   'collections.import.not-collections': 'Tidak ada koleksi di file itu.',
   'collections.import.found.one': '{count} koleksi dalam file ini. Pilih yang ingin ditambahkan.',

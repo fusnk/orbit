@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Mando en el móvil',
   'remote.settings.enabled': 'Mando en el móvil',
-  'remote.settings.enabled-hint': 'Controla Orbit desde el navegador de tu móvil en la misma Wi-Fi: reproducir, pausar, avanzar, volumen, subtítulos, buscar y flechas para moverte. Sigue activo hasta que lo desactives o cierres Orbit.',
+  'remote.settings.enabled-hint': 'Controla Orbit desde el navegador de tu móvil en la misma Wi-Fi, o mira en el propio móvil: reproducir, pausar, avanzar, volumen, subtítulos, búsqueda y flechas para moverte. Sigue activo, incluso cuando Orbit se reinicia, hasta que lo desactives.',
   'remote.settings.scan': 'Escanéalo con la cámara del móvil para vincularlo.',
   'remote.settings.or-type': 'O abre {address} en el móvil e introduce este código:',
   'remote.settings.code': 'Código de vinculación',

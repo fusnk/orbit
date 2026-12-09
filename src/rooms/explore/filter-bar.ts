@@ -99,6 +99,15 @@ export function createFilterBar(options: FilterBarOptions): FilterBar {
   });
 
   const decadeLabel = (decade: number) => t('explore.filters.decade', { decade: String(decade) });
+  /** What the Released button says: the decade, or the years picked on the sliders under it. */
+  const releasedLabel = (): string => {
+    const { decade: picked, yearFrom: from, yearTo: to } = f;
+    if (picked !== null) return decadeLabel(picked);
+    if (from !== null && to !== null) return from === to ? String(from) : t('explore.filters.years-range', { from: String(from), to: String(to) });
+    if (from !== null) return t('explore.filters.years-since', { year: String(from) });
+    if (to !== null) return t('explore.filters.years-until', { year: String(to) });
+    return t('explore.filters.any-time');
+  };
   const decade = menuButton(t('explore.filters.released'), () => [
     { label: mark(f.decade === null && f.yearFrom === null && f.yearTo === null, t('explore.filters.any-time')), action: () => change({ decade: null, year: null, yearFrom: null, yearTo: null }) },
     // A decade replaces a range of years.
@@ -198,7 +207,7 @@ export function createFilterBar(options: FilterBarOptions): FilterBar {
     ratingMin.setValue(f.ratingMin);
     ratingMax.setValue(f.ratingMax);
     for (const [value, button] of votes) button.setAttribute('aria-pressed', String(f.minVotes === value));
-    decade.set(f.decade === null ? t('explore.filters.any-time') : decadeLabel(f.decade), f.decade !== null);
+    decade.set(releasedLabel(), f.decade !== null || f.yearFrom !== null || f.yearTo !== null);
     year.set(f.year === null ? t('explore.filters.any-year') : String(f.year), f.year !== null);
     year.element.disabled = f.decade === null;
     yearFrom.setValue(f.yearFrom ?? RANGE_FIRST_YEAR);

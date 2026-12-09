@@ -14,6 +14,7 @@ import { SETTING_SAVED, settings } from '../../lib/ipc';
 import { ACTION_IDS, keymap } from '../../lib/keymap';
 import { languageName } from '../../lib/languages';
 import { anilistState, onAniListChange } from '../../library/anilist';
+import { onSimklChange, simklState } from '../../library/simkl';
 import { CLOUD_CHANGED, cloudAccounts } from '../../library/cloud';
 import { allDownloads, onDownloadsChange } from '../../library/downloads';
 import { JELLYFIN_CHANGED, jellyfinStatus } from '../../library/jellyfin';
@@ -85,7 +86,7 @@ async function readSummaries(): Promise<Record<string, string>> {
     addons: addonsSummary([...enabled.filter((a) => !a.builtIn), ...enabled.filter((a) => a.builtIn)].map((a) => a.manifest!.name)),
     // Service names only: a server's or account's own name stays in the profile card above.
     accounts: accountsSummary(
-      connectedServices({ stremio: stremioSyncState().signedIn === true, anilist: !!anilistState().account, jellyfin: !!jellyfin, plex: !!plex, cloud: cloud.map((account) => account.name), letterboxd: !!letterboxd }),
+      connectedServices({ stremio: stremioSyncState().signedIn === true, anilist: !!anilistState().account, simkl: !!simklState().account, jellyfin: !!jellyfin, plex: !!plex, cloud: cloud.map((account) => account.name), letterboxd: !!letterboxd }),
     ),
     downloads: downloadsSummary({ done: downloads.filter((d) => d.state === 'done').length, active: downloads.filter((d) => d.state === 'queued' || d.state === 'running' || d.state === 'paused').length }),
     shortcuts: shortcutsSummary(ACTION_IDS.filter((id) => keymap()[id].length > 0).length),
@@ -114,6 +115,7 @@ export function watchSummaries(draw: (lines: Record<string, string>) => void): (
   onAddonsChange(soon);
   onDownloadsChange(soon);
   onAniListChange(soon);
+  onSimklChange(soon);
   // With sync off nothing has asked yet, and Stremio would be left out here (and in the profile card) until Accounts was opened.
   askStremioAccount();
   refresh();

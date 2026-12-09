@@ -16,8 +16,13 @@ describe('parseCloudName', () => {
     expect(parseCloudName('Show Name 1x05 720p')).toEqual({ name: 'Show Name', season: 1, episode: 5, pack: false });
     expect(parseCloudName('Show.Name.2019.S01.1080p')).toEqual({ name: 'Show Name', year: '2019', season: 1, pack: true });
     expect(parseCloudName('Show Name Season 3 Complete')).toEqual({ name: 'Show Name', season: 3, pack: true });
-    expect(parseCloudName('Show.Name.S01-S04.Complete')).toEqual({ name: 'Show Name', season: 1, pack: true });
+    expect(parseCloudName('Show.Name.S01-S04.Complete')).toEqual({ name: 'Show Name', season: 1, lastSeason: 4, pack: true });
     expect(parseCloudName('Show Name COMPLETE 1080p')).toEqual({ name: 'Show Name', pack: true });
+    // The episode written apart from its season: one episode, not the season's pack.
+    expect(parseCloudName('Show.Name.S01.E05.1080p.WEB.mkv')).toEqual({ name: 'Show Name', season: 1, episode: 5, pack: false });
+    expect(parseCloudName('Show Name S01 E05 720p')).toEqual({ name: 'Show Name', season: 1, episode: 5, pack: false });
+    expect(parseCloudName('Show.Name.S01.E05-E06.1080p')).toEqual({ name: 'Show Name', season: 1, episode: 5, pack: false });
+    expect(parseCloudName('Show.Name.S01.Extras')).toEqual({ name: 'Show Name', season: 1, pack: true });
   });
 
   it('never reads a resolution as an episode', () => {
@@ -79,6 +84,19 @@ describe('matching', () => {
     const show = { name: 'Show Name', type: 'series' };
     expect(matchingItems(items, show, 1).map((i) => i.id)).toEqual(['t1', 't3', 't6']);
     expect(matchingItems(items, show).map((i) => i.id)).toEqual(['t1', 't2', 't3', 't6']);
+  });
+
+  it('offers a pack of several seasons for each of them', () => {
+    const items = [
+      item({ id: 'range', name: 'Show.Name.S01-S03.1080p' }),
+      item({ id: 'listed', name: 'Show.Name.S01.S02.S03.1080p' }),
+      item({ id: 'worded', name: 'Show Name Season 1-3 1080p' }),
+      item({ id: 'one', name: 'Show.Name.S01.1080p' }),
+    ];
+    const show = { name: 'Show Name', type: 'series' };
+    expect(matchingItems(items, show, 2).map((i) => i.id)).toEqual(['range', 'listed', 'worded']);
+    expect(matchingItems(items, show, 4).map((i) => i.id)).toEqual([]);
+    expect(parseCloudName('Show Name Season 1-3 1080p')).toMatchObject({ name: 'Show Name', season: 1, lastSeason: 3, pack: true });
   });
 
   it('picks the files that play a movie or an episode', () => {

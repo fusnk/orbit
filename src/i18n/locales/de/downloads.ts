@@ -81,6 +81,7 @@ export const downloads: Record<keyof typeof source, string> = {
   'downloads.error.vault': 'Der Schlüsselbund des Systems ist gesperrt, daher lässt sich der gespeicherte Link nicht öffnen.',
   'downloads.error.storage': 'Orbit konnte die Angaben zum Download nicht speichern.',
   'downloads.error.not-found': 'Diesen Download gibt es nicht mehr.',
+  'downloads.error.cloud-gone': 'Diese Datei ist nicht mehr in deinem Debrid-Konto.',
   'downloads.error.missing': 'Die Datei wurde verschoben oder gelöscht. Versuche es erneut, um sie neu herunterzuladen.',
   'downloads.error.invalid': 'Dieser Titel lässt sich nicht herunterladen.',
   'downloads.error.unknown': 'Der Download wurde unerwartet abgebrochen. Versuch es noch einmal.',

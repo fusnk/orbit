@@ -30,8 +30,18 @@ export function resumeEditing(input: HTMLInputElement, at: { start: number | nul
 }
 
 /**
+ * Whether a key pressed on a field that's only focused starts typing in it: a letter or digit from a real
+ * keyboard (Up from the results back to the search box, then typing). Not Space (a remote's OK on some
+ * pads), symbols (/ and ? are the app's own shortcuts), nor a shortcut with Ctrl, Alt or the Mac's Command.
+ */
+export function startsTyping(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'metaKey' | 'isComposing'>): boolean {
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  return event.isComposing || /^[\p{L}\p{N}]$/u.test(event.key);
+}
+
+/**
  * A text input that separates focus from editing: reaching it with Tab or a
- * controller only focuses it; Enter or a click starts editing, Enter again
+ * controller only focuses it; Enter, a click or typing a character starts editing, Enter again
  * submits, and Escape or leaving the field stops editing.
  */
 export function createTextField(options: { label: string; placeholder?: string; onSubmit(value: string): void; className?: string }) {
@@ -48,6 +58,9 @@ export function createTextField(options: { label: string; placeholder?: string; 
   input.addEventListener('pointerdown', () => setEditing(input, true));
   input.addEventListener('blur', () => setEditing(input, false));
   input.addEventListener('keydown', (event) => {
+    // Typing on a field that's only focused (reached with the arrows) types, rather than the letters being lost.
+    // Not in the player, whose single letters are its controls (K pauses, F goes full screen) even beside a field.
+    if (input.readOnly && startsTyping(event) && !input.closest('.player')) setEditing(input, true);
     // Enter and Esc while an input method (Chinese, Japanese, Korean) is composing belong to it, as in the palette.
     if (event.isComposing) return;
     if (event.key === 'Enter') {

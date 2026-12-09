@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': "Puste pole wyszukiwania pokazuje po kolei przykładowe wyszukiwania.",
   'fun.settings.seasonal': "Sezonowe akcenty",
   'fun.settings.seasonal-hint': "W okolicach Halloween, Święta Dziękczynienia i Bożego Narodzenia: mały symbol przy logo, cieplejsza poświata na stronie głównej i stronach tytułów, świąteczne filmy na stronie głównej i kilka świątecznych tekstów podczas ładowania. Symbol i poświata są ukryte, gdy włączone jest Ogranicz efekty wizualne.",
+  'fun.settings.snow': "Świąteczny śnieg",
+  'fun.settings.snow-hint': "W okresie świątecznym na strony powoli pada śnieg, a na plakatach leży jego cienka warstwa. Nigdy w odtwarzaczu. Wymaga włączonych Sezonowych akcentów. Śnieg przestaje padać przy włączonym ograniczeniu ruchu; oba znikają, gdy włączone jest Ogranicz efekty wizualne.",
   'fun.seasonal.halloween': "Wesołego Halloween",
   'fun.seasonal.winter': "Wesołych świąt",
   'fun.seasonal.thanksgiving': "Szczęśliwego Święta Dziękczynienia",

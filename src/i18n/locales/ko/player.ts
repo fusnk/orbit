@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} / {duration}',
   'player.controls.time-toggle': '남은 시간 또는 경과 시간 표시',
   'player.controls.episodes': '에피소드',
-  'player.controls.speed': '재생 및 화면',
-  'player.controls.speed-value': '재생 및 화면 ({speed}×)',
+  'player.controls.speed': '속도',
+  'player.controls.speed-value': '속도 ({speed}×)',
   'player.controls.switch-source': '소스 변경',
-  'player.controls.source': '소스:',
   'player.controls.info': '스트림 정보',
 
   // Loading screen, title line
   'player.loading.episode': '시즌 {season}, 에피소드 {episode}',
   'player.loading.from': '{addon}에서 불러오는 중…',
+  'player.loading.last-time': '지난 이야기 · {episode}',
   'player.badge.live': '라이브',
   'player.badge.catch-up': '다시 보기',
   'player.badge.trailer': '예고편',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': '이 소스를 재생할 수 없어요',
   'player.error.back': '뒤로',
   'player.error.another': '다른 소스 시도',
+  'player.misnumbered': '이 파일은 {minutes}분으로 이 에피소드보다 깁니다. 회차 번호가 다를 수 있습니다.',
   'player.error.seek': '재생 위치를 이동하지 못했어요',
   'player.error.skip': '건너뛰지 못했어요',
   'player.error.pause': '일시정지하지 못했어요',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': '영화',
   'player.presence.something': '무언가',
   'player.presence.paused-plain': '일시정지됨',
+  'player.presence.imdb': 'IMDb에서 보기',
 
   // Moving to another source after a failure
   'player.failover.failed': '이 소스를 재생할 수 없어요. {addon} 시도 중({place}/{total})…',
   'player.failover.slow': '이 소스가 시작되는 데 너무 오래 걸려요. {addon} 시도 중({place}/{total})…',
   'player.failover.stalled': '이 소스의 로딩이 멈췄어요. {addon} 시도 중({place}/{total})…',
   'player.failover.placeholder': '이 소스가 영상 대신 임시 영상을 보냈어요. {addon} 시도 중({place}/{total})…',
+  'player.failover.too-long': '이 파일은 약 2화 분량입니다. {addon} 시도 중({total}개 중 {place}번째)…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': '자막 싱크 {delay}',
@@ -202,6 +205,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': '재생 실패 · 시작이 너무 느림',
   'player.source.failure.stalled': '재생 실패 · 로딩 멈춤',
   'player.source.failure.placeholder': '재생 실패 · 임시 영상',
+  'player.source.failure.too-long': '건너뜀 · 약 2화 분량',
   'player.episodes.season-group': '시즌',
   'player.episodes.specials': '스페셜',
   'player.episodes.season': '시즌 {number}',
@@ -211,7 +215,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': '시청 중',
-  'player.pause.episode': '시즌 {season}, 에피소드 {episode} · {title}',
   'player.pause.left': '{minutes}분 남음',
 
   // Resume prompt
@@ -232,6 +235,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': '다음 재생 · 소스 찾는 중…',
   'player.next-up.countdown': '다음 재생 · {seconds}초',
   'player.next-up.label': '다음 재생',
+  'player.next-up.new-season': '시즌 {season} 시작',
+  'player.next-up.new-season-countdown': '시즌 {season} 시작 · {seconds}초',
+  'player.next-up.finale-countdown': '{finale} · {seconds}초',
 
   // Torrents
   'player.torrent.looking': '이 토렌트를 공유하는 사람을 찾는 중…',
@@ -290,6 +296,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': '프레임 레이트 보정됨',
   'player.sync.split': '구간별로 조정됨',
   'player.sync.in-sync': '이미 영상과 싱크가 맞아요',
+  'player.sync.check.in-sync': '이 동영상과 싱크가 맞습니다',
+  'player.sync.check.fits': '이 동영상용 · {delay} 어긋남',
+  'player.sync.check.mismatch': '다른 버전에 맞춘 타이밍입니다',
+  'player.sync.check.switched': '이 동영상에 맞는 자막으로 바꿨습니다',
   'player.sync.auto-done': '자동으로 싱크를 맞췄어요 · {result}',
   'player.sync.label': '싱크 맞춤',
   'player.sync.error.no-subtitle': '먼저 추가한 자막을 선택해 주세요.',
@@ -352,4 +362,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': '취소',
   'player.copy-link.copied': '스트림 링크를 복사했어요',
   'player.copy-link.failed': '링크를 복사하지 못했어요',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "콘텐츠 주의",
+  'player.advisory.nudity': "노출",
+  'player.advisory.violence': "폭력",
+  'player.advisory.profanity': "욕설",
+  'player.advisory.alcohol': "음주/약물",
+  'player.advisory.frightening': "공포",
+  'player.advisory.severe': "높음",
+  'player.advisory.moderate': "보통",
+  'player.advisory.mild': "낮음",
+
 };

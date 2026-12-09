@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} מתוך {duration}',
   'player.controls.time-toggle': 'הצגת הזמן שנותר או שחלף',
   'player.controls.episodes': 'פרקים',
-  'player.controls.speed': 'הפעלה ותמונה',
-  'player.controls.speed-value': 'הפעלה ותמונה ({speed}×)',
+  'player.controls.speed': 'מהירות',
+  'player.controls.speed-value': 'מהירות ({speed}×)',
   'player.controls.switch-source': 'החלפת מקור',
-  'player.controls.source': 'מקור:',
   'player.controls.info': 'פרטי השידור',
 
   // מסך הטעינה, שורת הכותר
   'player.loading.episode': 'עונה {season}, פרק {episode}',
   'player.loading.from': 'טוען מתוך {addon}…',
+  'player.loading.last-time': 'בפעם הקודמת · {episode}',
   'player.badge.live': 'חי',
   'player.badge.catch-up': 'צפייה חוזרת',
   'player.badge.trailer': 'טריילר',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'לא הצלחנו להפעיל את המקור הזה',
   'player.error.back': 'חזרה',
   'player.error.another': 'ניסיון של מקור אחר',
+  'player.misnumbered': 'הקובץ הזה נמשך {minutes} דק׳, יותר מהפרק הזה: ייתכן שהוא ממוספר אחרת.',
   'player.error.seek': 'לא הצלחנו לדלג למיקום',
   'player.error.skip': 'לא הצלחנו לדלג',
   'player.error.pause': 'לא הצלחנו להשהות',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'סרט',
   'player.presence.something': 'משהו',
   'player.presence.paused-plain': 'מושהה',
+  'player.presence.imdb': 'הצגה ב-IMDb',
 
   // מעבר למקור אחר אחרי כישלון
   'player.failover.failed': 'לא הצלחנו להפעיל את המקור הזה. מנסה את {addon} ({place} מתוך {total})…',
   'player.failover.slow': 'המקור הזה לקח יותר מדי זמן להתחיל. מנסה את {addon} ({place} מתוך {total})…',
   'player.failover.stalled': 'המקור הזה הפסיק להיטען. מנסה את {addon} ({place} מתוך {total})…',
   'player.failover.placeholder': 'המקור הזה שלח קטע ממלא מקום ולא את הסרטון. מנסה את {addon} ({place} מתוך {total})…',
+  'player.failover.too-long': 'הקובץ הזה באורך של כשני פרקים. מנסה את {addon} ({place} מתוך {total})…',
 
   // קיצורי תזמון ותמונה
   'player.adjust.subtitle-timing': 'תזמון כתוביות {delay}',
@@ -202,6 +205,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'לא הופעל · איטי מדי להתחיל',
   'player.source.failure.stalled': 'לא הופעל · הפסיק להיטען',
   'player.source.failure.placeholder': 'לא הופעל · קטע ממלא מקום',
+  'player.source.failure.too-long': 'דולג · באורך של כשני פרקים',
   'player.episodes.season-group': 'עונה',
   'player.episodes.specials': 'מיוחדים',
   'player.episodes.season': 'עונה {number}',
@@ -211,7 +215,6 @@ export const player: Catalog<typeof source> = {
 
   // מסך ההשהיה
   'player.pause.watching': 'בצפייה עכשיו',
-  'player.pause.episode': 'עונה {season}, פרק {episode} · {title}',
   'player.pause.left': 'נותרו {minutes} דק׳',
 
   // הצעת ההמשך
@@ -232,6 +235,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'הבא בתור · מחפש מקור…',
   'player.next-up.countdown': 'הבא בתור · {seconds} שנ׳',
   'player.next-up.label': 'הבא בתור',
+  'player.next-up.new-season': 'עונה {season} מתחילה',
+  'player.next-up.new-season-countdown': 'עונה {season} מתחילה · {seconds} שנ׳',
+  'player.next-up.finale-countdown': '{finale} · {seconds} שנ׳',
 
   // טורנטים
   'player.torrent.looking': 'מחפש משתמשים שמשתפים את הטורנט הזה…',
@@ -290,6 +296,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'קצב הפריימים תוקן',
   'player.sync.split': 'הותאם בחלקים',
   'player.sync.in-sync': 'כבר מסונכרן עם הסרטון',
+  'player.sync.check.in-sync': 'מסונכרן לסרטון הזה',
+  'player.sync.check.fits': 'מתאים לסרטון הזה · בהפרש של {delay}',
+  'player.sync.check.mismatch': 'מתוזמן לגרסה אחרת',
+  'player.sync.check.switched': 'הוחלף לכתוביות שמתוזמנות לסרטון הזה',
   'player.sync.auto-done': 'סונכרן אוטומטית · {result}',
   'player.sync.label': 'מסונכרן',
   'player.sync.error.no-subtitle': 'קודם יש לבחור כתוביות שנוספו.',
@@ -352,4 +362,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': 'ביטול',
   'player.copy-link.copied': 'קישור השידור הועתק',
   'player.copy-link.failed': 'לא הצלחנו להעתיק את הקישור',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "אזהרת תוכן",
+  'player.advisory.nudity': "עירום",
+  'player.advisory.violence': "אלימות",
+  'player.advisory.profanity': "שפה גסה",
+  'player.advisory.alcohol': "אלכוהול/סמים",
+  'player.advisory.frightening': "סצנות מפחידות",
+  'player.advisory.severe': "חמור",
+  'player.advisory.moderate': "בינוני",
+  'player.advisory.mild': "קל",
+
 };

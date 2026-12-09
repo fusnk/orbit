@@ -1,5 +1,8 @@
 // First: catches errors from everything below (see app/errors.ts).
+import { listen } from '@tauri-apps/api/event';
 import './app/boot-guard';
+import './lib/older-webkit';
+import { loadBadgePack } from './lib/badge-pack';
 import '@fontsource-variable/manrope';
 import '@fontsource/bebas-neue';
 import '@fontsource-variable/jetbrains-mono';
@@ -10,6 +13,7 @@ import { loadActivitySetting, showActivity } from './app/activity';
 import { TV_SOURCES_CHANGED, tvSources } from './live/iptv';
 import { androidBack, installBackHandling } from './app/back';
 import { reportError, startupError } from './app/errors';
+import { installStallLog } from './app/stall-log';
 import { settleWithin } from './lib/timeout';
 import { installLocalDrop } from './app/local-drop';
 import { installPalette, togglePalette } from './app/palette';
@@ -18,16 +22,20 @@ import { createNav } from './app/nav';
 import { createOfflineBanner } from './app/offline';
 import { createUpdateBanner } from './app/updates';
 import { createRouter } from './app/router';
-import { installSpatialNav } from './app/spatial';
+import { installSpatialNav, isEditing } from './app/spatial';
+import { installDragScroll } from './components/drag-scroll';
+import { installTooltips } from './components/tooltips';
 import { appShortcut } from './app/app-shortcuts';
-import { installGamepad } from './app/gamepad';
+import { installGamepad, START_KEY } from './app/gamepad';
 import { installWindowActivity } from './app/window-activity';
+import { installWarmIntent } from './rooms/detail/warm';
 import { installQuit } from './app/quit';
 import { startRemoteBridge } from './app/remote';
 import { startConnectBridge } from './app/connect';
 import { startDeepLinks } from './app/deep-link';
 import { createTitlebar } from './app/titlebar';
 import { createAlertsBell } from './app/alerts-bell';
+import { arcBellGlyph, createArcBar } from './app/arc-bar';
 import { createHistoryChip, openQuickSettings } from './app/quick-settings';
 import { loadHistoryPause } from './library/history-pause';
 import { loadAlerts, startAlerts } from './library/alerts';
@@ -39,16 +47,19 @@ import { loadRatings } from './library/ratings';
 import { loadFavouriteEpisodes } from './library/favourite-episodes';
 import { loadCollections } from './library/collections';
 import { allDownloads, downloadsLoadError, loadDownloads, onDownloadsChange } from './library/downloads';
-import { activeProfileId, FIRST_PROFILE, listProfiles, startProfile } from './library/profiles';
+import { activeProfileId, FIRST_PROFILE, listProfiles, startProfile, type Profile } from './library/profiles';
 import { avatar, openProfileSwitcher, pickProfileAtStart } from './rooms/profiles/picker';
 import { startContentLimit } from './rooms/profiles/parental';
 import { liveTvAllowed, loadContentLimit } from './catalog/parental';
 import { startStremioSync } from './library/stremio-sync';
 import { startAniListSync } from './library/anilist';
-import { loadWatch, refreshNewEpisodes, watchRecord } from './library/watch';
+import { startSimklSync } from './library/simkl';
+import { loadWatch, startNewEpisodeChecks, watchRecord } from './library/watch';
+import { loadResumeMode } from './library/resume-mode';
 import { installWatchNext } from './library/watch-next';
+import { cutText } from './lib/cut-text';
 import { h } from './lib/dom';
-import { isAndroid } from './lib/platform';
+import { isAndroid, isMac } from './lib/platform';
 import { settings } from './lib/ipc';
 import { loadKeymap } from './lib/keymap';
 import { navRooms, rooms } from './rooms';
@@ -56,6 +67,7 @@ import { searchNextFor } from './rooms/search';
 import { playerOpen, syncPlayer } from './rooms/player';
 import { loadRankingPrefs } from './rooms/detail/ranking-prefs';
 import { titleHandlers } from './rooms/detail/open';
+import { setPreviewPlay } from './components/hover-preview';
 import { openTonight } from './rooms/tonight';
 import { installAmbient } from './rooms/ambient';
 import { startAutoDownloads } from './rooms/downloads/auto';
@@ -71,9 +83,12 @@ import { loadRpdb } from './catalog/rpdb';
 import { loadSpoilers } from './library/spoilers';
 import { setAmbientHue } from './theme/ambient';
 import { loadTheme, startCssSafeMode } from './theme/engine';
-import { startGlassSheen } from './theme/glass';
+import { startGlassBar, startGlassSheen } from './theme/glass';
+import { startGlassLenses } from './theme/glass-lens';
+import { startGlassTint } from './theme/glass-tint';
 import { toast } from './components/toast';
-import { startTvMode } from './theme/looks';
+import { migrateCutLooks } from './theme/looks-cut';
+import { switchToStage } from './theme/stage-switch';
 import { loadFun } from './app/fun-settings';
 import { playLaunchIntro } from './app/launch-intro';
 import { installSeasonal } from './app/seasonal';
@@ -82,6 +97,7 @@ import { FIRST_PROFILE_NAMED } from './app/onboarding/state';
 import { setupOpen } from './app/onboarding/gate';
 import { shiftHoldWatcher } from './app/safe-mode-key';
 import { setScrollRoot } from './lib/near-view';
+import { clearSelectionsLeftByFields } from './app/stale-selection';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('#app element missing');
@@ -103,6 +119,9 @@ const step = <T, F>(name: string, work: Promise<T>, fallback: F): Promise<T | F>
  * acts when custom CSS is showing.
  */
 const SAFE_MODE_MS = 5000;
+// Before the theme and appearance load: someone on a Look cut on 2026-11-20 starts on Orbit Arc, once (looks-cut.ts).
+// It stops writing once the step gives up, so the theme never loads while it's halfway (it finishes next start).
+await step('looks cut', migrateCutLooks(Date.now() + STEP_MS - 500), undefined);
 const theme = loadTheme();
 // Missing or unreadable appearance settings fall back to defaults; they shouldn't block startup.
 const startup = Promise.all([
@@ -130,14 +149,15 @@ window.addEventListener('keydown', watchShift, true);
 window.addEventListener('keyup', watchShift, true);
 
 const [, , , keysReset] = await startup;
+// Someone still on a Look with its old player moves to the Stage player, once (stage-switch.ts). It compares
+// against the theme, so it waits for it even when the theme step gave up waiting.
+await step('stage player', theme.then(() => switchToStage()), undefined);
 performance.mark('orbit-appearance');
 // Shortcuts on keys now kept for editing text and menus went back to their defaults (lib/keymap.ts).
 const actionNames = (ids: readonly (keyof typeof ACTION_LABELS)[]) => ids.map((id) => t(ACTION_LABELS[id])).join(', ');
 if (keysReset.reset.length) toast(t('settings.shortcuts.reset-reserved', { actions: actionNames(keysReset.reset) }));
 if (keysReset.keyless.length) toast(t('settings.shortcuts.reset-keyless', { actions: actionNames(keysReset.keyless) }));
 window.setTimeout(stopWatchingShift, SAFE_MODE_MS);
-// After the theme, which places the menu: TV mode (Couch) follows the menu and the player's layout.
-void step('TV mode', startTvMode(), undefined);
 
 // The launch ident plays over whatever startup draws next; nothing waits for it.
 playLaunchIntro(playerOpen);
@@ -149,9 +169,16 @@ void invoke('tray_labels', { show: t('settings.general.tray-show'), quit: t('set
 
 // Before "Who's watching?", so arrow keys and a controller's D-pad work there too.
 installSpatialNav();
+// Rows of cards drag sideways with the mouse (components/drag-scroll.ts).
+installDragScroll();
+installTooltips();
 installGamepad();
 // Background windows hold their looping decoration still (app/window-activity.ts).
 installWindowActivity();
+// A card the mouse rests on (or the keyboard stays on) gets its title page ready before it's opened.
+installWarmIntent();
+// Stalls go to the log with where they happened, for hitches too rare to show on demand (app/stall-log.ts).
+installStallLog();
 
 // Library, history and addons belong to a profile, so one is chosen first:
 // automatically with a single unlocked profile, otherwise "Who's watching?".
@@ -170,6 +197,8 @@ if ((await step('profiles', startProfile(), 'choose' as const)) === 'choose') {
 }
 performance.mark('orbit-profile');
 // Read beside the profile's data (each is its own local read), rather than one after the other.
+/** Who's watching, once the title bar's avatar has read it (the Arc bar's chip shows them too). */
+let shownProfile: Profile | undefined;
 const profileButtonLoad = step('profile button', createProfileButton(), undefined);
 const openToLoad = step('open to', settings.get(GENERAL_SETTINGS.openTo), null);
 
@@ -178,6 +207,7 @@ await Promise.all([
   // The profile's content limit, before any title is drawn.
   step('content limit', startContentLimit(), undefined),
   step('watch history', loadWatch(), undefined),
+  step('resume setting', loadResumeMode(), undefined),
   step('history pause', loadHistoryPause(), undefined),
   step('spoilers', loadSpoilers(), undefined),
   step('lists', loadLists(), undefined),
@@ -191,11 +221,25 @@ await Promise.all([
   step('air times setting', loadAirTimesSetting(), undefined),
 ]);
 performance.mark('orbit-data');
+// The badge pack's pictures (Settings → Appearance), in the background: badges show Orbit's words until they come.
+void loadBadgePack().catch((err: unknown) => console.warn('Could not load the badge pack', err));
 const profileButton = await profileButtonLoad;
 
 const outlet = h('main', { class: 'outlet' });
 setScrollRoot(outlet);
-outlet.addEventListener('scroll', () => outlet.classList.toggle('scrolled', outlet.scrollTop > 4), { passive: true });
+clearSelectionsLeftByFields();
+// Scrolled or not, on the outlet (its own fade) and on the root for the title bar's styles: those said it with
+// `#app:has(> .outlet.scrolled)`, and Chromium restyled every card on the page each time that turned on or off
+// (about 90 ms with a few pages open, a jolt whenever a page left or reached its top).
+outlet.addEventListener(
+  'scroll',
+  () => {
+    const scrolled = outlet.scrollTop > 4;
+    outlet.classList.toggle('scrolled', scrolled);
+    document.documentElement.toggleAttribute('data-scrolled', scrolled);
+  },
+  { passive: true },
+);
 const nav = createNav(navRooms, (id) => router.go(id));
 const titlebar = createTitlebar({
   nav: nav.element,
@@ -206,6 +250,52 @@ const titlebar = createTitlebar({
   historyChip: createHistoryChip((anchor) => quickSettings(anchor)),
   bell: createAlertsBell(() => router.ctx),
 });
+/** Orbit Connect's devices and pairing code, in Settings → General. */
+function openConnect(): void {
+  openSettingsTo('general', '.connect-section');
+  router.go('settings');
+}
+// The Orbit Arc Look's bar (app/arc-bar.ts): shown instead of the title bar while the nav layout is Arc.
+const arcBar = createArcBar({
+  rooms: navRooms,
+  onActivate: (id) => router.go(id),
+  onBack: () => router.back(),
+  onHome: () => router.goTop('home'),
+  onSettings: (anchor) => quickSettings(anchor),
+  onProfiles: () => void openProfileSwitcher(),
+  profile: shownProfile,
+  historyChip: createHistoryChip((anchor) => quickSettings(anchor)),
+  bell: createAlertsBell(() => router.ctx, { className: 'ab-icon ab-bell', glyph: arcBellGlyph(), badgeClass: 'ab-dot' }),
+});
+/**
+ * The Arc bar is on screen for the Arc nav layout and for the Glass Look's top bar, which is the Arc bar in clear
+ * glass (glass.css): the same root state glass.css keys on, so it follows a Look, theme or effects change. The cinematic
+ * layout (Afterglow's) shows it as the Ember bar, and the top bar with the Premiere theme as the Marquee bar (bar-looks.css).
+ */
+function wantsArcBar(): boolean {
+  const state = document.documentElement.dataset;
+  return (
+    state.nav === 'arc' ||
+    state.nav === 'cinematic' ||
+    (state.nav === 'top' && state.themeStyle === 'premiere') ||
+    (state.nav === 'dock' && state.navPlace === 'top' && state.tint === 'on' && state.effects !== 'reduced')
+  );
+}
+/** Puts the bar the nav layout asks for in the header's place. */
+function showBar(): void {
+  const [shown, other] = wantsArcBar() ? [arcBar.element, titlebar.element] : [titlebar.element, arcBar.element];
+  if (shown.isConnected) return;
+  const hadFocus = other.contains(document.activeElement);
+  if (other.isConnected) other.replaceWith(shown);
+  if (shown === arcBar.element) arcBar.refit();
+  if (hadFocus) shown.querySelector<HTMLElement>('[aria-current="page"], [data-bar="home"]')?.focus({ preventScroll: true });
+}
+new MutationObserver(showBar).observe(document.documentElement, { attributes: true, attributeFilter: ['data-nav', 'data-nav-place', 'data-tint', 'data-effects', 'data-theme-style'] });
+/** Both bars follow the pages (only one is on screen). */
+const setPageHidden = (id: string, hidden: boolean) => {
+  nav.setHidden(id, hidden);
+  arcBar.setHidden(id, hidden);
+};
 function quickSettings(anchor: HTMLElement): void {
   openQuickSettings(
     anchor,
@@ -225,18 +315,16 @@ function quickSettings(anchor: HTMLElement): void {
       openSettingsTo('general', '.remote-section');
       router.go('settings');
     },
-    () => {
-      // Orbit Connect's devices and pairing code, in Settings → General.
-      openSettingsTo('general', '.connect-section');
-      router.go('settings');
-    },
+    openConnect,
   );
 }
 let currentRoom = '';
 const router = createRouter(rooms, outlet, (state) => {
   currentRoom = state.room;
-  nav.setActive(state.room);
+  nav.setActive(state.room, state.pushed);
+  arcBar.setActive(state.room, state.pushed);
   titlebar.update(state);
+  arcBar.update(state);
   syncPlayer(state.view);
   showActivity(state.room, state.view);
   // The artwork's tint belongs to the view that set it: a view without art (Settings, Library…) clears it.
@@ -246,7 +334,7 @@ const router = createRouter(rooms, outlet, (state) => {
 
 // The Anime tab is optional; it starts hidden so it never flashes in.
 function showAnimeTab(on: boolean): void {
-  nav.setHidden('anime', !on);
+  setPageHidden('anime', !on);
   if (!on && currentRoom === 'anime') router.go('home');
 }
 showAnimeTab(false);
@@ -255,14 +343,14 @@ showAnimeTab(false);
 async function showLiveTab(): Promise<void> {
   // A profile's content limit can turn Live TV off.
   const has = (await loadContentLimit().then(liveTvAllowed)) && (await tvSources().catch(() => [])).length > 0;
-  nav.setHidden('live', !has);
+  setPageHidden('live', !has);
   if (!has && currentRoom === 'live') router.go('home');
 }
-nav.setHidden('live', true);
+setPageHidden('live', true);
 
 // Downloads shows once the profile has a download.
 // Downloads that couldn't be read keep the page, which says so and offers Try again.
-const showDownloadsTab = () => nav.setHidden('downloads', allDownloads().length === 0 && downloadsLoadError() === null);
+const showDownloadsTab = () => setPageHidden('downloads', allDownloads().length === 0 && downloadsLoadError() === null);
 showDownloadsTab();
 onDownloadsChange(showDownloadsTab);
 document.addEventListener(TV_SOURCES_CHANGED, () => void showLiveTab());
@@ -270,9 +358,9 @@ void animeTabShown().then(showAnimeTab);
 document.addEventListener(ANIME_TAB_CHANGED, (event) => showAnimeTab((event as CustomEvent<boolean>).detail));
 
 // A small seasonal glyph by the wordmark around Halloween and late December.
-const wordmark = titlebar.element.querySelector<HTMLElement>('.wordmark');
-if (wordmark) installSeasonal(wordmark);
-root.replaceChildren(h('div', { class: 'wallpaper', 'aria-hidden': 'true' }), h('div', { class: 'ambient', 'aria-hidden': 'true' }), titlebar.element, createOfflineBanner(), createUpdateBanner(), outlet);
+for (const wordmark of [titlebar.element.querySelector<HTMLElement>('.wordmark'), arcBar.element.querySelector<HTMLElement>('.ab-brand')]) if (wordmark) installSeasonal(wordmark);
+root.replaceChildren(h('div', { class: 'wallpaper', 'aria-hidden': 'true' }), h('div', { class: 'settings-backdrop', 'aria-hidden': 'true' }), h('div', { class: 'ambient', 'aria-hidden': 'true' }), wantsArcBar() ? arcBar.element : titlebar.element, createOfflineBanner(), createUpdateBanner(), outlet);
+arcBar.refit();
 installBackHandling(() => router.back());
 // Android's Back button asks this first (gen/android MainActivity), and leaves the app only when it's false.
 if (isAndroid) {
@@ -281,7 +369,7 @@ if (isAndroid) {
     // A search aimed at Orbit from Android (gen/android MainActivity): Search opens with it. True once taken.
     __orbitSearch: (query: unknown) => {
       if (typeof query !== 'string' || !query.trim()) return false;
-      searchNextFor(query.trim().slice(0, 200));
+      searchNextFor(cutText(query.trim(), 200));
       // The results, not a title page Search was left on.
       router.go('search', { root: true });
       return true;
@@ -291,11 +379,19 @@ if (isAndroid) {
   document.documentElement.dataset.platform = 'android';
 } else {
   startGlassSheen();
+  // The window's own buttons sit over the header there (`:root[data-platform='mac']`, app/titlebar.ts).
+  if (isMac) document.documentElement.dataset.platform = 'mac';
+  // The Glass Look's bar (the Arc bar in clear glass) floats over the page: a wheel turned on it scrolls the page.
+  startGlassBar(arcBar.element);
+  startGlassLenses();
+  void startGlassTint();
 }
 
 // Ambient mode after a while without input (Settings → Appearance). Over the player it reads the
 // paused state the player last drew from mpv's events, and never changes it.
 const { openDetail, play } = titleHandlers(router.ctx);
+// The Crimson theme's hover preview plays as a card's menu does (components/hover-preview.ts).
+setPreviewPlay(play);
 if (isAndroid) {
   // A title picked in the TV home screen's Continue Watching (gen/android MainActivity, library/watch-next.ts):
   // played only when this profile has it in its own list. True once taken, found or not.
@@ -330,13 +426,20 @@ installPalette({
   go: (id, options) => router.go(id, options),
   rooms,
   // Addons is out of the nav by default, so Ctrl+K (and Quick settings) is the way there.
-  shown: (id) => id === 'addons' || !document.querySelector<HTMLElement>(`.nav-item[data-room="${CSS.escape(id)}"]`)?.hidden,
+  shown: (id) => id === 'addons' || !document.querySelector<HTMLElement>(`.titlebar [data-room="${CSS.escape(id)}"]`)?.hidden,
 });
 
 // App-wide shortcuts (Settings → Shortcuts): by default Ctrl+K the command palette, / search, Ctrl+, settings, ? the shortcut list, L saves the focused card.
 document.addEventListener('keydown', (event) => {
   // The player owns the keyboard; Esc (Back) is the way out. First-run setup too: no shortcut opens a page behind it.
   if (playerOpen() || setupOpen()) return;
+  // A controller's Start: the command palette, as Ctrl+K (gamepad.ts), whatever Ctrl+K is mapped to.
+  if (event.key === START_KEY && !event.repeat && !event.defaultPrevented) {
+    event.preventDefault();
+    return togglePalette();
+  }
+  // Nor while Play is still finding sources: Ctrl+, or / changed the page under its screen, unseen.
+  if (document.querySelector('.source-search:not(.leaving)')) return;
   const action = appShortcut(event);
   if (!action) return;
   // Only on a focused card; elsewhere the key is left alone.
@@ -350,13 +453,31 @@ document.addEventListener('keydown', (event) => {
   router.go(action === 'app.search' ? 'search' : 'settings');
 });
 
+// A Mac's app menu: Orbit → Settings… (Cmd+,), which the menu takes before the page sees the key (quit.rs).
+if (isMac) {
+  void listen('menu://settings', () => {
+    if (playerOpen() || setupOpen()) return;
+    router.go('settings');
+  });
+  // Edit → Undo / Redo (Cmd+Z, Cmd+Shift+Z), which the menu also takes first (quit.rs): the key goes to the
+  // page as if pressed, so Theme Studio's history hears it; a field being typed in undoes its typing.
+  for (const kind of ['undo', 'redo'] as const) {
+    void listen(`menu://${kind}`, () => {
+      const target = document.activeElement ?? document.body;
+      const press = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, shiftKey: kind === 'redo', bubbles: true, cancelable: true });
+      if (target.dispatchEvent(press) && isEditing(target)) document.execCommand(kind);
+    });
+  }
+}
+
 /** The title-bar avatar: who's watching, and the way to switch. */
 async function createProfileButton(): Promise<HTMLElement | undefined> {
   try {
     const [profiles, id] = await Promise.all([listProfiles(), activeProfileId()]);
     const profile = profiles.find((p) => p.id === id);
     if (!profile) return undefined;
-    const button = h('button', { class: 'profile-button' });
+    shownProfile = profile;
+    const button = h('button', { class: 'profile-button', 'data-bar': 'profile' });
     const draw = (name: string) => {
       button.title = t('browse.profile.title', { name });
       button.setAttribute('aria-label', t('browse.profile.label', { name }));
@@ -434,8 +555,9 @@ function scheduleBackgroundWork(): void {
   later(0, startAutoDownloads, 'Could not start keeping episodes downloaded');
   // Pull what was watched in Stremio, then new episodes of watched series.
   later(0, startAniListSync, 'Could not start AniList sync');
+  later(0, startSimklSync, 'Could not start Simkl sync');
   later(2500, startStremioSync, 'Could not sync with Stremio');
-  later(5000, refreshNewEpisodes, 'Could not check for new episodes');
+  later(5000, startNewEpisodeChecks, 'Could not check for new episodes');
   // The bell's new episodes (and system notifications, if on): now, then every few hours.
   later(7500, startAlerts, 'Could not check for new-episode alerts');
   // Episode reminders (Remind me on an upcoming episode): now, then every hour.

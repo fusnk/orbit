@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': "Das leere Suchfeld zeigt nacheinander Beispielsuchen.",
   'fun.settings.seasonal': "Saisonale Details",
   'fun.settings.seasonal-hint': "Rund um Halloween, Thanksgiving und Weihnachten: ein kleines Symbol neben dem Logo, ein wärmeres Leuchten auf der Startseite und Titelseiten, die Filme zum Fest auf der Startseite und ein paar festliche Ladesprüche. Symbol und Leuchten sind mit „Visuelle Effekte reduzieren“ ausgeblendet.",
+  'fun.settings.snow': "Weihnachtsschnee",
+  'fun.settings.snow-hint': "In der Weihnachtszeit fällt langsam Schnee über die Seiten, und auf den Postern liegt ein wenig Schnee. Nie im Player. Braucht „Saisonale Details“. Der fallende Schnee stoppt mit „Bewegung reduzieren“; beides verschwindet mit „Visuelle Effekte reduzieren“.",
   'fun.seasonal.halloween': "Fröhliches Halloween",
   'fun.seasonal.winter': "Frohe Feiertage",
   'fun.seasonal.thanksgiving': "Frohes Thanksgiving",

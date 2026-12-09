@@ -143,7 +143,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': 'Вставьте файл коллекций',
   'collections.import.read': 'Прочитать',
   'collections.import.choose': 'Выбрать файл…',
-  'collections.import.too-large': 'Файл слишком большой (файлы коллекций меньше 2 МБ).',
+  'collections.import.too-large': 'Файл слишком большой (файлы коллекций меньше 8 МБ).',
   'collections.import.not-json': 'Это не файл коллекций, который Orbit может прочитать.',
   'collections.import.not-collections': 'В этом файле нет коллекций.',
   'collections.import.found.one': 'В файле {count} коллекция. Выберите, какие добавить.',

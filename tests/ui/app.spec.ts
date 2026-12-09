@@ -46,7 +46,7 @@ const ROOMS: [room: string, content: (page: Page) => Promise<void>][] = [
 for (const [room, content] of ROOMS) {
   test(`${room} draws its content`, async ({ page }) => {
     const { problems } = await openApp(page, `room=${room}`);
-    if (room !== 'settings') await expect(page.locator(`.nav-item[data-room="${room}"]`)).toHaveAttribute('aria-current', 'page');
+    if (room !== 'settings') await expect(page.locator(`.titlebar [data-room="${room}"]`)).toHaveAttribute('aria-current', 'page');
     await content(page);
     expect(problems).toEqual([]);
   });
@@ -63,6 +63,24 @@ test('Discover draws every section, down to the last, with nothing left unanswer
   expect(await page.evaluate(() => [...window.orbitTest.unanswered])).toEqual([]);
   await expect(outlet(page).getByRole('button', { name: 'Retry' }).filter({ visible: true })).toHaveCount(0);
   expect(problems).toEqual([]);
+});
+
+// Discover builds a section once it's near the screen. Its observer watched the window, which the scrolling outlet clips,
+// so a section only started once it was on screen: one that then had nothing to show collapsed in front of the person,
+// and near the bottom each one pulled the page back up a row ("the bottom gets stuck"). Sections within a screen
+// below what's shown are built already.
+test('Discover builds the sections a screen below what is shown before they are scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openApp(page, 'room=explore');
+  await page.evaluate(() => window.orbitTest.settled(5000));
+  const unbuilt = await outlet(page).evaluate((el) => {
+    const bottom = el.getBoundingClientRect().bottom;
+    return [...el.querySelectorAll<HTMLElement>('.explore-section:not([hidden])')]
+      .filter((s) => { const top = s.getBoundingClientRect().top; return top > bottom && top < bottom + el.clientHeight * 0.8; })
+      .filter((s) => s.querySelector('.explore-placeholder'))
+      .map((s) => s.dataset.section);
+  });
+  expect(unbuilt, 'sections just below the fold still waiting to be built').toEqual([]);
 });
 
 test("a film's title page", async ({ page }) => {
@@ -87,9 +105,9 @@ test('the player opens and plays', async ({ page }) => {
 });
 
 test('a Look, a light theme and another language', async ({ page }) => {
-  const { problems } = await openApp(page, 'look=couch&theme=light&lang=de&room=movies');
+  const { problems } = await openApp(page, 'look=premiere&theme=light&lang=de&room=movies');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(page.locator('.nav-item[data-room="movies"]')).toHaveText('Filme');
+  await expect(page.locator('.titlebar [data-room="movies"]')).toHaveText('Filme');
   expect(problems).toEqual([]);
 });
 
@@ -101,7 +119,7 @@ test('pages kept behind the one shown take no room above it', async ({ page }) =
   await page.waitForFunction(() => 'orbitTest' in window);
   expect(await page.evaluate(() => window.orbitTest.ready), 'the page settles').toBe(true);
   for (const room of ['movies', 'series', 'library', 'live', 'downloads', 'explore', 'home']) {
-    await page.locator(`.nav-item[data-room="${room}"]`).click();
+    await page.locator(`.titlebar [data-room="${room}"]`).click();
     await page.evaluate(() => window.orbitTest.settled(3000));
     const placed = await page.evaluate(() => {
       const outlet = document.querySelector<HTMLElement>('.outlet')!;

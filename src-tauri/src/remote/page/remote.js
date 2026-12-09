@@ -76,6 +76,7 @@
     check: 'm5 12.5 4.5 4.5L19 7.5',
     close: 'M6 6l12 12M18 6 6 18',
     refresh: 'M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 4v4h-4',
+    phone: 'M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3zM11 18h2',
   };
   const FILLED = new Set(['play', 'pause', 'stop']);
 
@@ -198,7 +199,9 @@
 
   // ── The remote ──
 
-  let state = { playing: null, search: null, picker: 0 };
+  let state = { playing: null, search: null, picker: 0, sources: null };
+  /** Starts watching a source on this phone (see buildWatch). */
+  let watching = () => {};
   let source = null;
   let ui = null;
 
@@ -620,6 +623,22 @@
     const refresh = el('button', { type: 'button', class: 'text-button refresh' }, icon('refresh'), el('span', { text: t('refresh') }));
     refresh.addEventListener('click', () => browse(true));
 
+    // Search, for titles to open here (and watch on this phone).
+    const input = el('input', { class: 'search-input', type: 'search', enterkeyhint: 'search', maxlength: '100', placeholder: t('search-placeholder'), 'aria-label': t('search'), autocomplete: 'off' });
+    const go = iconButton('search', t('search'), 'search-go');
+    go.type = 'submit';
+    const findForm = el('form', { class: 'search-form', role: 'search' }, input, go);
+    findForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const query = input.value.trim();
+      if (!query) return input.focus();
+      input.blur();
+      send({ cmd: 'find', query });
+    });
+    const findStatus = el('p', { class: 'message', role: 'status' });
+    const findRow = el('div', { class: 'mood-row' });
+    const found = el('section', { class: 'block', hidden: true }, findStatus, findRow);
+
     // Surprise me.
     const surpriseButton = (kind, label) => {
       const button = el('button', { type: 'button', class: 'secondary small', 'aria-pressed': 'false', text: label });
@@ -688,6 +707,11 @@
       moodStatus.textContent = !mood ? '' : mood.loading ? t('mood-loading') : !mood.rows[0]?.titles.length ? t('mood-empty') : '';
       if (changed('mood', mood && !mood.loading && [mood.id, mood.rows])) moodRow.replaceChildren(mood && !mood.loading && mood.rows[0]?.titles.length ? posterRow(mood, 'mood', 0, open) : '');
 
+      const search = p.search;
+      found.hidden = !search;
+      findStatus.textContent = !search ? '' : search.loading ? t('searching') : search.failed && !search.rows[0]?.titles.length ? t('search-failed') : !search.rows[0]?.titles.length ? t('no-results', { query: search.key }) : '';
+      if (changed('search', search && !search.loading && [search.id, search.rows])) findRow.replaceChildren(search && !search.loading && search.rows[0]?.titles.length ? posterRow(search, 'search', 0, open) : '');
+
       const picked = p.surprise;
       movie.setAttribute('aria-pressed', String(picked?.key === 'movie'));
       show.setAttribute('aria-pressed', String(picked?.key === 'series'));
@@ -712,7 +736,7 @@
     }
 
     return {
-      element: el('section', { class: 'browse' }, el('div', { class: 'browse-top' }, refresh), surprise, moods, el('div', { class: 'browse-status-row' }, status, retry), rows),
+      element: el('section', { class: 'browse' }, el('div', { class: 'browse-top' }, findForm, refresh), found, surprise, moods, el('div', { class: 'browse-status-row' }, status, retry), rows),
       update,
     };
   }
@@ -725,12 +749,18 @@
     const meta = el('p', { class: 'sheet-meta' });
     const description = el('p', { class: 'sheet-description' });
     const status = el('p', { class: 'message', role: 'status' });
-    const play = el('button', { type: 'button', class: 'primary' }, icon('play'), el('span', { text: t('play-on-tv') }));
+    const watch = el('button', { type: 'button', class: 'primary' }, icon('phone'), el('span', { text: t('watch-here') }));
+    const play = el('button', { type: 'button', class: 'secondary' }, icon('play'), el('span', { text: t('play-on-pc') }));
     const addLabel = el('span', { text: t('add-library') });
     const add = el('button', { type: 'button', class: 'secondary' }, icon('plus'), addLabel);
     const seasons = el('div', { class: 'chips seasons', role: 'group', 'aria-label': t('episodes') });
     const episodes = el('ol', { class: 'episodes' });
-    const episodeBlock = el('div', { class: 'episode-block', hidden: true }, el('h3', { class: 'section-title', text: t('episodes') }), seasons, episodes);
+    const episodeBlock = el('div', { class: 'episode-block', hidden: true }, el('h3', { class: 'section-title', text: t('episodes') }), el('p', { class: 'hint', text: t('episode-hint') }), seasons, episodes);
+    // Sources to watch on this phone, once asked for.
+    const sourcesTitle = el('h3', { id: 'sources-title', class: 'section-title' });
+    const sourcesStatus = el('p', { class: 'message', role: 'status' });
+    const sourceList = el('ul', { class: 'sources', 'aria-labelledby': 'sources-title' });
+    const sourcesBlock = el('div', { class: 'sources-block', hidden: true }, sourcesTitle, sourcesStatus, sourceList);
     const close = iconButton('close', t('close'), 'sheet-close');
     const sheet = el(
       'div',
@@ -738,8 +768,9 @@
       el('div', { class: 'grabber', 'aria-hidden': 'true' }),
       close,
       el('div', { class: 'sheet-top' }, artSlot, el('div', { class: 'sheet-text' }, name, meta)),
-      el('div', { class: 'sheet-actions' }, play, add),
+      el('div', { class: 'sheet-actions' }, watch, play, add),
       status,
+      sourcesBlock,
       description,
       episodeBlock,
     );
@@ -750,6 +781,9 @@
     let shownKey = '';
     let season = null;
     let hideTimer = 0;
+    /** What this phone asked sources for: the title's place, the episode, and the latest sources answer it had seen then. */
+    let asked = null;
+    let sourcesKey = '';
 
     /** While the sheet is open, the page behind it can't be reached (by touch, keys or a screen reader). */
     const block = (on) => {
@@ -765,7 +799,59 @@
     function drawEpisodes(list) {
       const current = list.find((s) => s.number === season) || list[0];
       for (const chip of seasons.children) chip.setAttribute('aria-pressed', String(Number(chip.dataset.season) === current?.number));
-      episodes.replaceChildren(...(current?.episodes || []).map((e) => el('li', { class: 'episode' }, el('span', { class: 'episode-number', text: String(e.number) }), el('span', { class: 'episode-name', text: e.name }))));
+      episodes.replaceChildren(
+        ...(current?.episodes || []).map((e) => {
+          const button = el('button', { type: 'button', class: 'episode', 'aria-label': `${t('watch-here')}: ${t('episode-line', { season: current.number, episode: e.number })} ${e.name}` }, el('span', { class: 'episode-number', text: String(e.number) }), el('span', { class: 'episode-name', text: e.name }), icon('phone'));
+          button.addEventListener('click', () => askSources(current.number, e.number));
+          return el('li', {}, button);
+        }),
+      );
+    }
+
+    /** Asks Orbit for the title's (or an episode's) sources to watch here; they show in the sheet. */
+    function askSources(seasonNumber, episodeNumber) {
+      if (!open) return;
+      const d = detailsFor(open);
+      const title = d?.title || open.preview;
+      const episodeLine = seasonNumber === null ? '' : t('episode-line', { season: seasonNumber, episode: episodeNumber });
+      asked = { ref: open, after: state.sources?.id || 0, name: title.name, episodeLine, art: title.art };
+      sourcesKey = '';
+      sourcesBlock.hidden = false;
+      fillSources();
+      sourcesBlock.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      send({ cmd: 'sources', from: open.from, shelf: open.shelf, row: open.row, index: open.index, season: seasonNumber, episode: episodeNumber }).then((code) => {
+        if (code !== 204 && asked?.ref === open) {
+          sourcesStatus.textContent = t('details-failed');
+          asked = null;
+        }
+      });
+    }
+
+    /** The sources Orbit found for what this phone asked, as buttons that start watching. */
+    function fillSources() {
+      if (!asked) return;
+      const found = state.sources && state.sources.id > asked.after ? state.sources : null;
+      sourcesTitle.textContent = asked.episodeLine ? `${t('sources')} · ${asked.episodeLine}` : t('sources');
+      const key = JSON.stringify(found);
+      if (key === sourcesKey) return;
+      sourcesKey = key;
+      sourcesStatus.textContent = !found || found.loading ? t('sources-loading') : found.failed && !found.list.length ? t('sources-failed') : !found.list.length ? t('sources-none') : '';
+      sourceList.replaceChildren(
+        ...(found && !found.loading ? found.list : []).map((source, index) => {
+          const button = el(
+            'button',
+            { type: 'button', class: 'source' },
+            el('span', { class: 'source-text' }, el('span', { class: 'source-label', text: source.label }), el('span', { class: 'source-meta', text: [source.meta, source.addon].filter(Boolean).join(' · ') })),
+            icon('play'),
+          );
+          button.querySelector('.icon').classList.add('filled');
+          button.addEventListener('click', () => {
+            pressedOnce(button);
+            watching({ sources: found.id, index, name: asked.name, line: [asked.episodeLine, source.label].filter(Boolean).join(' · '), resume: found.resume || 0, languages: found.languages });
+          });
+          return el('li', {}, button);
+        }),
+      );
     }
 
     function fill() {
@@ -782,6 +868,8 @@
       description.textContent = d?.title?.description || '';
       description.hidden = !description.textContent;
       status.textContent = !d || d.loading ? t('details-loading') : d.failed ? t('details-failed') : '';
+      // A show is watched by episode (from the list below); Watch here starts the one Orbit would play next.
+      unavailable(watch, !d || d.loading);
       const inLibrary = !!d?.title?.inLibrary;
       if (inLibrary) adding = false;
       unavailable(add, inLibrary || adding);
@@ -809,6 +897,10 @@
       adding = false;
       shownKey = '';
       season = null;
+      asked = null;
+      sourcesKey = '';
+      sourcesBlock.hidden = true;
+      sourceList.replaceChildren();
       sheet.scrollTop = 0;
       backdrop.hidden = sheet.hidden = false;
       document.body.classList.add('sheet-open');
@@ -851,6 +943,7 @@
       hide();
       played();
     });
+    watch.addEventListener('click', () => askSources(null, null));
     add.addEventListener('click', () => {
       adding = true;
       unavailable(add, true);
@@ -868,7 +961,239 @@
       if (event.key === 'Escape') hide();
     });
 
-    return { elements: [backdrop, sheet], show, update: fill };
+    return {
+      elements: [backdrop, sheet],
+      show,
+      update: fill,
+      sources: fillSources,
+    };
+  }
+
+  // ── Watching on this phone ──
+  //
+  // Orbit streams the source picked (src-tauri/src/remote/phone_stream.rs) as HLS, which the
+  // phone's browser plays itself. The stream begins at `offset` seconds into the video: a jump
+  // to a part not ready yet asks Orbit to start again from there.
+
+  function buildWatch() {
+    const video = el('video', { class: 'watch-video', controls: true, playsinline: true, 'webkit-playsinline': true, preload: 'auto' });
+    const title = el('h2', { id: 'watch-title', class: 'watch-title' });
+    const line = el('p', { class: 'watch-line' });
+    const status = el('p', { class: 'watch-status', role: 'status' });
+    const close = iconButton('close', t('close'), 'watch-close');
+    const seek = slider(t('position'), 'seek');
+    const elapsed = el('span', { class: 'time' });
+    const total = el('span', { class: 'time' });
+    // The phone's own pickers (a list that pops up on an iPhone): the source's audio and text subtitle tracks.
+    const audioPick = el('select', { id: 'watch-audio', class: 'watch-select' });
+    const subtitlePick = el('select', { id: 'watch-subtitles', class: 'watch-select' });
+    const audioField = el('label', { class: 'watch-field', hidden: true }, el('span', { text: t('audio') }), audioPick);
+    const subtitleField = el('label', { class: 'watch-field', hidden: true }, el('span', { text: t('subtitles') }), subtitlePick);
+    const view = el(
+      'div',
+      { class: 'watch', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'watch-title', hidden: true },
+      el('div', { class: 'watch-top' }, close, el('div', { class: 'watch-text' }, title, line)),
+      el('div', { class: 'watch-stage' }, video, status),
+      el('div', { class: 'watch-bar' }, el('div', { class: 'seek-row' }, elapsed, seek, total), el('div', { class: 'watch-tracks' }, audioField, subtitleField), el('p', { class: 'hint', text: t('watch-hint') })),
+    );
+
+    let current = null;
+    let run = 0;
+    let dragging = false;
+    /** What could be reached before the video covered it (the details sheet keeps the page behind it unreachable). */
+    let reachable = [];
+    let restarted = 0;
+    let reported = 0;
+
+    const position = () => (current ? current.offset + (video.currentTime || 0) : 0);
+
+    /** The languages picked last time (kept on this phone), for the next title's first start. */
+    const remembered = (name) => {
+      try {
+        return localStorage.getItem(`orbit.watch.${name}`);
+      } catch {
+        return null;
+      }
+    };
+    const remember = (name, value) => {
+      try {
+        localStorage.setItem(`orbit.watch.${name}`, value);
+      } catch {
+        // Private browsing: it's asked again next time.
+      }
+    };
+
+    /** The pickers, from the tracks Orbit found in the source. */
+    function drawTracks(info) {
+      const audio = info.audio || [];
+      const subtitles = info.subtitles || [];
+      audioField.hidden = audio.length < 2;
+      audioPick.replaceChildren(...audio.map((track, i) => el('option', { value: String(track.index), text: trackLabel(track, i), selected: track.index === info.audioTrack })));
+      subtitleField.hidden = !subtitles.length;
+      subtitlePick.replaceChildren(
+        el('option', { value: '', text: t('subtitles-off'), selected: info.subtitleTrack === null || info.subtitleTrack === undefined }),
+        ...subtitles.map((track, i) => el('option', { value: String(track.index), text: trackLabel(track, i), selected: track.index === info.subtitleTrack })),
+      );
+      current.audios = audio;
+      current.subtitleList = subtitles;
+    }
+
+    /** Tells Orbit how far this got, for Continue Watching (now and then, on pause and on closing). */
+    function report(force) {
+      if (!current?.duration || !video.getAttribute('src') || (!force && Date.now() - reported < 15000)) return;
+      const at = position();
+      if (at < 5) return;
+      reported = Date.now();
+      void post('/api/watch/progress', { sources: current.sources, position: Math.min(at, current.duration), duration: current.duration }).catch(() => {});
+    }
+
+    function say(text) {
+      status.textContent = text;
+      status.hidden = !text;
+    }
+
+    function draw() {
+      if (!current) return;
+      const duration = current.duration || 0;
+      seek.max = String(Math.max(1, Math.floor(duration)));
+      seek.disabled = !duration;
+      if (!dragging) seek.value = String(Math.floor(position()));
+      elapsed.textContent = clock(dragging ? Number(seek.value) : position());
+      total.textContent = duration ? clock(duration) : '';
+      seek.setAttribute('aria-valuetext', t('position-of', { position: elapsed.textContent, duration: total.textContent }));
+    }
+
+    /** Asks Orbit to stream from `start` seconds in, and plays it. */
+    async function begin(start) {
+      const mine = ++run;
+      say(t('watch-starting'));
+      video.removeAttribute('src');
+      video.load();
+      let response;
+      try {
+        response = await post('/api/watch', { sources: current.sources, index: current.index, start: Math.max(0, Math.floor(start)), tracks: current.tracks });
+      } catch {
+        if (mine === run) say(t('offline'));
+        return;
+      }
+      if (mine !== run || !current) return;
+      if (response.status === 401) return signedOut(t('signed-out'));
+      if (!response.ok) {
+        const reason = await response
+          .json()
+          .then((body) => body.error)
+          .catch(() => '');
+        if (mine === run) say({ gone: t('watch-gone'), 'no-ffmpeg': t('watch-no-ffmpeg'), unreachable: t('watch-unreachable'), unplayable: t('watch-unplayable'), slow: t('watch-slow') }[reason] || (response.status === 429 ? t('busy') : t('watch-failed')));
+        return;
+      }
+      const info = await response.json();
+      if (mine !== run || !current) return;
+      current.offset = info.start || 0;
+      current.duration = info.duration || current.duration || 0;
+      drawTracks(info);
+      video.src = info.playlist;
+      say('');
+      draw();
+      // iOS may want a tap on Play: the press that asked was a while ago.
+      video.play().catch(() => say(t('watch-tap-play')));
+    }
+
+    function stop() {
+      report(true);
+      run++;
+      current = null;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      void post('/api/watch/stop', {}).catch(() => {});
+    }
+
+    function hide() {
+      stop();
+      view.hidden = true;
+      document.body.classList.remove('watching');
+      for (const [child, inert] of reachable) child.inert = inert;
+      reachable = [];
+    }
+
+    function show(pick) {
+      // The languages last picked on this phone, until this source's own tracks are known.
+      // Or else Orbit's own (Settings → Audio & Subtitles).
+      const orbit = pick.languages || {};
+      const audioLang = remembered('audio') || orbit.audio || null;
+      const subtitleLang = remembered('subtitles') ?? orbit.subtitles ?? null;
+      current = { ...pick, offset: 0, duration: 0, tracks: { audioLang, subtitleLang, forcedOnly: !!orbit.forcedOnly } };
+      title.textContent = pick.name;
+      line.textContent = pick.line;
+      view.hidden = false;
+      document.body.classList.add('watching');
+      if (!reachable.length) reachable = [...app.children].map((child) => [child, child.inert]);
+      for (const child of app.children) child.inert = child !== view;
+      seek.value = '0';
+      elapsed.textContent = total.textContent = '';
+      close.focus({ preventScroll: true });
+      // Where Orbit stopped last time, a few seconds back so the moment isn't missed.
+      const resume = pick.resume && pick.resume > 10 ? pick.resume - 5 : 0;
+      if (resume) line.textContent = `${pick.line} · ${t('watch-resuming', { position: clock(resume) })}`;
+      void begin(resume);
+    }
+
+    /** A track picked: the stream starts again where it is, with it. */
+    function pickTracks() {
+      if (!current) return;
+      const audio = Number(audioPick.value);
+      const subtitle = subtitlePick.value === '' ? null : Number(subtitlePick.value);
+      const lang = (list, index) => list?.find((track) => track.index === index)?.lang || '';
+      if (!audioField.hidden) remember('audio', lang(current.audios, audio));
+      remember('subtitles', subtitle === null ? '' : lang(current.subtitleList, subtitle));
+      current.tracks = { audio: audioField.hidden ? null : audio, subtitle, audioLang: null, subtitleLang: subtitle === null ? '' : null, forcedOnly: false };
+      void begin(position());
+    }
+    audioPick.addEventListener('change', pickTracks);
+    subtitlePick.addEventListener('change', pickTracks);
+
+    /** A jump on the bar: within what's ready it's the video's own; otherwise the stream starts again there. */
+    function jump(to) {
+      if (!current) return;
+      const local = to - current.offset;
+      const ready = video.seekable.length ? video.seekable.end(video.seekable.length - 1) : 0;
+      if (local >= 0 && local <= ready - 2) video.currentTime = local;
+      else void begin(to);
+    }
+
+    seek.addEventListener('input', () => {
+      dragging = true;
+      draw();
+    });
+    seek.addEventListener('change', () => {
+      dragging = false;
+      jump(Number(seek.value));
+    });
+    for (const name of ['timeupdate', 'durationchange', 'loadedmetadata']) video.addEventListener(name, draw);
+    video.addEventListener('timeupdate', () => report(false));
+    video.addEventListener('pause', () => report(true));
+    video.addEventListener('ended', () => report(true));
+    // Leaving for another app, or locking the phone.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') report(true);
+    });
+    video.addEventListener('playing', () => say(''));
+    video.addEventListener('waiting', () => {
+      if (current) say(t('watch-buffering'));
+    });
+    // The stream stopped (Orbit stopped it after a long pause, say): once a minute, it starts again where it was.
+    video.addEventListener('error', () => {
+      if (!current || !video.getAttribute('src')) return;
+      if (Date.now() - restarted < 60000) return say(t('watch-failed'));
+      restarted = Date.now();
+      void begin(position());
+    });
+    close.addEventListener('click', hide);
+    view.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') hide();
+    });
+
+    return { element: view, show };
   }
 
   function remoteScreen() {
@@ -889,6 +1214,8 @@
     });
     // Play from the sheet goes back to the remote, where what's starting shows.
     const sheet = buildSheet(() => show('remote'));
+    const watch = buildWatch();
+    watching = watch.show;
     const browse = buildBrowse(sheet.show);
     const remotePane = el('div', { class: 'pane', id: 'pane-remote', role: 'tabpanel', 'aria-labelledby': 'tab-remote' }, idle, player.element, pad);
     const browsePane = el('div', { class: 'pane', id: 'pane-browse', role: 'tabpanel', 'aria-labelledby': 'tab-browse', hidden: true }, browse.element);
@@ -933,6 +1260,7 @@
       searchPane,
       tabList,
       ...sheet.elements,
+      watch.element,
       notice,
     );
     offlineSince = 0;
@@ -944,6 +1272,7 @@
         idle.hidden = !!state.playing;
         player.update(state.playing);
         search.update(state.search);
+        sheet.sources();
         refreshPicker();
       },
       renderPicker() {

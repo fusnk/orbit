@@ -42,9 +42,9 @@ export function reminderButton(title: Pick<Title, 'id' | 'name'>, focusId: strin
     const current = reminderFor(title.id);
     const group = t('movix.remind.set');
     openMenuFrom(button, [
-      // The chosen one is marked, as the menu has no checked state of its own.
-      ...REMINDER_DAYS.map((days) => ({ label: `${days === current ? '✓ ' : ''}${whenLabel(days)}`, group, action: () => choose(days) })),
-      ...(current === null ? [] : [{ label: t('movix.remind.none'), action: () => choose(null) }]),
+      // The chosen one carries the menu's own check, at the line's end like any other choice.
+      ...REMINDER_DAYS.map((days) => ({ label: whenLabel(days), group, checked: () => days === current, action: () => choose(days) })),
+      ...(current === null ? [] : [{ label: t('movix.remind.none'), action: () => choose(null), icon: 'close' as const, divider: true }]),
     ]);
   });
   syncs.set(button, sync);

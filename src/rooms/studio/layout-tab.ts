@@ -8,7 +8,7 @@ import { icon } from '../../components/icons';
 import { createTextField } from '../../components/text-field';
 import { isRtl, t, type MessageKey } from '../../i18n';
 import { h } from '../../lib/dom';
-import { navPages } from '../../app/nav';
+import { navPages, pagesWaiting } from '../../app/nav';
 import type { Look } from '../../theme/engine';
 import { arrangeItems, moveItem, NAV_LABEL_MAX, NAV_POSITIONS, type NavItemPref, type NavLayout, type NavPosition } from '../../theme/layout';
 import { field, section, segments } from './controls';
@@ -24,6 +24,13 @@ const POSITION_TEXT: Record<NavPosition, [MessageKey, MessageKey]> = {
   arc: ['orbitlook.nav', 'orbitlook.nav-hint'],
 };
 
+/** Why Orbit keeps a page out of the menu (main.ts hides them), for the pages it does that to. */
+const WAITING: Partial<Record<string, MessageKey>> = {
+  anime: 'studio.layout.waiting-anime',
+  live: 'studio.layout.waiting-live',
+  downloads: 'studio.layout.waiting-downloads',
+};
+
 /** A tiny window: its nav where this layout puts it, and a few posters. */
 function schematic(position: NavPosition, layout: NavLayout): HTMLElement {
   return h(
@@ -34,9 +41,15 @@ function schematic(position: NavPosition, layout: NavLayout): HTMLElement {
   );
 }
 
-export function layoutTab(look: Look, change: Change): HTMLElement {
-  const layout = look.layout;
-  const setLayout = (patch: Partial<NavLayout>, options?: { group?: string; redraw?: boolean }) => change({ ...look, layout: { ...layout, ...patch } }, options);
+export function layoutTab(drawn: Look, change: Change): HTMLElement {
+  const layout = drawn.layout;
+  // A name typed applies without drawing the tab again: every change builds on the newest look, not the one drawn,
+  // or hiding that page or moving the nav put the old name back.
+  let look = drawn;
+  const setLayout = (patch: Partial<NavLayout>, options?: { group?: string; redraw?: boolean }) => {
+    look = { ...look, layout: { ...look.layout, ...patch } };
+    change(look, options);
+  };
   const pages = navPages();
   const items = arrangeItems(layout.items, pages.map((p) => p.id));
   const defaultLabel = (id: string) => pages.find((p) => p.id === id)?.label ?? id;
@@ -96,7 +109,7 @@ export function layoutTab(look: Look, change: Change): HTMLElement {
     rename.maxLength = NAV_LABEL_MAX;
     rename.dataset.studioKey = `item:${item.id}:name`;
     rename.addEventListener('input', () => {
-      items[index] = { ...item, label: rename.value.trim() || null };
+      items[index] = { ...items[index]!, label: rename.value.trim() || null };
       setItems([...items], { group: `item:${item.id}:name`, redraw: false });
     });
     const move = (by: number, glyph: 'chevronUp' | 'chevronDown', label: MessageKey) => {
@@ -115,10 +128,21 @@ export function layoutTab(look: Look, change: Change): HTMLElement {
       icon(item.hidden ? 'eyeOff' : 'eye'),
     );
     hide.addEventListener('click', () => {
-      items[index] = { ...item, hidden: !item.hidden };
+      items[index] = { ...items[index]!, hidden: !item.hidden };
       setItems([...items]);
     });
-    const row = h('li', { class: 'studio-nav-item', 'data-hidden': String(item.hidden) }, grip, rename, move(-1, 'chevronUp', 'studio.layout.up'), move(1, 'chevronDown', 'studio.layout.down'), hide);
+    // Shown by the person but kept out of the menu by Orbit (no Live TV source): it says why, rather than an open eye on a page the bar leaves out.
+    const why = !item.hidden && pagesWaiting().has(item.id) ? WAITING[item.id] : undefined;
+    const row = h(
+      'li',
+      { class: 'studio-nav-item', 'data-hidden': String(item.hidden), ...(why ? { 'data-waiting': 'true' } : {}) },
+      grip,
+      rename,
+      move(-1, 'chevronUp', 'studio.layout.up'),
+      move(1, 'chevronDown', 'studio.layout.down'),
+      hide,
+      why ? h('p', { class: 'studio-nav-note' }, t(why)) : '',
+    );
     // Only the grip starts a drag, so selecting text in the name field still works.
     grip.addEventListener('pointerdown', () => (row.draggable = true));
     row.addEventListener('dragstart', (event) => {

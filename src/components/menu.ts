@@ -2,7 +2,7 @@ import { onBack } from '../app/back';
 import { isRtl } from '../i18n';
 import { h } from '../lib/dom';
 import { languageFlag } from '../lib/language-flags';
-import { icon } from './icons';
+import { icon, type IconName } from './icons';
 import { pushLayer } from './layers';
 
 export interface MenuItem {
@@ -18,6 +18,10 @@ export interface MenuItem {
   swatch?: string;
   /** The typeface the label is shown in (a font choice). */
   font?: string;
+  /** A small picture before the label, so a long menu can be scanned by shape. */
+  icon?: IconName;
+  /** Starts a new section: a thin rule above it (none above a menu's first item). */
+  divider?: boolean;
   /** A language code: its flag shows before the label ('' keeps an empty slot so labels line up). */
   flag?: string;
 }
@@ -50,17 +54,27 @@ export function placeMenu(anchor: Edges, gap: number, size: { width: number; hei
 }
 
 /**
+ * Runs `place` again whenever the window changes size (restored from maximized, snapped to half the screen) while a
+ * menu or panel is open, so it stays inside the window and by its button. Returns the stop.
+ */
+export function followWindow(place: () => void): () => void {
+  window.addEventListener('resize', place);
+  return () => window.removeEventListener('resize', place);
+}
+
+/**
  * A small popover menu (the ⋯ button, or right-click on a card). It's a modal
  * layer, so whatever is behind (the page, or a drawer it opened from) is
  * `inert` while it's open and arrow keys stay inside it; any click outside,
  * Back, or choosing an item closes it and focus returns to where it was.
  */
-function open(anchor: Edges, gap: number, items: MenuItem[], opener?: HTMLElement, align: 'start' | 'end' = 'start'): void {
+function open(anchorOf: () => Edges, gap: number, items: MenuItem[], opener?: HTMLElement, align: 'start' | 'end' = 'start'): void {
   const returnFocus = document.activeElement;
   const marks: (() => void)[] = [];
   const buttons = items.map((item) => {
     const role = !item.checked ? 'menuitem' : item.keepOpen ? 'menuitemcheckbox' : 'menuitemradio';
-    const button = h('button', { class: 'menu-item', role }, item.label);
+    const button = h('button', { class: item.divider ? 'menu-item divided' : 'menu-item', role }, item.label);
+    if (item.icon) button.prepend(h('span', { class: 'menu-icon', 'aria-hidden': 'true' }, icon(item.icon)));
     if (item.swatch) {
       const dot = h('span', { class: 'menu-swatch', 'aria-hidden': 'true' });
       dot.style.setProperty('--swatch', item.swatch);
@@ -107,6 +121,7 @@ function open(anchor: Edges, gap: number, items: MenuItem[], opener?: HTMLElemen
     closed = true;
     removeBack();
     removeLayer();
+    stopFollowing();
     document.removeEventListener('pointerdown', onOutside, true);
     menu.remove();
     opener?.setAttribute('aria-expanded', 'false');
@@ -119,24 +134,29 @@ function open(anchor: Edges, gap: number, items: MenuItem[], opener?: HTMLElemen
   document.addEventListener('pointerdown', onOutside, true);
 
   // A value's choices are never narrower than the value they open from, so the two read as one.
-  if (opener && align === 'end') menu.style.minWidth = `max(220px, ${Math.ceil(anchor.right - anchor.left)}px)`;
+  const first = anchorOf();
+  if (opener && align === 'end') menu.style.minWidth = `max(220px, ${Math.ceil(first.right - first.left)}px)`;
   document.body.append(menu);
-  const { width, height } = menu.getBoundingClientRect();
-  const at = placeMenu(anchor, gap, { width, height }, { width: innerWidth, height: innerHeight }, isRtl(), align);
-  menu.style.left = `${at.left}px`;
-  menu.style.top = `${at.top}px`;
-  const removeLayer = pushLayer(menu, close);
+  const place = () => {
+    const { width, height } = menu.getBoundingClientRect();
+    const at = placeMenu(anchorOf(), gap, { width, height }, { width: innerWidth, height: innerHeight }, isRtl(), align);
+    menu.style.left = `${at.left}px`;
+    menu.style.top = `${at.top}px`;
+  };
+  place();
+  const stopFollowing = followWindow(place);
+  const removeLayer = pushLayer(menu, close, { popover: true });
   (buttons.find((b) => b.getAttribute('aria-checked') === 'true') ?? buttons[0])?.focus({ preventScroll: true });
 }
 
 /** Opens the menu at a point (e.g. where the user right-clicked). */
 export function openMenu(at: { x: number; y: number }, items: MenuItem[]): void {
-  open({ left: at.x, right: at.x, top: at.y, bottom: at.y }, 0, items);
+  open(() => ({ left: at.x, right: at.x, top: at.y, bottom: at.y }), 0, items);
 }
 
 /** Opens the menu below an anchor element (e.g. the ⋯ button), from its start edge or, with `align: 'end'`, its end edge. */
 export function openMenuFrom(anchor: HTMLElement, items: MenuItem[], align: 'start' | 'end' = 'start'): void {
-  open(anchor.getBoundingClientRect(), 8, items, anchor, align);
+  open(() => anchor.getBoundingClientRect(), 8, items, anchor, align);
 }
 
 /**

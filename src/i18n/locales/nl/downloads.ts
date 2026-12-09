@@ -82,6 +82,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'De sleutelhanger van het systeem is vergrendeld, dus de bewaarde link kan niet worden geopend.',
   'downloads.error.storage': 'Orbit kon de gegevens van de download niet bewaren.',
   'downloads.error.not-found': 'Deze download bestaat niet meer.',
+  'downloads.error.cloud-gone': 'Dit bestand staat niet meer in je debridaccount.',
   'downloads.error.missing': 'Het bestand is verplaatst of verwijderd. Probeer opnieuw om het nog eens te downloaden.',
   'downloads.error.invalid': 'Deze titel kan niet worden gedownload.',
   'downloads.error.unknown': 'De download stopte onverwacht. Probeer het opnieuw.',

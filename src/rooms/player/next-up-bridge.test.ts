@@ -42,7 +42,7 @@ vi.mock('../../lib/dom', () => ({
     return el;
   },
 }));
-vi.mock('../../lib/platform', () => ({ isAndroid: false }));
+vi.mock('../../lib/platform', () => ({ isAndroid: false, isMac: false }));
 vi.mock('../../theme/appearance', () => ({ reducedMotion: () => false, effectsReduced: () => false }));
 vi.mock('./next-up-bridge.css', () => ({}));
 

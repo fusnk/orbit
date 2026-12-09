@@ -13,6 +13,8 @@ export const fun: Catalog<typeof source> = {
   'fun.settings.hints-hint': '비어 있는 검색창에 예시 검색어가 차례로 표시돼요.',
   'fun.settings.seasonal': '계절 장식',
   'fun.settings.seasonal-hint': "핼러윈, 추수감사절, 크리스마스 무렵에는 로고 옆의 작은 기호, 홈과 작품 페이지의 따뜻한 빛, 홈의 명절 영화, 그리고 로딩 중 계절 한마디가 더해집니다. 시각 효과 줄이기가 켜져 있으면 기호와 빛은 숨겨집니다.",
+  'fun.settings.snow': "크리스마스 눈",
+  'fun.settings.snow-hint': "크리스마스 시즌에는 페이지 위로 눈이 천천히 내리고 포스터 위에 눈이 살짝 쌓여요. 플레이어에서는 나오지 않아요. 계절 장식이 켜져 있어야 해요. 동작 줄이기가 켜져 있으면 눈이 멈추고, 시각 효과 줄이기가 켜져 있으면 둘 다 숨겨져요.",
   'fun.seasonal.halloween': '해피 핼러윈',
   'fun.seasonal.winter': '즐거운 연말 보내세요',
   'fun.seasonal.thanksgiving': "행복한 추수감사절 보내세요",

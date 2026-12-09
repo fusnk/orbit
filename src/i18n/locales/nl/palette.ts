@@ -4,6 +4,7 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.label': 'Opdrachtenpalet',
   'palette.placeholder': 'Zoek titels, instellingen, add-ons en acties',
   // Group headings
+  'palette.group.context': 'Deze titel',
   'palette.group.recent': 'Recent',
   'palette.group.suggested': 'Suggesties',
   'palette.group.yours': 'Jouw spullen',
@@ -41,9 +42,14 @@ export const palette: Record<keyof typeof source, string> = {
   'palette.action.install-addon': 'Een add-on installeren…',
   'palette.action.addon-updates': 'Add-ons op updates controleren',
   // The key hints along the bottom
+  'palette.context.library-add': 'Bewaar het voor later',
+  'palette.context.library-remove': 'Haal het van je lijst',
+  'palette.context.download': 'Bewaar een kopie om offline te kijken',
+  'palette.context.more': 'Bron kiezen, aan een lijst toevoegen en meer',
   'palette.hint.move': 'Verplaatsen',
   'palette.hint.open': 'Openen',
   'palette.hint.groups': 'Volgende groep',
+  'palette.hint.filter': 'Filteren',
   'palette.hint.close': 'Sluiten',
   // Other words people may type for each Settings category
   'palette.keywords.general': 'taal opstarten openen sluiten venster systeemvak schaal zoom beweging effecten toegankelijkheid meldingen notificaties back-up herstellen diagnose logboeken importeren trakt letterboxd',

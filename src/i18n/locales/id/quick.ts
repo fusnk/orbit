@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': 'Putar trailer otomatis',
   'quick.trailers-partly': 'Aktif hanya untuk halaman judul atau banner. Mengaktifkannya akan memutar trailer di keduanya.',
   'quick.skip-intros': 'Lewati intro otomatis',
+  'quick.holiday': "Efek liburan",
+  'quick.holiday-hint': "Salju, simbol di samping logo, dan film liburan di Beranda.",
   'quick.all-settings': 'Semua pengaturan',
   'quick.chip': 'Riwayat dijeda',
   'quick.chip-label': 'Riwayat tontonan dijeda. Buka Pengaturan cepat',

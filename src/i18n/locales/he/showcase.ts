@@ -4,9 +4,11 @@ import type { Catalog } from '../types';
 export const showcase: Catalog<typeof source> = {
   // הגדרות → מראה → דף הכותר.
   'showcase.setting.label': 'דף הכותר',
-  'showcase.setting.hint': 'קלאסי שומר את התמונה בכרטיס. Showcase פורש אותה על כל החלון, עם הפרטים במקטעים מתחתיה.',
+  'showcase.setting.hint': 'קלאסי שומר את התמונה בכרטיס. Showcase פורש אותה על כל החלון, עם הפרטים במקטעים מתחתיה. לוח מציב אותה בגיליון מעל התמונה המטושטשת, עם הפרקים ברשימה.',
   'showcase.setting.classic': 'קלאסי',
   'showcase.setting.showcase': 'Showcase',
+  'showcase.setting.panel': 'לוח',
+  'panel.more': 'עוד',
   // החלק העליון.
   'showcase.start-episode': 'התחלת S{season} · E{episode}',
   'showcase.ends-at': 'מסתיים ב-{time}',

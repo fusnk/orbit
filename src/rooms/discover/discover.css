@@ -38,7 +38,7 @@
   height: 100%;
   object-fit: cover;
   /* Wide windows crop the art's top and bottom; keep the upper part, where faces usually are. */
-  object-position: 50% 25%;
+  object-position: var(--art-focus);
   opacity: 0;
   transition: opacity var(--duration-hero) var(--ease);
 }
@@ -75,7 +75,11 @@
   font-family: var(--font-display);
   font-size: 64px;
   font-weight: var(--font-display-weight);
-  line-height: 0.95;
+  /* Set any tighter, a second line's tails (g, p, y) and a third line's tops meet, and the two-line limit
+     can only cut through both. The padding takes the clip under the tails; the margin gives it back. */
+  line-height: 1.06;
+  padding-bottom: 0.09em;
+  margin-bottom: -0.09em;
   letter-spacing: calc(-0.025em + 0.105em * var(--font-display-tracking));
 }
 
@@ -103,8 +107,10 @@
 
 /* ── Sticky filter bar ────────────────────────────────────────────────── */
 
-/* A floating glass strip (Discover's, washed from the accent) rather than a
-   band across the window: posters scroll under it, inset by the gutter. */
+/* A floating strip (Discover's, washed from the accent) rather than a band
+   across the window: posters scroll under it, inset by the gutter. Solid: the
+   blur behind it didn't always take, and at 84%, then 96%, the names and
+   headings under it still read through between the tabs (My Library). */
 .discover-bar {
   position: sticky;
   top: var(--space-2);
@@ -117,16 +123,38 @@
   border-radius: var(--radius-lg);
   background:
     var(--strip-wash),
-    color-mix(in srgb, var(--color-bg) 84%, transparent);
+    var(--color-bg);
   box-shadow:
     var(--strip-ring),
     0 14px 30px -18px rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(20px);
 }
 
-/* Reduce visual effects: no blur behind it, so posters scrolling under it must not show through. */
+.discover-bar[hidden] {
+  display: none;
+}
+
+/* Pinned under a solid top bar, the strip's 8px float left a sliver of posters scrolling between the two.
+   While it's stuck, that sliver is the page's colour. Not under Glass's see-through dock, where the page
+   runs on under the bar anyway, nor with the menu at the side (no bar above). */
+.discover-bar {
+  container-type: scroll-state;
+}
+
+@container scroll-state(stuck: top) {
+  :root[data-nav-place^='top']:not([data-nav='dock']) .discover-bar > :first-child::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    /* Clear of the strip's 1px ring, which stays drawn. */
+    bottom: calc(100% + 1px);
+    height: var(--space-2);
+    background: var(--color-bg);
+    pointer-events: none;
+  }
+}
+
+/* Reduce visual effects: no shadow. */
 :root[data-effects='reduced'] .discover-bar {
-  background: var(--strip-wash), var(--color-bg);
   box-shadow: var(--strip-ring);
 }
 
@@ -166,6 +194,26 @@
 .discover-bar-row > .segments[hidden],
 .discover-bar-row > .source-picker[hidden] {
   display: none;
+}
+
+/* On a 1440p screen and up, the strip's 13px tabs on 30px controls were a size made for 1080p, small against
+   the posters under it: one step up (type, controls, the strip's padding), as Top 10 and Settings grew. */
+@media (min-width: 2000px) {
+  .discover-bar {
+    padding: var(--space-3) var(--space-5);
+  }
+
+  .discover-bar :is(.segment, .genre-pick, .genre-shortcut, .chip, .button) {
+    font-size: var(--font-size-md);
+  }
+
+  .discover-bar :is(.segment, .genre-pick, .genre-shortcut) {
+    height: var(--control-compact);
+  }
+
+  .discover-bar .genre-picker::before {
+    height: var(--space-6);
+  }
 }
 
 .source-picker {
@@ -243,6 +291,12 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--color-text-faint);
+}
+
+/* Under a finished grid: the catalog's count, quiet and centred, so its end doesn't read as a stall. */
+.grid-note.grid-end {
+  padding-block: var(--space-8) var(--space-12);
+  text-align: center;
 }
 
 .grid-sentinel {

@@ -2,7 +2,8 @@
 
 .quality-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  /* Fit, not fill: on a wide page the three cards stopped short of the edge, beside an empty fourth column. */
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--space-3);
 }
 

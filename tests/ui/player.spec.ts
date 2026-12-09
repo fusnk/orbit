@@ -7,7 +7,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /** layout.ts's PRESETS (importing it would pull its CSS into Node); the first test keeps them in step. */
-const PRESETS = ['orbit', 'minimal', 'streaming', 'theater', 'cinema', 'compact', 'floating', 'tv', 'arc'];
+const PRESETS = ['orbit', 'minimal', 'streaming', 'theater', 'cinema', 'compact', 'floating', 'tv', 'arc', 'stage', 'bar', 'pills', 'reel'];
 
 /** The bars slide this far as they fade (player-polish.css); anything more is a jump. */
 const IDLE_SLIDE = 8;
@@ -49,7 +49,9 @@ for (const layout of PRESETS) {
 
     test("the settings panel's contents sit inside it, clear of its header", async ({ page }) => {
       await openPlayer(page, layout);
-      await page.locator('.player-button[aria-label="Settings"]:visible, .player-button[aria-label="Playback & picture"]:visible').first().click();
+      // Settings (the hub) where the layout has one, else the older Speed button.
+      const settings = page.locator('.player-button[aria-label="Settings"]:visible');
+      await ((await settings.count()) ? settings : page.locator('.player-button[aria-label="Speed"]:visible')).first().click();
       const panel = page.locator('.player-panel:not([hidden])');
       await expect(panel.locator('.hub-grid')).toBeVisible();
       const header = await box(page, '.player-panel:not([hidden]) .player-panel-header');

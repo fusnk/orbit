@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} z {duration}',
   'player.controls.time-toggle': 'Zobrazit zbývající nebo uplynulý čas',
   'player.controls.episodes': 'Díly',
-  'player.controls.speed': 'Přehrávání a obraz',
-  'player.controls.speed-value': 'Přehrávání a obraz ({speed}×)',
+  'player.controls.speed': 'Rychlost',
+  'player.controls.speed-value': 'Rychlost ({speed}×)',
   'player.controls.switch-source': 'Přepnout zdroj',
-  'player.controls.source': 'Zdroj:',
   'player.controls.info': 'Informace o streamu',
 
   // Načítací obrazovka, řádek s názvem
   'player.loading.episode': '{season}. řada, {episode}. díl',
   'player.loading.from': 'Načítání z {addon}…',
+  'player.loading.last-time': 'Minule · {episode}',
   'player.badge.live': 'Živě',
   'player.badge.catch-up': 'Ze záznamu',
   'player.badge.trailer': 'Trailer',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'Tento zdroj nejde přehrát',
   'player.error.back': 'Zpět',
   'player.error.another': 'Zkusit jiný zdroj',
+  'player.misnumbered': 'Tento soubor trvá {minutes} min, déle než tento díl: může být číslovaný jinak.',
   'player.error.seek': 'Přetočení se nepodařilo',
   'player.error.skip': 'Přeskočení se nepodařilo',
   'player.error.pause': 'Pozastavení se nepodařilo',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'Film',
   'player.presence.something': 'něco',
   'player.presence.paused-plain': 'Pozastaveno',
+  'player.presence.imdb': 'Zobrazit na IMDb',
 
   // Přechod na jiný zdroj po selhání
   'player.failover.failed': 'Tento zdroj nejde přehrát. Zkouší se {addon} ({place} z {total})…',
   'player.failover.slow': 'Tento zdroj se spouštěl příliš dlouho. Zkouší se {addon} ({place} z {total})…',
   'player.failover.stalled': 'Tento zdroj se přestal načítat. Zkouší se {addon} ({place} z {total})…',
   'player.failover.placeholder': 'Tento zdroj poslal zástupné video, ne skutečné. Zkouší se {addon} ({place} z {total})…',
+  'player.failover.too-long': 'Ten soubor trvá zhruba dva díly. Zkouší se {addon} ({place} z {total})…',
 
   // Zkratky časování a obrazu
   'player.adjust.subtitle-timing': 'Časování titulků {delay}',
@@ -204,6 +207,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'Nešlo přehrát · příliš pomalý start',
   'player.source.failure.stalled': 'Nešlo přehrát · přestalo se načítat',
   'player.source.failure.placeholder': 'Nešlo přehrát · zástupné video',
+  'player.source.failure.too-long': 'Přeskočeno · trvá zhruba dva díly',
   'player.episodes.season-group': 'Řada',
   'player.episodes.specials': 'Speciály',
   'player.episodes.season': '{number}. řada',
@@ -213,7 +217,6 @@ export const player: Catalog<typeof source> = {
 
   // Obrazovka pozastavení
   'player.pause.watching': 'Sledujete',
-  'player.pause.episode': '{season}. řada, {episode}. díl · {title}',
   'player.pause.left': 'Zbývá {minutes} min',
 
   // Výzva k pokračování
@@ -234,6 +237,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'Další na řadě · hledání zdroje…',
   'player.next-up.countdown': 'Další na řadě · {seconds} s',
   'player.next-up.label': 'Další na řadě',
+  'player.next-up.new-season': 'Začíná řada {season}',
+  'player.next-up.new-season-countdown': 'Začíná řada {season} · {seconds} s',
+  'player.next-up.finale-countdown': '{finale} · {seconds} s',
 
   // Torrenty
   'player.torrent.looking': 'Hledání lidí, kteří sdílejí tento torrent…',
@@ -295,6 +301,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'opravena snímková frekvence',
   'player.sync.split': 'upraveno po částech',
   'player.sync.in-sync': 'S videem už je synchronizováno',
+  'player.sync.check.in-sync': 'Synchronizované s tímto videem',
+  'player.sync.check.fits': 'Sedí k tomuto videu · posun {delay}',
+  'player.sync.check.mismatch': 'Časované pro jinou verzi',
+  'player.sync.check.switched': 'Přepnuto na titulky časované pro toto video',
   'player.sync.auto-done': 'Automaticky synchronizováno · {result}',
   'player.sync.label': 'Synchronizováno',
   'player.sync.error.no-subtitle': 'Nejdřív vyberte přidané titulky.',
@@ -358,4 +368,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': 'Zrušit',
   'player.copy-link.copied': 'Odkaz na stream zkopírován',
   'player.copy-link.failed': 'Odkaz se nepodařilo zkopírovat',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Upozornění na obsah",
+  'player.advisory.nudity': "Nahota",
+  'player.advisory.violence': "Násilí",
+  'player.advisory.profanity': "Vulgarity",
+  'player.advisory.alcohol': "Alkohol/drogy",
+  'player.advisory.frightening': "Děsivé scény",
+  'player.advisory.severe': "Silné",
+  'player.advisory.moderate': "Střední",
+  'player.advisory.mild': "Mírné",
+
 };

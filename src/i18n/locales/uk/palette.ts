@@ -5,6 +5,7 @@ export const palette: Catalog<typeof source> = {
   'palette.label': 'Палітра команд',
   'palette.placeholder': 'Пошук фільмів, налаштувань, аддонів і дій',
   // Group headings
+  'palette.group.context': 'Цей тайтл',
   'palette.group.recent': 'Нещодавні',
   'palette.group.suggested': 'Рекомендовані',
   'palette.group.yours': 'Ваше',
@@ -42,9 +43,14 @@ export const palette: Catalog<typeof source> = {
   'palette.action.install-addon': 'Установити аддон…',
   'palette.action.addon-updates': 'Перевірити оновлення аддонів',
   // The key hints along the bottom
+  'palette.context.library-add': 'Зберегти на потім',
+  'palette.context.library-remove': 'Прибрати зі списку',
+  'palette.context.download': 'Зберегти копію для перегляду офлайн',
+  'palette.context.more': 'Вибрати джерело, додати до списку та інше',
   'palette.hint.move': 'Перейти',
   'palette.hint.open': 'Відкрити',
   'palette.hint.groups': 'Наступна група',
+  'palette.hint.filter': 'Фільтр',
   'palette.hint.close': 'Закрити',
   // Other words people may type for each Settings category
   'palette.keywords.general': 'мова запуск відкриття закриття вікно трей масштаб збільшення рух ефекти доступність сповіщення резервна копія відновлення діагностика журнали імпорт trakt letterboxd',

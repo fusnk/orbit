@@ -22,6 +22,22 @@
   opacity: 1;
 }
 
+/* Where the picture would be (the same cell), while it couldn't load. */
+.image-viewer-img,
+.image-viewer-failed {
+  grid-area: 1 / 1;
+}
+
+.image-viewer-failed {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.image-viewer-failed:empty {
+  display: none;
+}
+
 .image-viewer-bar {
   position: absolute;
   inset-inline: 0;

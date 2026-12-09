@@ -12,6 +12,8 @@ export const quick: Catalog<typeof source> = {
   'quick.trailers': 'Automaticky přehrávat trailery',
   'quick.trailers-partly': 'Zapnuto jen na stránkách titulů nebo v bannerech. Zapnutím se trailery spustí v obou.',
   'quick.skip-intros': 'Automaticky přeskakovat úvody',
+  'quick.holiday': "Sváteční efekty",
+  'quick.holiday-hint': "Sníh, symbol u loga a sváteční filmy na domovské stránce.",
   'quick.all-settings': 'Všechna nastavení',
   'quick.chip': 'Historie pozastavena',
   'quick.chip-label': 'Historie sledování je pozastavená. Otevřít Rychlé nastavení',

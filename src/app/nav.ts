@@ -6,11 +6,15 @@ import { showShortcut } from '../lib/keymap';
 import { arrangeItems, currentNavLayout, NAV_LAYOUT_CHANGED, type NavLayout } from '../theme/layout';
 import './nav-layouts.css';
 
-const ICONS: Record<string, IconName> = { home: 'home', movies: 'film', series: 'episodes', anime: 'star', explore: 'compass', live: 'tv', search: 'search', library: 'list', downloads: 'download', addons: 'addons' };
+/** Each page's icon (the top bar's and the Marquee bar's, arc-bar.ts). */
+export const NAV_ICONS: Record<string, IconName> = { home: 'home', movies: 'film', series: 'episodes', anime: 'star', explore: 'compass', live: 'tv', search: 'search', library: 'list', downloads: 'download', addons: 'addons' };
 
 let pages: readonly { id: string; label: string }[] = [];
 /** The nav's pages, with Orbit's names for them, in Orbit's order (Theme Studio lists them). */
 export const navPages = () => pages;
+let waiting: ReadonlySet<string> = new Set();
+/** Pages kept out of the menu for a reason of their own (Live TV without a source), whatever the person chose (Theme Studio says why). */
+export const pagesWaiting = (): ReadonlySet<string> => waiting;
 
 /**
  * The page nav: a floating pill in the title bar, or a sidebar, icon rail or
@@ -25,13 +29,14 @@ export function createNav(allRooms: readonly Room[], onActivate: (id: string) =>
   pages = rooms.map((room) => ({ id: room.id, label: room.label }));
   /** Pages hidden for a reason of their own (Live TV without a source), and by the person. */
   const autoHidden = new Set<string>();
+  waiting = autoHidden;
   let userHidden = new Set<string>();
   const labels = new Map<string, string>();
   let activeId = '';
 
   const items = rooms.map((room) => {
     const label = h('span', { class: 'nav-label' }, room.label);
-    const item = h('button', { class: 'nav-item', 'data-room': room.id }, icon(ICONS[room.id] ?? 'chevronRight'), label);
+    const item = h('button', { class: 'nav-item', 'data-room': room.id }, icon(NAV_ICONS[room.id] ?? 'chevronRight'), label);
     const name = () => labels.get(room.id) ?? room.label;
     if (room.shortcut) showShortcut(item, name, room.shortcut);
     else {
@@ -73,9 +78,13 @@ export function createNav(allRooms: readonly Room[], onActivate: (id: string) =>
       indicator.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
     }
     indicator.classList.toggle('shown', !!where);
+    indicator.classList.remove('moving');
     if (jump) {
       void indicator.offsetWidth; // lands without a transition before they come back
       indicator.classList.remove('jump');
+    } else {
+      void indicator.offsetWidth; // restarts the moon's streak on the way (styles.css) for each glide
+      indicator.classList.add('moving');
     }
   }
 
@@ -106,10 +115,20 @@ export function createNav(allRooms: readonly Room[], onActivate: (id: string) =>
   // A switch to or from right to left mirrors the row without resizing anything.
   new MutationObserver(() => placeIndicator(false)).observe(document.documentElement, { attributeFilter: ['dir'] });
 
-  function setActive(id: string): void {
+  /** `pushed`: a view pushed on the page (a title page), which marks it softer (styles.css). */
+  // The items are marked and the indicator placed in the frame that draws the page, not in the page change's click:
+  // there the clicked item's new tab stop (it has focus) and the indicator's reads each made the browser restyle the
+  // whole page in the middle of the change; in the frame it's the one restyle the page needs anyway.
+  let marking = 0;
+  function setActive(id: string, pushed = false): void {
     activeId = id;
-    syncItems();
-    placeIndicator(true);
+    cancelAnimationFrame(marking);
+    marking = requestAnimationFrame(() => {
+      marking = 0;
+      element.classList.toggle('pushed', pushed);
+      syncItems();
+      placeIndicator(true);
+    });
   }
 
   function syncItems(): void {
@@ -164,6 +183,15 @@ export function createNav(allRooms: readonly Room[], onActivate: (id: string) =>
     arrange((event as CustomEvent<NavLayout>).detail);
     besidePage((event as CustomEvent<NavLayout>).detail);
   });
+  // The floating pill's height, for the room the page keeps beside it (nav-layouts.css's --nav-pill-room):
+  // bigger text or a theme's padding makes it taller than the 44px that room was worked out for. Only as the
+  // pill: a sidebar's height follows the window's, and the root's style changing on each resize restyles the page.
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => {
+      const root = document.documentElement;
+      if (root.dataset.nav === 'dock' && element.offsetHeight) root.style.setProperty('--nav-pill-h', `${element.offsetHeight}px`);
+    }).observe(element, { box: 'border-box' });
+  }
 
   return { element, setActive, setHidden };
 }

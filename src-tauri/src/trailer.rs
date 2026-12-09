@@ -8,7 +8,7 @@
 //! changes often, and an old yt-dlp soon stops finding videos.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,7 +19,8 @@ use tokio::io::AsyncReadExt;
 
 /// What the player is asked to open for a trailer.
 pub const SCHEME: &str = "orbit-trailer://";
-const EXE: &str = "yt-dlp.exe";
+/// The bundled yt-dlp (scripts/setup-ytdlp.mjs): yt-dlp's own build for each system.
+const EXE: &str = if cfg!(target_os = "macos") { "yt-dlp_macos" } else { "yt-dlp.exe" };
 /// yt-dlp's addresses last about six hours; reuse them for a while.
 const CACHE_FOR: Duration = Duration::from_secs(30 * 60);
 const RUN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -149,9 +150,21 @@ async fn exe(app: &AppHandle) -> Result<PathBuf, String> {
     if !path.exists() {
         let bundled = app.path().resource_dir().map_err(|e| e.to_string())?.join(EXE);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        std::fs::copy(&bundled, &path).map_err(|_| "err.trailer.missing")?;
+        install_copy(&bundled, &path).map_err(|_| "err.trailer.missing")?;
     }
     Ok(path)
+}
+
+/// Copies `from` to `to` through a file beside it, renamed into place once complete: a lookup
+/// that finds `to` (without the lock, see `exe`) never runs a half-written copy, and a copy cut
+/// short (Orbit closed, the disk full) leaves nothing at `to`, so the next lookup copies again.
+fn install_copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    let temp = to.with_extension("tmp");
+    let copied = std::fs::copy(from, &temp).and_then(|_| std::fs::rename(&temp, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    copied
 }
 
 fn command(path: &PathBuf) -> tokio::process::Command {
@@ -173,12 +186,12 @@ fn maybe_update(app: &AppHandle, path: PathBuf, soon: bool) {
     let trailers = app.state::<Trailers>();
     let Ok(mut updated) = trailers.updated.lock() else { return };
     let stamp = path.with_extension("updated");
-    let last = updated.or_else(|| {
-        let modified = std::fs::metadata(&stamp).and_then(|m| m.modified()).ok()?;
-        Instant::now().checked_sub(SystemTime::now().duration_since(modified).ok()?)
-    });
     let due = if soon { RETRY_UPDATE_AFTER } else { UPDATE_EVERY };
-    if last.is_some_and(|t| t.elapsed() < due) {
+    let recent = match *updated {
+        Some(t) => t.elapsed() < due,
+        None => std::fs::metadata(&stamp).and_then(|m| m.modified()).is_ok_and(|modified| stamp_is_recent(modified, SystemTime::now(), due)),
+    };
+    if recent {
         return;
     }
     *updated = Some(Instant::now());
@@ -192,6 +205,13 @@ fn maybe_update(app: &AppHandle, path: PathBuf, soon: bool) {
             let _ = std::fs::write(&stamp, b"");
         }
     });
+}
+
+/// Whether the last update (its stamp file changed at `modified`) was less than `due` ago. Compared
+/// as clock times: on Windows an `Instant` can't go back further than the PC's start, so an update
+/// from before it would count as never.
+fn stamp_is_recent(modified: SystemTime, now: SystemTime, due: Duration) -> bool {
+    now.duration_since(modified).is_ok_and(|age| age < due)
 }
 
 /// The addresses of YouTube video `id`, for playing or (`preview`) a page background.
@@ -280,6 +300,38 @@ pub async fn trailer_open_youtube(id: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy cut short leaves no yt-dlp behind (which would be run, and never replaced); a whole
+    /// one is in place with nothing beside it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_copy_of_yt_dlp_leaves_nothing() {
+        let dir = std::env::temp_dir().join(format!("orbit-ytdlp-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let to = dir.join(EXE);
+        // Opens as a file, then fails to read: the copy fails once under way.
+        assert!(install_copy(Path::new("/proc/self/mem"), &to).is_err());
+        assert!(!to.exists(), "no half-written copy");
+        assert!(!to.with_extension("tmp").exists());
+        let from = dir.join("bundled");
+        std::fs::write(&from, b"yt-dlp").unwrap();
+        install_copy(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"yt-dlp");
+        assert!(!to.with_extension("tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Updated three days ago, before the PC started this morning: not due for four more days.
+    #[test]
+    fn a_weekly_update_waits_a_week_from_the_stamp() {
+        let now = SystemTime::now();
+        let day = Duration::from_secs(86_400);
+        assert!(stamp_is_recent(now - 3 * day, now, UPDATE_EVERY));
+        assert!(!stamp_is_recent(now - 8 * day, now, UPDATE_EVERY));
+        assert!(!stamp_is_recent(now - 2 * RETRY_UPDATE_AFTER, now, RETRY_UPDATE_AFTER));
+        // A stamp from the future (the clock was set back): due, as before.
+        assert!(!stamp_is_recent(now + day, now, UPDATE_EVERY));
+    }
 
     #[test]
     fn only_youtube_ids_and_servers() {

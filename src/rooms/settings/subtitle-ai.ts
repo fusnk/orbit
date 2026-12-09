@@ -38,8 +38,14 @@ export function aiTranslationSection(enabledValue: unknown, savedValue: unknown)
   let prefs = parseAiSubs(savedValue);
   let enabled = enabledValue === true;
   const store = () => void save(AI_SUBS_KEY, prefs);
-  /** The models the service listed last, for "Choose a model". */
+  /** The models the service listed last, for "Choose a model"; forgotten when the server or the key changes. */
   let listed: { provider: AiProvider; models: string[] } | null = null;
+  /** Bumped as `listed` is forgotten, so a list asked for before then isn't kept. */
+  let listing = 0;
+  const forgetModels = () => {
+    listed = null;
+    listing++;
+  };
   /** Bumped whenever the service shown changes, so a reply for an earlier choice can't redraw the key or model controls. */
   let generation = 0;
   const stillShown = (provider: AiProvider, gen: number) => gen === generation && prefs.provider === provider;
@@ -63,8 +69,12 @@ export function aiTranslationSection(enabledValue: unknown, savedValue: unknown)
     // An emptied field shows the address that's used instead.
     server.value = prefs.server;
     store();
+    forgetModels();
   });
   const serverRow = row(t('subtrans.settings.server'), t('subtrans.settings.server-hint'), server);
+  // The address goes under its text, at a width it's read whole at in every Look's font (beside it,
+  // the field's default width cut "…1234/v1" to "…1234/v", and a wider one cut the hint's ports instead).
+  serverRow.classList.add('stacked');
 
   // API key: write-only.
   const keyControl = h('div', { class: 'provider-key' });
@@ -77,9 +87,13 @@ export function aiTranslationSection(enabledValue: unknown, savedValue: unknown)
     remove.addEventListener('click', () => {
       void invoke('subtrans_forget_key', { provider })
         .then(() => {
+          forgetModels();
           if (!stillShown(provider, gen)) return;
+          const hadFocus = keyControl.contains(document.activeElement);
           keyMessage.textContent = t('subtrans.settings.key-removed');
           showKeyEmpty(provider);
+          // Remove replaced itself: focus goes on to the key field rather than the page.
+          if (hadFocus) keyControl.querySelector<HTMLElement>('input')?.focus();
         })
         .catch((err: unknown) => stillShown(provider, gen) && (keyMessage.textContent = errorText(err)));
     });
@@ -94,21 +108,31 @@ export function aiTranslationSection(enabledValue: unknown, savedValue: unknown)
     const button = h('button', { class: 'button primary' }, t('subtrans.settings.save'));
     button.addEventListener('click', () => void saveKey());
     keyField(field, saveKey);
-    async function saveKey(): Promise<boolean> {
-      if (!field.value.trim()) return false;
-      button.disabled = true;
+    // While the key is saved, saving again (Enter, or setup's Finish) waits for the same answer. Not `disabled`:
+    // disabling the focused button would drop focus to the page.
+    let saving: Promise<boolean> | null = null;
+    function saveKey(): Promise<boolean> {
+      if (!saving && field.value.trim()) saving = keep().finally(() => (saving = null));
+      return saving ?? Promise.resolve(false);
+    }
+    async function keep(): Promise<boolean> {
+      button.setAttribute('aria-busy', 'true');
       try {
         await invoke('subtrans_set_key', { provider, key: field.value });
+        forgetModels();
         field.value = '';
         if (!stillShown(provider, gen)) return true;
+        const hadFocus = keyControl.contains(document.activeElement);
         keyMessage.textContent = '';
         showKeySaved(provider);
+        // The field and Save are gone: focus goes to Remove rather than the page.
+        if (hadFocus) keyControl.querySelector<HTMLElement>('button')?.focus();
         return true;
       } catch (err) {
         if (!stillShown(provider, gen)) return false;
         // Only Rust's `bad-key` is about the key itself; anything else (the keychain) isn't the person's typing.
         keyMessage.textContent = err === 'bad-key' ? t('subtrans.settings.key-bad') : errorText(err);
-        button.disabled = false;
+        button.removeAttribute('aria-busy');
         return false;
       }
     }
@@ -167,24 +191,33 @@ export function aiTranslationSection(enabledValue: unknown, savedValue: unknown)
   // Test connection: lists the models, which also checks the address and key; no subtitle is sent.
   const testMessage = h('p', { class: 'provider-message', role: 'status' });
   const test = h('button', { class: 'button' }, t('subtrans.settings.test'));
-  test.addEventListener('click', () => void listModels());
+  // A flag rather than `disabled` while the service is asked: disabling the focused button would drop focus to the page.
+  let testing = false;
+  test.addEventListener('click', () => {
+    if (!testing) void listModels();
+  });
   const testRow = h('div', {}, row(t('subtrans.settings.test'), t('subtrans.settings.test-hint'), test), testMessage);
 
   async function listModels(): Promise<string[] | null> {
     const provider = prefs.provider;
     const gen = generation;
-    test.disabled = true;
+    const asked = listing;
+    testing = true;
+    test.setAttribute('aria-busy', 'true');
     testMessage.textContent = t('subtrans.settings.testing');
     try {
       const models = await invoke<string[]>('subtrans_models', { config: configOf(prefs) });
-      listed = { provider, models };
+      if (asked === listing) listed = { provider, models };
       if (stillShown(provider, gen)) testMessage.textContent = t('subtrans.settings.test-ok', { count: models.length });
       return models;
     } catch (err) {
+      // The service no longer answers as it did: its earlier list may be out of date too.
+      if (asked === listing) forgetModels();
       if (stillShown(provider, gen)) testMessage.textContent = errorMessage(err) ?? '';
       return null;
     } finally {
-      test.disabled = false;
+      testing = false;
+      test.removeAttribute('aria-busy');
     }
   }
 

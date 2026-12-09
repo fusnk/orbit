@@ -167,9 +167,10 @@ export function fillReleases(section: HTMLElement, releases: Release[] | null): 
 }
 
 /** "Season 2 · 8 episodes" (or a story arc), opening a menu of them all. */
-export function seasonPicker(options: { label: string; count: number; pick(): void }[], current: number, label: string): HTMLElement {
+/** `note`: how much of that season is watched, in its menu entry only (the button keeps to the season). */
+export function seasonPicker(options: { label: string; count: number; note?: string | undefined; pick(): void }[], current: number, label: string): HTMLElement {
   const text = (i: number) => `${options[i]!.label} · ${tn('showcase.episode-count', options[i]!.count)}`;
   const button = h('button', { class: 'button sc-season', 'aria-haspopup': 'menu', 'aria-label': `${label}: ${text(current)}`, 'data-focus-id': 'season-picker' }, h('span', { class: 'sc-season-text' }, text(current)), icon('chevronDown'));
-  button.addEventListener('click', () => openMenuFrom(button, options.map((option, i) => ({ label: text(i), action: option.pick }))));
+  button.addEventListener('click', () => openMenuFrom(button, options.map((option, i) => ({ label: option.note ? `${text(i)} · ${option.note}` : text(i), action: option.pick, checked: () => i === current }))));
   return button;
 }

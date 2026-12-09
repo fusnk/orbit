@@ -4,7 +4,7 @@ import type { Catalog } from '../types';
 export const remote: Catalog<typeof source> = {
   'remote.settings.heading': 'Telefon jako pilot',
   'remote.settings.enabled': 'Telefon jako pilot',
-  'remote.settings.enabled-hint': 'Steruj Orbit z przeglądarki w telefonie w tej samej sieci Wi-Fi: odtwarzanie, pauza, przewijanie, głośność, napisy, wyszukiwanie i strzałki do poruszania się. Działa, dopóki go nie wyłączysz albo nie zamkniesz Orbit.',
+  'remote.settings.enabled-hint': 'Steruj Orbit z przeglądarki telefonu w tej samej sieci Wi-Fi albo oglądaj na samym telefonie: odtwarzanie, pauza, przewijanie, głośność, napisy, wyszukiwanie i strzałki do poruszania się. Pozostaje włączone, także po ponownym uruchomieniu Orbit, dopóki go nie wyłączysz.',
   'remote.settings.scan': 'Zeskanuj aparatem telefonu, aby go sparować.',
   'remote.settings.or-type': 'Albo otwórz {address} w telefonie i wpisz ten kod:',
   'remote.settings.code': 'Kod parowania',

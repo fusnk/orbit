@@ -11,6 +11,13 @@ describe('languageKey', () => {
     expect(languageKey('pob')).toBe('pt-BR');
   });
 
+  it('reads "es-LA" as Latin American Spanish, not Spanish of Laos', () => {
+    expect(['es-LA', 'es-la', 'spa-LA'].map(languageKey)).toEqual(['es-419', 'es-419', 'es-419']);
+    expect(languageName(languageKey('es-LA'))).toBe('Latin American Spanish');
+    // OpenSubtitles' own code for it ("ea"; "spl" in its older API), as "pb"/"pob" are for Brazilian Portuguese.
+    expect(['ea', 'spl'].map(languageKey)).toEqual(['es-419', 'es-419']);
+  });
+
   it.each([undefined, null, '', '   ', '!!'])('treats %s as unknown', (code) => {
     expect(languageKey(code)).toBe(UNKNOWN_LANGUAGE);
   });

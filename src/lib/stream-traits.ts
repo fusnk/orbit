@@ -41,14 +41,40 @@ export function otherFilmYear(years: readonly number[] | undefined, filmYear: nu
   return years.some((y) => Math.abs(y - filmYear) <= 1) ? undefined : years[0];
 }
 
+/**
+ * The film's year to check sources against. Catalogs sometimes give a later
+ * country's release (Cinemeta has Fallen Angels as 1998, the US date; it's
+ * 1995), which would mark every real source "another film". When no source
+ * names the catalog's year (within one) and most of those that name a year
+ * agree on one two or three years earlier, that one is the film's.
+ */
+export function filmYearOf(sourceYears: readonly (readonly number[] | undefined)[], filmYear: number | undefined): number | undefined {
+  if (!filmYear) return filmYear;
+  const named = sourceYears.filter((years): years is readonly number[] => !!years?.length);
+  if (named.some((years) => otherFilmYear(years, filmYear) === undefined)) return filmYear;
+  const counts = new Map<number, number>();
+  for (const years of named) counts.set(years[0]!, (counts.get(years[0]!) ?? 0) + 1);
+  const [year, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
+  const earlier = filmYear - year;
+  return count >= 2 && count * 2 > named.length && earlier >= 2 && earlier <= 3 ? year : filmYear;
+}
+
 /** Camera, telesync, telecine or screener: shown on the source so a "1080p" cinema recording can't pass for the film. */
 export type CopyKind = 'CAM' | 'TS' | 'TC' | 'SCR';
 
 // Word-ish boundaries: release names separate tokens with . _ - space or brackets.
 const token = (pattern: string) => new RegExp(`(?:^|[^a-z0-9])(?:${pattern})(?:$|[^a-z0-9])`, 'i');
 
+// A written resolution wins over a word for it: "1080p.UHD.BluRay" is a 1080p encode of a 4K disc.
+const WRITTEN_RESOLUTIONS: [RegExp, Resolution][] = [
+  [token('2160p'), '2160p'],
+  [token('1080p|1080i'), '1080p'],
+  [token('720p'), '720p'],
+  [token('480p|576p'), '480p'],
+];
+
 const RESOLUTIONS: [RegExp, Resolution][] = [
-  [token('2160p|4k|uhd'), '2160p'],
+  [token('2160p|4k|uhd|ultra[ ._-]?hd'), '2160p'],
   [token('1080p|1080i|fhd|full[ ._-]?hd'), '1080p'],
   // "DTS-HD" is the audio, not a 720p picture.
   [token('720p|(?<!dts[ ._-])hd'), '720p'],
@@ -112,7 +138,8 @@ const THREE_D = token('3d|h?sbs|half[ .-]?(?:sbs|ou)|h[ .-]?ou');
  * The words are only looked for in the name: a description often holds the
  * release name, and a film can be called "Instant Family".
  */
-const CACHED_MARKS = [/\[[a-z]{2,3}\+\]/i, /⚡/u];
+// [DD+] / [DDP+] is Dolby Digital Plus audio, not a debrid service.
+const CACHED_MARKS = [/\[(?!ddp?\+)[a-z]{2,3}\+\]/i, /⚡/u];
 const CACHED_WORDS = [token('instant'), /(?<![a-z0-9]|not[ ._-])cached(?![a-z0-9])/i];
 /**
  * And the opposite: [RD download], ⏳ / ⬇, or the words "uncached" /
@@ -122,6 +149,13 @@ const CACHED_WORDS = [token('instant'), /(?<![a-z0-9]|not[ ._-])cached(?![a-z0-9
 const UNCACHED_MARKS = [/\[[a-z]{2,3}[ ._-]?download\]/i, /⏳/u, /⬇/u, token('uncached|not[ ._-]cached')];
 
 const first = <T>(table: [RegExp, T][], text: string): T | undefined => table.find(([re]) => re.test(text))?.[1];
+
+/** A Dolby Vision file that also names HDR10 or HDR10+ ("DV.HDR10"): that layer, for screens without Dolby Vision. */
+function hdrBaseOf(text: string): { hdrBase?: Hdr } {
+  if (first(HDRS, text) !== 'Dolby Vision') return {};
+  const base = first(HDRS.filter(([, kind]) => kind !== 'Dolby Vision'), text);
+  return base && base !== 'HLG' ? { hdrBase: base } : {};
+}
 
 const GB = 1024 ** 3;
 
@@ -169,8 +203,9 @@ export function streamLabels(stream: { name?: string | undefined; description?: 
   const copy = cam ? (COPY_KINDS.find(([re]) => re.test(copyText))?.[1] ?? 'CAM') : undefined;
   return {
     traits: {
-      resolution: first(RESOLUTIONS, text),
+      resolution: first(WRITTEN_RESOLUTIONS, text) ?? first(RESOLUTIONS, text),
       hdr: first(HDRS, text),
+      ...hdrBaseOf(text),
       audio: first(AUDIOS, text),
       sizeGB: bytes === undefined ? undefined : bytes / GB,
       codec,

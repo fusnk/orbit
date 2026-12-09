@@ -6,10 +6,10 @@
  * that use it, Saturday for a few in the Middle East.
  */
 
-const SUNDAY_REGIONS = new Set(['US', 'CA', 'MX', 'BR', 'JP', 'KR', 'TW', 'HK', 'IL', 'IN', 'PH', 'ZA', 'AU', 'NZ']);
+const SUNDAY_REGIONS = new Set(['US', 'CA', 'MX', 'BR', 'JP', 'KR', 'TW', 'HK', 'IL', 'IN', 'ID', 'PH', 'ZA', 'AU', 'NZ']);
 const SATURDAY_REGIONS = new Set(['AE', 'SA', 'EG', 'IQ', 'JO', 'KW', 'LY', 'OM', 'QA', 'SY', 'BH', 'DZ', 'AF', 'IR']);
 /** Languages whose usual region is covered, when the tag names none. */
-const SUNDAY_LANGUAGES = new Set(['ja', 'ko', 'zh', 'he', 'pt-BR']);
+const SUNDAY_LANGUAGES = new Set(['ja', 'ko', 'zh', 'he', 'id', 'pt']);
 const SATURDAY_LANGUAGES = new Set(['ar', 'fa']);
 
 /** Intl's week info: `firstDay` 1 = Monday … 7 = Sunday (a getter on some engines, a method on others). */

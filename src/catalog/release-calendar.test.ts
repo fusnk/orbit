@@ -23,6 +23,10 @@ describe('which saved films are looked up', () => {
     expect(calendarFilms(titles, today).map((t) => t.id)).toEqual(['tt1', 'tt3', 'tt6', 'tt7']);
     expect(calendarFilms(titles, today, 2).map((t) => t.id)).toEqual(['tt1', 'tt3']);
   });
+
+  it("keeps the TMDB addon's films too (looked up by IMDb id later), but not its old ones", () => {
+    expect(calendarFilms([film('tmdb:603', '1999'), film('tmdb:1011985', '2026'), film('tmdb:x', '2026')], today).map((t) => t.id)).toEqual(['tmdb:1011985']);
+  });
 });
 
 describe('release days', () => {

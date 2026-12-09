@@ -31,7 +31,7 @@ test('lists that can’t be read are said', async ({ page }) => {
 
 test('downloads that can’t be read keep their page, which says so', async ({ page }) => {
   await open(page, 'room=downloads&fail.download_list=error');
-  await expect(page.locator('.nav-item[data-room="downloads"]')).toBeVisible();
+  await expect(page.locator('.titlebar [data-room="downloads"]')).toBeVisible();
   await expect(message(page)).toContainText('Couldn’t load your downloads');
   await expect(page.locator('.outlet .downloads-empty')).toHaveCount(0);
 });
@@ -72,4 +72,48 @@ test('a collection switch that couldn’t be saved goes back', async ({ page }) 
   await toggle.click();
   await expect(page.locator('.toast')).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
+});
+
+// In a narrow window My Library's views scroll sideways; the last were cut on a hard line ("Release Rada") with
+// nothing saying more lay that way. The strip fades where there are more, as rows do.
+// (At 900px they all fit now, so this looks at a narrower window.)
+test('in a narrow window the views strip fades where more views are scrolled out of it', async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 800 });
+  await page.goto('/tests/ui/app.html?room=library&look=crimson');
+  await page.waitForFunction(() => 'orbitTest' in window);
+  expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+  const strip = page.locator('.outlet .library-tabs');
+  await expect(strip).toHaveClass(/(^|\s)more-after(\s|$)/);
+  await strip.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await expect(strip).toHaveClass(/(^|\s)more-before(\s|$)/);
+});
+
+// An empty library offers "Popular to start with": six cards in a grid that fits five at 1440px left one alone on a
+// second row (and other counts at other widths). It's one row now, scrolling sideways like the page's other rows.
+for (const width of [960, 1440, 2560]) {
+  test(`empty library: Popular to start with is one row, no card left alone (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/tests/ui/app.html?room=library&empty-profile');
+    await page.waitForFunction(() => 'orbitTest' in window);
+    expect(await page.evaluate(() => window.orbitTest.ready)).toBe(true);
+    const section = page.locator('.outlet section').filter({ visible: true, has: page.getByRole('heading', { name: 'Popular to start with' }) });
+    await expect(section.locator('.card').first()).toBeVisible();
+    const tops = await section.locator('.card').evaluateAll((cards) => [...new Set(cards.map((c) => Math.round(c.getBoundingClientRect().top)))]);
+    expect(tops, 'every card on one line').toHaveLength(1);
+  });
+}
+
+// Every account failed to list its files: the page says that (and how to fix it) on its own,
+// without account tabs counting "(0)" or a "Nothing in your cloud yet" card beside it.
+test('My cloud whose accounts all failed shows only the problem, not an empty cloud', async ({ page }) => {
+  await open(page, 'room=library&signed-in&cloud-problem=denied');
+  await page.locator('.outlet').getByRole('button', { name: 'My cloud', exact: true }).filter({ visible: true }).first().click();
+  const cloud = page.locator('.outlet .cloud').filter({ visible: true });
+  const card = cloud.locator('.state-message');
+  await expect(card).toContainText('Couldn’t load your cloud');
+  await expect(card).toContainText('Real-Debrid didn’t accept the saved key');
+  await expect(card.getByRole('button', { name: 'Fix in Settings' })).toBeVisible();
+  await expect(cloud.getByText('Nothing in your cloud yet')).toHaveCount(0);
+  await expect(cloud.getByText(/\(0\)/).filter({ visible: true })).toHaveCount(0);
+  await expect(cloud.getByRole('button', { name: 'Fix in Settings' })).toHaveCount(1);
 });

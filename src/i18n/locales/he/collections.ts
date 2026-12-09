@@ -131,7 +131,7 @@ export const collections: Catalog<typeof source> = {
   'collections.import.paste': 'הדבקת קובץ אוספים',
   'collections.import.read': 'קריאה',
   'collections.import.choose': 'בחירת קובץ…',
-  'collections.import.too-large': 'הקובץ גדול מדי (קובצי אוספים קטנים מ-2 MB).',
+  'collections.import.too-large': 'הקובץ גדול מדי (קובצי אוספים קטנים מ-8 MB).',
   'collections.import.not-json': 'זה לא קובץ אוספים ש-Orbit יכול לקרוא.',
   'collections.import.not-collections': 'אין אוספים בקובץ הזה.',
   'collections.import.found.one': '{count} אוסף בקובץ הזה. אפשר לבחור מה להוסיף.',

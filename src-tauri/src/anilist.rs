@@ -22,7 +22,7 @@ pub struct AniList {
     gate: tokio::sync::Mutex<()>,
     mappings: tokio::sync::Mutex<Option<(Instant, Vec<Mapping>)>>,
 }
-fn key(profile: &str) -> String {
+pub(crate) fn key(profile: &str) -> String {
     format!("anilist-auth.{profile}")
 }
 pub(crate) fn forget(profile: &str) -> Result<(), String> {
@@ -281,8 +281,14 @@ impl AniList {
         rows
     }
 }
+/// The id list is about 6 MB and the client's 10 s also covers reading the body, which would
+/// need about 5 Mbit/s: it gets its own, longer time limit.
+const MAPPINGS_TIMEOUT: Duration = Duration::from_secs(90);
 async fn fetch_mappings() -> Result<Vec<Mapping>, String> {
-    let response = client()?.get(MAPPINGS).send().await.map_err(|_| "network")?;
+    fetch_mappings_from(&client()?, MAPPINGS).await
+}
+async fn fetch_mappings_from(client: &Client, url: &str) -> Result<Vec<Mapping>, String> {
+    let response = client.get(url).timeout(MAPPINGS_TIMEOUT).send().await.map_err(|_| "network")?;
     let rows: Vec<Mapping> = serde_json::from_slice(&bytes(response, LIMIT).await?).map_err(|_| "invalid-data")?;
     if rows.len() > 100_000 || rows.iter().any(|r| r.imdb_id.len() > 100 || r.imdb_id.iter().any(|s| s.len() > 32)) {
         return Err("invalid-data".into());
@@ -694,6 +700,32 @@ pub(crate) fn fuzz_input(data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The id list arrives in time on a slower connection: only the client's own limit (10 s in
+    /// Orbit, 1 s here) would cut a body that takes longer than that to read.
+    #[test]
+    fn a_slow_id_list_still_arrives() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tauri::async_runtime::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/anime-list-mini.json", listener.local_addr().unwrap());
+            tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0u8; 1024];
+                let _ = socket.read(&mut request).await;
+                let body = br#"[{"anilist_id":21,"imdb_id":["tt0388629"]}]"#;
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len());
+                socket.write_all(head.as_bytes()).await.unwrap();
+                for part in body.chunks(body.len() / 4 + 1) {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    socket.write_all(part).await.unwrap();
+                }
+            });
+            let client = Client::builder().no_proxy().timeout(Duration::from_secs(1)).build().unwrap();
+            let rows = fetch_mappings_from(&client, &url).await.unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].anilist_id, Some(21));
+        });
+    }
     #[test]
     fn an_entry_without_media_is_skipped_not_the_whole_import() {
         let data: ImportData = serde_json::from_str(

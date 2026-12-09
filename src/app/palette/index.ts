@@ -22,10 +22,10 @@ import { reportError } from '../errors';
 import type { Room, RoomContext } from '../router';
 import { list as installedAddons } from '../../addons/registry';
 import type { InstalledAddon } from '../../addons/types';
-import { mergeResults, rankResults, searchableCatalogs } from '../../catalog/search';
-import { allowedTitles, verdictNow } from '../../catalog/parental';
-import { loadCatalog, usableAddons } from '../../catalog/service';
-import { isShowType, type CatalogRef, type Title } from '../../catalog/titles';
+import { mergeResults, rankResults, searchableCatalogs, withPopularity } from '../../catalog/search';
+import { allowedTitles, offeredNow } from '../../catalog/parental';
+import { loadCatalog, popularityOf, usableAddons } from '../../catalog/service';
+import { displayYear, isShowType, type CatalogRef, type Title } from '../../catalog/titles';
 import { parseTitleRef, resolveTitleRef } from '../../catalog/title-ref';
 import { icon, type IconName } from '../../components/icons';
 import { pushLayer } from '../../components/layers';
@@ -35,17 +35,18 @@ import { t, type MessageKey } from '../../i18n';
 import { en } from '../../i18n/locales/en';
 import { h } from '../../lib/dom';
 import { settings } from '../../lib/ipc';
-import { firstKey, keyLabel } from '../../lib/keymap';
+import { firstKeyCaps, keyLabel } from '../../lib/keymap';
 import type { PastedLink } from '../../lib/pasted-link';
 import { allDownloads } from '../../library/downloads';
-import { libraryEntries } from '../../library/library';
+import { inLibrary, libraryEntries } from '../../library/library';
 import { customLists, type CustomList } from '../../library/lists';
 import { customCollections } from '../../library/collections';
 import { historyPaused } from '../../library/history-pause';
 import { activeProfileId, profileSetting } from '../../library/profiles';
 import { queueItems } from '../../library/queue';
 import { fromSnapshot, snapshot } from '../../library/snapshot';
-import { continueWatching, recentlyWatched } from '../../library/watch';
+import { continueWatching, recentlyWatched, watchRecord } from '../../library/watch';
+import { openLibraryTab } from '../../rooms/library/index';
 import { titleHandlers } from '../../rooms/detail/open';
 import { createListPage } from '../../rooms/lists/lists';
 import { createCollectionPage } from '../../rooms/collections/page';
@@ -57,11 +58,13 @@ import { openSettingsTo } from '../../rooms/settings';
 import { dependentParent } from '../../rooms/settings/dependent-rows';
 import { showSection } from '../../rooms/settings/disclosure';
 import { unfold } from '../../rooms/settings/fold';
-import { addRecent, candidate, GROUP_LIMITS, orderGroups, parseRecentEntry, parseRecents, rankGroups, RECENT_KEY, recentsFor, TITLES_RANK, withQueuedRecents, type Candidate, type GroupId, type Recent } from './model';
+import { addRecent, candidate, filterGroups, FILTERS, GROUP_LIMITS, inFilter, nextFilter, orderGroups, parseRecentEntry, parseRecents, rankGroups, RECENT_KEY, recentsFor, TITLES_RANK, withQueuedRecents, type Candidate, type FilterId, type GroupId, type Recent } from './model';
 import { currentSettingId, SETTINGS_CATEGORIES, SETTINGS_ENTRIES, SHORTCUT_ENTRIES, SHORTCUT_ITEMS, shortcutDetail, type SettingsEntry } from './settings-index';
 import { openThemeStudio } from '../../rooms/studio';
 import { openTonight } from '../../rooms/tonight';
 import './palette.css';
+import { allMoments, loadMoments } from '../../library/moments';
+import { momentLabel, momentTitle, playMomentOf } from '../../rooms/detail/moment-chips';
 
 export interface PaletteHost {
   ctx: RoomContext;
@@ -78,6 +81,8 @@ interface Item {
   label: string;
   detail?: string;
   icon: IconName;
+  /** Its keyboard shortcut, one keycap per part (["Ctrl", ","]). */
+  keys?: string[];
   run(): void;
   /** What to remember when it's picked; none for things that can't be found again. */
   recent?: () => Recent | null;
@@ -92,6 +97,7 @@ interface ShownGroup {
 }
 
 const GROUP_LABELS: Record<GroupId, MessageKey> = {
+  context: 'palette.group.context',
   recent: 'palette.group.recent',
   suggested: 'palette.group.suggested',
   yours: 'palette.group.yours',
@@ -101,7 +107,12 @@ const GROUP_LABELS: Record<GroupId, MessageKey> = {
   actions: 'palette.group.actions',
 };
 
-const PAGE_ICONS: Partial<Record<string, IconName>> = { explore: 'compass', search: 'search', movie: 'film', series: 'episodes', anime: 'star', live: 'tv', library: 'list', downloads: 'download', addons: 'addons', settings: 'sliders' };
+const FILTER_LABELS: Record<FilterId, MessageKey> = { all: 'browse.search.all', titles: 'palette.group.titles', settings: 'palette.group.settings', actions: 'palette.group.actions' };
+const FILTER_ICONS: Record<FilterId, IconName> = { all: 'search', titles: 'film', settings: 'sliders', actions: 'bolt' };
+/** With a filter chosen and nothing typed, it browses: room for more than beside the other groups. */
+const BROWSE_LIMIT = 12;
+
+const PAGE_ICONS: Partial<Record<string, IconName>> = { explore: 'compass', search: 'search', movies: 'film', series: 'episodes', anime: 'star', live: 'tv', library: 'list', downloads: 'download', addons: 'addons', settings: 'sliders' };
 const SUGGESTED = ['page:search', 'page:library', 'action:profile', 'action:shortcuts', 'page:settings'];
 const DEBOUNCE_MS = 250;
 /** Addon searches start at two characters: one matches nearly everything and costs every addon a request. */
@@ -216,6 +227,9 @@ function findEntry(entry: SettingsEntry, label: string) {
   };
 }
 
+/** The title bar's new-episodes bell, if it shows (Settings can turn it off). */
+const alertsBell = () => [...document.querySelectorAll<HTMLElement>('#app > .titlebar [data-bar="alerts"]')].find((el) => !el.hidden && el.checkVisibility());
+
 /** Presses a button the page draws, as if chosen there (the addons panel's own actions). */
 const press = (el: HTMLElement) => {
   el.scrollIntoView({ block: 'nearest' });
@@ -273,18 +287,38 @@ function actionCandidates(target: PaletteHost): Candidate<Item>[] {
       c.value.detail = t('palette.kind.page');
       return c;
     });
+  // My Library's Stats and History are pages of their own to the person, not filters: "stats" found nothing (showcase
+  // 12-08). Found by their own names, with My Library beside them.
+  const libraryPages = target.shown('library')
+    ? (['stats', 'history'] as const).map((tab) => {
+        const label = t(tab === 'stats' ? 'insights.stats.tab' : 'insights.history.tab');
+        const c = action(`page:library:${tab}`, label, tab === 'stats' ? 'pulse' : 'clock', () => {
+          openLibraryTab(tab);
+          target.go('library');
+        });
+        c.value.detail = t('titles.common.my-library');
+        return c;
+      })
+    : [];
   // Each shortcut the palette can't run here (the player's, saving a card) opens its row in Settings → Shortcuts.
   const shortcuts = SHORTCUT_ENTRIES.map(({ id, label }): Candidate<Item> => {
     const name = t(label);
     const run = () => openSettingsAt('shortcuts', (pane) => pane.querySelector<HTMLElement>(`.shortcut-row[data-action="${CSS.escape(id)}"]`));
-    return candidate<Item>('actions', `shortcut:${id}`, { key: `shortcut:${id}`, label: name, detail: shortcutDetail(id), icon: 'keyboard', run, recent: () => ({ kind: 'action', id: `shortcut:${id}` }) }, name, keywords('settings.nav.shortcuts'));
+    const keys = firstKeyCaps(id);
+    // The key itself is drawn as keycaps; one not set says so in words.
+    const detail = keys.length ? t('settings.nav.shortcuts') : shortcutDetail(id);
+    return candidate<Item>('actions', `shortcut:${id}`, { key: `shortcut:${id}`, label: name, detail, keys, icon: 'keyboard', run, recent: () => ({ kind: 'action', id: `shortcut:${id}` }) }, name, keywords('settings.nav.shortcuts'));
   });
   const all = [
     ...pages,
-    action('action:profile', t('palette.action.profile'), 'sliders', () => void openProfileSwitcher().catch((err: unknown) => reportError('Could not open the profile switcher', err))),
+    ...libraryPages,
+    action('action:profile', t('palette.action.profile'), 'swap', () => void openProfileSwitcher().catch((err: unknown) => reportError('Could not open the profile switcher', err))),
     action('action:shortcuts', t('palette.action.shortcuts'), 'keyboard', () => openSettingsAt('shortcuts')),
     historyPaused() ? action('action:pause-history', t('quick.palette.resume'), 'play', () => void toggleHistoryPause()) : action('action:pause-history', t('quick.palette.pause'), 'pause', () => void toggleHistoryPause()),
     action('action:theme-studio', t('studio.palette.open'), 'palette', () => openThemeStudio()),
+    // The title bar's bell (new episodes of the shows followed), while it shows: the palette closes first, so its
+    // panel opens with focus in it and Back returns to the page.
+    ...(alertsBell() ? [action('action:alerts', t('alerts.panel.heading'), 'bell', () => alertsBell()?.click())] : []),
     action('action:tonight', t('tonight.palette'), 'moon', () => openTonight(target.ctx)),
     // Turns the phone remote on and shows its pairing code (Settings → General).
     action('action:phone-remote', t('remote.palette'), 'phone', () =>
@@ -333,13 +367,18 @@ function actionCandidates(target: PaletteHost): Candidate<Item>[] {
     ),
     ...shortcuts,
   ];
-  // Search, Settings and the shortcut list are shortcuts' own actions: they say the key too.
+  // Search, Settings and the shortcut list are shortcuts' own actions: they show the key too, as keycaps.
   for (const c of all) {
     const id = SHORTCUT_ITEMS[c.key as keyof typeof SHORTCUT_ITEMS];
-    const key = id ? firstKey(id) : null;
-    if (key) c.value.detail = c.value.detail ? t('browse.nav.with-shortcut', { label: c.value.detail, shortcut: key }) : shortcutDetail(id);
+    if (id) c.value.keys = firstKeyCaps(id);
   }
   return all;
+}
+
+/** Keycaps for a shortcut's parts ("Ctrl", "K"), read out as one combo. */
+/** A combo as keycaps; left to right in every language ("Ctrl K", as printed on the keys), like the tooltips'. */
+function keycaps(parts: readonly string[], className: string): HTMLElement {
+  return h('span', { class: className, dir: 'ltr', 'aria-hidden': 'true' }, ...parts.map((part) => h('kbd', {}, part)));
 }
 
 function titleItem(title: Title, detail: string, openDetail: (title: Title) => void): Item {
@@ -388,7 +427,7 @@ function yourCandidates(ctx: RoomContext, openDetail: (title: Title) => void): C
   const out: Candidate<Item>[] = [];
   const add = (title: Title, from: MessageKey) => {
     // Only titles the profile's content limit is known to allow (an unknown one is looked up for next time).
-    if (verdictNow(title) === 'allowed') out.push(candidate('yours', `title:${title.id}`, titleItem(title, t(from), openDetail), title.name));
+    if (offeredNow(title) === 'allowed') out.push(candidate('yours', `title:${title.id}`, titleItem(title, t(from), openDetail), title.name));
   };
   for (const entry of continueWatching()) add(entry.title, 'palette.from.continue');
   for (const item of queueItems()) add(item.title, 'palette.from.queue');
@@ -403,6 +442,64 @@ function yourCandidates(ctx: RoomContext, openDetail: (title: Title) => void): C
   return out;
 }
 
+/** The profile's saved moments (library/moments.ts), newest first: found by their title's name, or "moments". */
+function momentCandidates(ctx: RoomContext, openDetail: (title: Title) => void): Candidate<Item>[] {
+  const out: Candidate<Item>[] = [];
+  const kind = t('watching.moments.tab');
+  for (const moment of allMoments().reverse()) {
+    const title = momentTitle(moment);
+    if (offeredNow(title) !== 'allowed') continue;
+    const key = `moment:${moment.titleId}:${moment.season ?? ''}:${moment.episode ?? ''}:${moment.at}`;
+    // Its name, if it was given one, is in the row and found by the search.
+    const label = [title.name, momentLabel(moment), moment.note].filter(Boolean).join(' · ');
+    out.push(candidate('yours', key, { key, label, detail: kind, icon: 'play', run: () => void playMomentOf(title, moment, ctx, openDetail) }, label, kind));
+  }
+  return out;
+}
+
+/**
+ * What the title page behind the palette offers: its own Play, My Library, Trailer, Download and More
+ * buttons, pressed as if chosen there, so each does exactly what the page does (and says what it says,
+ * e.g. "Resume S2 · E5"). None while no title page shows, or for a button the page has disabled.
+ */
+const CONTEXT_BUTTONS: readonly (readonly [focusId: string, icon: IconName])[] = [
+  ['play', 'play'],
+  ['library', 'plus'],
+  ['trailer', 'film'],
+  ['download', 'download'],
+  ['more', 'more'],
+];
+
+/** The title page showing behind the palette, if one is. */
+const shownTitlePage = () => [...document.querySelectorAll<HTMLElement>('[data-title-id]')].find((el) => el.checkVisibility());
+
+function contextCandidates(page: HTMLElement | undefined): Candidate<Item>[] {
+  if (!page) return [];
+  const name = page.dataset.titleName;
+  const out: Candidate<Item>[] = [];
+  for (const [focusId, iconName] of CONTEXT_BUTTONS) {
+    const button = [...page.querySelectorAll<HTMLButtonElement>(`button[data-focus-id="${focusId}"]`)].find((b) => !b.disabled && b.checkVisibility());
+    if (!button) continue;
+    // As drawn: a second line the page shows ("30 min left") joins the first; one it hides stays out.
+    const shown = button.innerText.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ');
+    let label = shown || (button.getAttribute('aria-label') ?? '').trim();
+    let glyph = iconName;
+    // A second line on what it does; Play and Trailer say it in their own words.
+    let detail: string | undefined = focusId === 'download' ? t('palette.context.download') : focusId === 'more' ? t('palette.context.more') : name;
+    if (focusId === 'library') {
+      // The page's button reads "My Library" / "In My Library": as a command it says what pressing it does.
+      const saved = button.getAttribute('aria-pressed') === 'true' || label === t('titles.detail.in-library');
+      label = t(saved ? 'titles.actions.remove-library' : 'titles.actions.add-library');
+      detail = t(saved ? 'palette.context.library-remove' : 'palette.context.library-add');
+      glyph = saved ? 'check' : 'plus';
+    }
+    if (!label) continue;
+    const key = `context:${focusId}`;
+    out.push(candidate('context', key, { key, label, ...(detail ? { detail } : {}), icon: glyph, run: () => press(button) }, label));
+  }
+  return out;
+}
+
 // ── The overlay ──
 
 function open(target: PaletteHost, options: PaletteOptions = {}): void {
@@ -411,6 +508,9 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
   const { openDetail } = titleHandlers(ctx);
   settingsIndex ??= settingsCandidates();
   const actions = actionCandidates(target);
+  // Settings only: what the page offers isn't among them.
+  const titlePage = settingsOnly ? undefined : shownTitlePage();
+  const context = contextCandidates(titlePage);
   const yours = yourCandidates(ctx, openDetail);
   let addons: Candidate<Item>[] = [];
   /** The installed addons' keys once read: a recent pick of one removed since isn't offered. */
@@ -418,10 +518,13 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
   const staticItems = new Map([...settingsIndex, ...actions].map((c) => [c.key, c.value]));
 
   let query = options.query ?? '';
+  let filter: FilterId = 'all';
   let groups: ShownGroup[] = [];
   let flat: Item[] = [];
   let buttons: HTMLElement[] = [];
   let active = 0;
+  /** The highlighted row was chosen by the person (arrows, mouse), not just the first one: results arriving keep it. */
+  let chosen = false;
 
   // Titles from addons, searched as the person types.
   // `exact`: the title a pasted id or link names (catalog/title-ref.ts), shown as the top result.
@@ -451,12 +554,33 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
     { class: 'palette-footer', 'aria-hidden': 'true' },
     hint('↑ ↓', 'palette.hint.move'),
     hint(keyLabel('Enter'), 'palette.hint.open'),
-    hint(keyLabel('Tab'), 'palette.hint.groups'),
+    // With the chips, Tab moves between them; limited to Settings, between groups.
+    hint(keyLabel('Tab'), settingsOnly ? 'palette.hint.groups' : 'palette.hint.filter'),
     hint(keyLabel('Escape'), 'palette.hint.close'),
   );
   // Limited to Settings, the field says so, so a missing title isn't a mystery.
   const scope = settingsOnly ? h('span', { class: 'palette-scope' }, t('palette.group.settings')) : '';
-  const dialog = h('div', { class: 'palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('palette.label') }, h('div', { class: 'palette-field' }, icon('search'), scope, input), results, footer);
+  // The key that opens (and closes) it, as on the keyboard.
+  const ownKeys = firstKeyCaps('app.palette');
+  const caps = ownKeys.length ? keycaps(ownKeys, 'palette-field-keys') : '';
+  const field = h('div', { class: 'palette-field' }, icon('search'), scope, input, caps);
+  // The chips: All, Titles, Settings, Actions. Limited to Settings there's only the one kind.
+  const chips = new Map<FilterId, HTMLButtonElement>();
+  const filters = settingsOnly
+    ? ''
+    : h(
+        'div',
+        { class: 'palette-filters', role: 'group', 'aria-label': t('palette.hint.filter') },
+        ...FILTERS.map((id) => {
+          const chip = h('button', { class: 'palette-filter', type: 'button', tabindex: '-1', 'aria-pressed': String(id === filter) }, icon(FILTER_ICONS[id]), t(FILTER_LABELS[id]));
+          // Typing stays in the field.
+          chip.addEventListener('mousedown', (event) => event.preventDefault());
+          chip.addEventListener('click', () => setFilter(id));
+          chips.set(id, chip);
+          return chip;
+        }),
+      );
+  const dialog = h('div', { class: 'palette', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('palette.label') }, field, filters, results, footer);
   const scrim = h('div', { class: 'scrim' });
   const layer = h('div', { class: 'palette-layer' }, scrim, dialog);
 
@@ -511,16 +635,13 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
       }
       case 'title': {
         const title = fromSnapshot(entry.title);
-        return verdictNow(title) === 'allowed' ? titleItem(title, kindOf(title), openDetail) : null;
+        return offeredNow(title) === 'allowed' ? titleItem(title, kindOf(title), openDetail) : null;
       }
     }
   }
 
   function emptyGroups(): ShownGroup[] {
-    if (settingsOnly) {
-      const categories = SETTINGS_CATEGORIES.map((c) => staticItems.get(`setting:${c.id}`)).filter((item): item is Item => item !== undefined);
-      return [{ id: 'settings', best: 0, items: categories }];
-    }
+    if (settingsOnly) return emptySettings();
     const recent = recentsFor(recents ?? [], profile ?? null)
       .map(resolveRecent)
       .filter((item): item is Item => item !== null)
@@ -529,10 +650,27 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
     const suggested = SUGGESTED.filter((key) => !taken.has(key))
       .map((key) => staticItems.get(key))
       .filter((item): item is Item => item !== undefined);
+    const here = context.map((c) => c.value);
     return [
+      ...(here.length ? [{ id: 'context' as const, best: 0, items: here }] : []),
       ...(recent.length ? [{ id: 'recent' as const, best: 0, items: recent }] : []),
       { id: 'suggested' as const, best: 0, items: suggested.slice(0, GROUP_LIMITS.suggested) },
     ];
+  }
+
+  /** A chip chosen with nothing typed: its kinds, to browse (Titles: the person's own, as titles come from typing). */
+  function browseGroups(chosen: Exclude<FilterId, 'all'>): ShownGroup[] {
+    const ids = filterGroups(chosen);
+    if (chosen === 'settings') return emptySettings();
+    const pool = [...context, ...yours, ...actions, ...addons].filter((c) => ids.includes(c.group));
+    const limits = Object.fromEntries(Object.keys(GROUP_LIMITS).map((id) => [id, BROWSE_LIMIT])) as typeof GROUP_LIMITS;
+    // Their own order (nothing typed scores every one the same): pages first among actions, the newest watched first among titles.
+    return ids.map((id): ShownGroup => ({ id, best: 0, items: rankGroups(pool.filter((c) => c.group === id), '', limits)[0]?.items ?? [] })).filter((g) => g.items.length);
+  }
+
+  function emptySettings(): ShownGroup[] {
+    const categories = SETTINGS_CATEGORIES.map((c) => staticItems.get(`setting:${c.id}`)).filter((item): item is Item => item !== undefined);
+    return [{ id: 'settings', best: 0, items: categories }];
   }
 
   function queryGroups(): ShownGroup[] {
@@ -543,7 +681,7 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
     // A pasted link is the only answer: it isn't searched for anywhere.
     const link = linkIn(query);
     if (link) return [{ id: 'actions', best: 0, items: [linkItem(link, ctx)] }];
-    const local: ShownGroup[] = rankGroups([...yours, ...settingsIndex!, ...addons, ...actions], query);
+    const local: ShownGroup[] = rankGroups([...context, ...yours, ...settingsIndex!, ...addons, ...actions], query);
     const searchAll: Item = {
       key: 'search-all',
       label: t('palette.search-all', { query: query.trim() }),
@@ -555,7 +693,7 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
       },
     };
     const exact = titles.kind === 'done' && !!titles.exact;
-    const found = titles.kind === 'done' ? titles.titles.slice(0, GROUP_LIMITS.titles).map((title) => titleItem(title, [exact ? t('pages.ref.top') : '', title.year, kindOf(title)].filter(Boolean).join(' · '), openDetail)) : [];
+    const found = titles.kind === 'done' ? titles.titles.slice(0, GROUP_LIMITS.titles).map((title) => titleItem(title, [exact ? t('pages.ref.top') : '', displayYear(title.year), kindOf(title)].filter(Boolean).join(' · '), openDetail)) : [];
     const note =
       titles.kind === 'loading'
         ? t('palette.titles.searching')
@@ -571,8 +709,14 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
 
   /** Draws the groups; keeps the highlighted item when it's still there (results arriving), else the first. */
   function render(keepActive: boolean): void {
-    const activeKey = keepActive ? flat[active]?.key : undefined;
-    groups = query.trim() ? queryGroups() : emptyGroups();
+    const activeKey = keepActive && chosen ? flat[active]?.key : undefined;
+    if (filter === 'all' || settingsOnly) groups = query.trim() ? queryGroups() : emptyGroups();
+    else if (!query.trim()) groups = browseGroups(filter);
+    else {
+      groups = queryGroups().filter((g) => inFilter(filter, g.id));
+      // Nothing of this kind: say so, rather than an empty box (the other chips may have it).
+      if (!groups.length) groups = [{ id: filterGroups(filter)[0]!, best: 0, items: [], note: t('palette.no-match', { query: query.trim() }) }];
+    }
     flat = groups.flatMap((g) => g.items);
     const found = activeKey ? flat.findIndex((item) => item.key === activeKey) : -1;
     active = found >= 0 ? found : 0;
@@ -594,13 +738,18 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
       'button',
       { class: 'palette-item', type: 'button', role: 'option', id: `palette-option-${index}`, tabindex: '-1', 'aria-selected': 'false' },
       icon(item.icon),
-      h('span', { class: 'palette-item-label' }, item.label),
-      item.detail ? h('span', { class: 'palette-item-detail' }, item.detail) : '',
+      h('span', { class: 'palette-item-text' }, h('span', { class: 'palette-item-label' }, item.label), item.detail ? h('span', { class: 'palette-item-detail' }, item.detail) : ''),
+      item.keys?.length ? keycaps(item.keys, 'palette-item-keys') : '',
+      // The highlighted row shows the key that runs it.
+      keycaps(['↵'], 'palette-item-enter'),
     );
     // Typing stays in the field: clicking an option mustn't move focus to it.
     button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('pointermove', () => {
-      if (active !== index) highlight(index, false);
+      if (active !== index) {
+        chosen = true;
+        highlight(index, false);
+      }
     });
     button.addEventListener('click', () => run(item));
     buttons.push(button);
@@ -685,14 +834,19 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
       await Promise.all(
         catalogs.map((ref, i) =>
           loadCatalog(ref, [['search', q]])
-            // Only titles the profile's content limit allows (waits briefly for their ratings).
-            .then((found) => allowedTitles(found))
+            // Only titles the profile's content limit allows (waits briefly for their ratings), with how
+            // watched the leading ones are: that's what puts one addon's films and its shows in one order.
+            .then(async (found) => {
+              const [allowed, known] = await Promise.all([allowedTitles(found), withPopularity(found, q, popularityOf)]);
+              const kept = new Set(allowed.map((title) => title.id));
+              return known.filter((title) => kept.has(title.id));
+            })
             .then((found) => (lists[i] = found))
             .catch(() => failures++)
             .finally(() => {
               if (current !== generation) return;
               pending--;
-              const ranked = rankResults(mergeResults(lists), q);
+              const ranked = rankResults(mergeResults(lists), q, undefined, (title) => inLibrary(title.id) || !!watchRecord(title.id));
               if (ranked.length || !pending) {
                 titles = { kind: 'done', titles: ranked, failed: failures === catalogs.length };
                 renderSoon();
@@ -709,8 +863,18 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
     }
   }
 
+  function setFilter(next: FilterId): void {
+    if (next === filter || closed) return;
+    filter = next;
+    chosen = false;
+    for (const [id, chip] of chips) chip.setAttribute('aria-pressed', String(id === filter));
+    render(false);
+    results.scrollTop = 0;
+  }
+
   input.addEventListener('input', () => {
     query = input.value;
+    chosen = false;
     searchTitles();
     render(false);
   });
@@ -721,11 +885,15 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
     const vertical = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (vertical && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      if (count) highlight(event.ctrlKey || event.metaKey ? groupJump(vertical) : (active + vertical + count) % count, true);
+      if (count) {
+        chosen = true;
+        highlight(event.ctrlKey || event.metaKey ? groupJump(vertical) : (active + vertical + count) % count, true);
+      }
     } else if (event.key === 'Tab' && !event.ctrlKey && !event.altKey) {
-      // Focus stays in the field; Tab moves between groups instead.
+      // Focus stays in the field; Tab moves between the chips instead (limited to Settings, between groups).
       event.preventDefault();
-      if (count) highlight(groupJump(event.shiftKey ? -1 : 1), true);
+      if (!settingsOnly) setFilter(nextFilter(filter, event.shiftKey ? -1 : 1));
+      else if (count) highlight(groupJump(event.shiftKey ? -1 : 1), true);
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const item = flat[active];
@@ -754,6 +922,12 @@ function open(target: PaletteHost, options: PaletteOptions = {}): void {
       renderSoon();
     });
   }
+  // Moments once read (at once when they already are): after the titles, which win a tie.
+  void loadMoments().then(() => {
+    if (closed) return;
+    yours.push(...momentCandidates(ctx, openDetail));
+    renderSoon();
+  });
   void installedAddons()
     .then((list: InstalledAddon[]) => {
       addons = list.map((addon) => {

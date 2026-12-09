@@ -12,6 +12,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from '../components/toast';
 import { t } from '../i18n';
+import { cutText } from '../lib/cut-text';
 import { h } from '../lib/dom';
 
 const MAX_REPORT_CHARS = 2000;
@@ -23,19 +24,19 @@ let lastToast = 0;
 export function describeError(err: unknown): string {
   if (err instanceof Error) {
     const stack = (err.stack ?? '').split('\n').slice(1, STACK_LINES + 1).map((line) => line.trim());
-    return [`${err.name}: ${err.message}`, ...stack].join(' | ').slice(0, MAX_REPORT_CHARS);
+    return cutText([`${err.name}: ${err.message}`, ...stack].join(' | '), MAX_REPORT_CHARS);
   }
   try {
-    return (typeof err === 'string' ? err : JSON.stringify(err) ?? String(err)).slice(0, MAX_REPORT_CHARS);
+    return cutText(typeof err === 'string' ? err : JSON.stringify(err) ?? String(err), MAX_REPORT_CHARS);
   } catch {
-    return String(err).slice(0, MAX_REPORT_CHARS);
+    return cutText(String(err), MAX_REPORT_CHARS);
   }
 }
 
 /** Logs `err` to the console and the log file. */
 export function reportError(context: string, err: unknown, level: 'warn' | 'error' = 'error'): void {
   console[level](context, err);
-  const message = `${context}: ${describeError(err)}`.slice(0, MAX_REPORT_CHARS);
+  const message = cutText(`${context}: ${describeError(err)}`, MAX_REPORT_CHARS);
   void invoke('diagnostics_log', { level, message }).catch(() => {});
 }
 

@@ -148,6 +148,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'Rilis',
   'explore.filters.any-time': 'Kapan saja',
   'explore.filters.decade': 'Tahun {decade}-an',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'Sejak {year}',
+  'explore.filters.years-until': 'Hingga {year}',
   'explore.filters.year': 'Tahun',
   'explore.filters.any-year': 'Semua tahun',
   'explore.filters.certification': 'Rating usia',
@@ -163,4 +166,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'Hapus filter',
   'explore.filters.empty': 'Tidak ada yang cocok dengan filter ini',
   'explore.filters.empty-detail': 'Coba longgarkan atau hapus beberapa filter.',
+  'explore.for-you.title': 'Kami rasa kamu akan suka ini',
+  'explore.platforms.title': 'Jelajahi menurut platform',
+  'explore.themes.label': 'Baris bertema, bagian {n}',
+  'explore.talked-about.title': 'Semua orang membicarakan ini',
 };

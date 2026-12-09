@@ -11,6 +11,13 @@ export const livetv = {
   'livetv.surf.until': 'until {time}',
   'livetv.surf.next': 'Next',
   'livetv.surf.no-guide': 'No guide for this channel',
+  // The player keeping a channel on air after it drops (see live-recovery.ts)
+  'livetv.recover.tuning': 'Tuning in…',
+  'livetv.recover.reconnecting': 'Reconnecting…',
+  'livetv.recover.again-in': 'Trying again in {seconds} s',
+  'livetv.recover.feed': 'Trying another feed: {name}',
+  'livetv.recover.failed-title': '{name} isn’t coming through',
+  'livetv.recover.failed-body': 'Orbit kept trying for about a minute. Your provider may be having trouble, or the channel may be off air.',
   // The channel list beside the player
   'livetv.channels.title': 'Channels',
   'livetv.channels.button': 'Channels',

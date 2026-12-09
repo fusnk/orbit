@@ -13,6 +13,12 @@ export const livetv: Catalog<typeof source> = {
   'livetv.surf.until': 'till {time}',
   'livetv.surf.next': 'Nästa',
   'livetv.surf.no-guide': 'Ingen tv-guide för den här kanalen',
+  'livetv.recover.tuning': 'Ställer in kanalen…',
+  'livetv.recover.reconnecting': 'Återansluter…',
+  'livetv.recover.again-in': 'Försöker igen om {seconds} s',
+  'livetv.recover.feed': 'Provar en annan ström: {name}',
+  'livetv.recover.failed-title': '{name} kommer inte fram',
+  'livetv.recover.failed-body': 'Orbit försökte i ungefär en minut. Din leverantör kan ha problem, eller så sänder kanalen inte just nu.',
   // The channel list beside the player
   'livetv.channels.title': 'Kanaler',
   'livetv.channels.button': 'Kanaler',

@@ -129,7 +129,7 @@ export const collections = {
   'collections.import.paste': 'Paste a collections file',
   'collections.import.read': 'Read',
   'collections.import.choose': 'Choose a file…',
-  'collections.import.too-large': 'That file is too large (collections files are under 2 MB).',
+  'collections.import.too-large': 'That file is too large (collections files are under 8 MB).',
   'collections.import.not-json': 'That isn’t a collections file Orbit can read.',
   'collections.import.not-collections': 'There are no collections in that file.',
   'collections.import.found.one': '{count} collection in this file. Pick the ones to add.',

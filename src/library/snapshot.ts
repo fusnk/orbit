@@ -7,6 +7,7 @@
 import * as v from 'valibot';
 import { MetaPreviewSchema } from '../addons/schema';
 import { fromPreview, type Title } from '../catalog/titles';
+import { cutText } from '../lib/cut-text';
 import { isJellyfinId, posterFor } from './jellyfin';
 import { isPlexId, plexPosterFor } from './plex';
 
@@ -38,7 +39,7 @@ export function snapshot(title: Title) {
       poster: title.poster,
       background: title.background,
       logo: title.logo,
-      description: title.description?.slice(0, DESCRIPTION_CHARS),
+      description: title.description === undefined ? undefined : cutText(title.description, DESCRIPTION_CHARS),
       releaseInfo: title.year,
       imdbRating: title.rating,
       runtime: title.runtime,

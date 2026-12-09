@@ -32,6 +32,26 @@ const MAX_DAYS_BACK = 7;
 const clock = (seconds: number) => formatClock(seconds * 1000);
 const x = (seconds: number, from: number) => ((seconds - from) / 60) * PX_PER_MINUTE;
 
+/** Least room before now at the guide's left edge, so now isn't against the channel names. */
+const MIN_LEAD_PX = 60;
+
+/**
+ * Where the guide opens for `now` (Unix seconds), drawn from `from`, in a scroller `width` wide: at the
+ * half hour before now (or the one before that), so programmes that ended earlier are out of view rather
+ * than showing the ends of their names and times beside the channel column. When neither leaves now in
+ * the first half of the view, 120px before now (less on a narrow guide), as it was.
+ */
+export function nowScrollLeft(now: number, from: number, width: number): number {
+  const room = Math.max(0, width - CHANNEL_COLUMN_PX);
+  const slot = slotStart(now);
+  const edge = [slot, slot - SLOT_S].find((start) => {
+    const lead = x(now, start);
+    return start >= from && lead >= MIN_LEAD_PX && lead <= room / 2;
+  });
+  if (edge !== undefined) return x(edge, from);
+  return Math.max(0, x(now, from) - Math.min(120, room / 3));
+}
+
 /** Local midnight `days` days from today, in Unix seconds. */
 function midnight(days: number): number {
   const d = new Date();
@@ -227,9 +247,7 @@ export function createGuideGrid(options: {
 
   /** The current time on the day shown (yesterday: this time yesterday), near the left. */
   function scrollToNow(): void {
-    // 120px of what's just ended, or less when a narrow guide shows less beside the channel names, so now stays in view.
-    const lead = Math.min(120, Math.max(0, scroller.clientWidth - CHANNEL_COLUMN_PX) / 3);
-    scroller.scrollLeft = Math.max(0, x(sameTimeOn(day), from) - lead);
+    scroller.scrollLeft = nowScrollLeft(sameTimeOn(day), from, scroller.clientWidth);
   }
 
   async function draw(): Promise<void> {

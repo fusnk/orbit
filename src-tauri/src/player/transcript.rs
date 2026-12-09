@@ -129,20 +129,41 @@ fn time(value: &str) -> Option<f64> {
 }
 /// SubRip's italic, bold and underline tags, the only styling kept with `styled`.
 const STYLE_TAGS: [&str; 6] = ["i", "/i", "b", "/b", "u", "/u"];
+/// How far a SubRip `{…}` block may run before its `{` counts as text.
+const MAX_BLOCK: usize = 512;
+/// What a cue's text is written in: it decides which `{…}` are markup.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Ass,
+    /// mpv reads SubRip with FFmpeg's decoder, which turns it into ASS: a `{…}` block never shows.
+    SubRip,
+    /// WebVTT has no override blocks: mpv shows a `{\an8}` there as it's written.
+    WebVtt,
+}
 /// A cue's text without markup; with `styled`, italics, bold and underline
 /// stay as SubRip tags (ASS's `{\i1}` becomes `<i>`).
-fn text_of(value: &str, ass: bool, styled: bool) -> String {
+fn text_of(value: &str, format: Format, styled: bool) -> String {
+    let ass = format == Format::Ass;
     let mut out = String::new();
     let mut chars = value.chars().peekable();
     let mut drawing = false;
+    // SubRip: FFmpeg drops a cue's `{\…}` blocks, or keeps them as ASS overrides after exactly one `{\anN}`;
+    // it passes other blocks on as they are, and an ASS renderer doesn't show them either.
+    let mut placements = 0;
     while let Some(c) = chars.next() {
-        if ass && c == '{' {
+        if c == '{' && (ass || (format == Format::SubRip && chars.clone().take(MAX_BLOCK).any(|c| c == '}'))) {
             let mut code = String::new();
             for c in chars.by_ref() {
                 if c == '}' {
                     break;
                 }
                 code.push(c);
+            }
+            if !ass {
+                placements += usize::from(code.strip_prefix("\\an").is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit())));
+                if placements != 1 || !code.starts_with('\\') {
+                    continue;
+                }
             }
             for command in code.split('\\') {
                 if let Some(number) = command
@@ -321,11 +342,12 @@ fn parse_as(raw: &[u8], styled: bool) -> Vec<Cue> {
                     &mut cues,
                     get("start").and_then(time),
                     get("end").and_then(time),
-                    text_of(get("text").unwrap_or(""), true, styled),
+                    text_of(get("text").unwrap_or(""), Format::Ass, styled),
                 );
             }
         }
     } else {
+        let format = if text.starts_with("WEBVTT") { Format::WebVtt } else { Format::SubRip };
         // A line of only spaces or tabs ends a cue too, as it does in mpv.
         let text = text.lines().map(|l| if l.trim().is_empty() { "" } else { l }).collect::<Vec<_>>().join("\n");
         for block in text.split("\n\n") {
@@ -355,7 +377,7 @@ fn parse_as(raw: &[u8], styled: bool) -> Vec<Cue> {
                     body.pop();
                 }
                 let (start, end) = timings(timing);
-                add(&mut cues, start, end, text_of(&body.join("\n"), false, styled));
+                add(&mut cues, start, end, text_of(&body.join("\n"), format, styled));
                 body.clear();
                 timing = line;
             }
@@ -388,10 +410,28 @@ mod tests {
         assert_eq!(ass[0].text, "<i>Hi</i>\nthere");
         assert_eq!(parse(b"1\n00:00:01,000 --> 00:00:02,000\n<i>Hi</i>\n")[0].text, "Hi");
     }
+    /// mpv reads SubRip with FFmpeg's decoder, which turns it into ASS: `{\an8}` and other `{…}` blocks never
+    /// show (checked with libmpv 0.37). WebVTT has no such blocks: mpv shows them as written, and so does this.
+    #[test]
+    fn override_blocks_in_subrip_are_not_text() {
+        let srt = |text: &str| format!("1\n00:00:01,000 --> 00:00:02,000\n{text}\n");
+        let plain = |text: &str| parse(srt(text).as_bytes())[0].text.clone();
+        assert_eq!(plain("{\\an8}Previously on..."), "Previously on...");
+        assert_eq!(plain("{\\an8}{\\i1}Hi{\\i0} there"), "Hi there");
+        assert_eq!(plain("{\\an8}Hi {\\an2}{\\b1}x {\\} y {a}"), "Hi x  y");
+        // A brace with no end is text (mpv shows it too).
+        assert_eq!(plain("2 { 3"), "2 { 3");
+        assert_eq!(plain(&format!("{{\\{}", "x".repeat(600))).chars().next(), Some('{'));
+        // Italics: FFmpeg keeps the overrides after one `{\anN}` (mpv shows them), and drops them otherwise.
+        assert_eq!(styled_cues(srt("{\\an8}{\\i1}Hi{\\i0} there").as_bytes())[0].text, "<i>Hi</i> there");
+        assert_eq!(styled_cues(srt("{\\i1}Hi{\\i0}{\\an8} there").as_bytes())[0].text, "Hi there");
+        let vtt = b"WEBVTT\n\n00:01.000 --> 00:02.000\n{\\an8}{\\i1}Hi{\\i0} there\n";
+        assert_eq!(parse(vtt)[0].text, "{\\an8}{\\i1}Hi{\\i0} there");
+    }
     #[test]
     fn literal_angles_and_vtt_comments() {
         assert_eq!(
-            text_of("2 < 3 and an unmatched < angle", false, false),
+            text_of("2 < 3 and an unmatched < angle", Format::SubRip, false),
             "2 < 3 and an unmatched < angle"
         );
         let cues = parse(b"WEBVTT\n\nNOTE comment\n00:00:00 --> 00:00:01\nNot a cue\n\nSTYLE\n00:00:00 --> 00:00:01\nAlso not a cue\n\nREGION\n00:00:00 --> 00:00:01\nNot a cue\n\n00:00:01 --> 00:00:02\nActual");
@@ -439,7 +479,7 @@ mod tests {
         assert!(parse(b"garbage").is_empty());
         assert!(parse(b"00:00:NaN --> 00:00:01\na\n\n00:00:03 --> 00:00:02\nb").is_empty());
         assert!(parse(&vec![b'x'; MAX_SUBTITLE_BYTES + 1]).is_empty());
-        assert!(text_of(&"x".repeat(MAX_TEXT * 2), false, false).len() <= MAX_TEXT);
+        assert!(text_of(&"x".repeat(MAX_TEXT * 2), Format::SubRip, false).len() <= MAX_TEXT);
     }
     #[test]
     fn utf16_and_legacy_bytes() {

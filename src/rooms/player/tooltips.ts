@@ -7,6 +7,9 @@ import { firstKey, isActionId } from '../../lib/keymap';
  * `data-tooltip-label` (the text to show) get it, and only those lose their
  * native `title`, so an untagged button keeps its own tooltip.
  */
+/** What a tooltip mustn't cover: the title block's words and the seek bar. */
+const AVOID = '.layout-info-title, .layout-info-meta, .layout-info-summary, .player-seek-row';
+
 export function createPlayerTooltips(root: HTMLElement): { hide(): void; dispose(): void } {
   const tip = h('div', { class: 'player-tip', role: 'tooltip', hidden: true });
   root.append(tip);
@@ -43,8 +46,33 @@ export function createPlayerTooltips(root: HTMLElement): { hide(): void; dispose
     const rect = button.getBoundingClientRect();
     const bounds = tip.getBoundingClientRect();
     const margin = 8;
-    tip.style.left = `${Math.max(margin, Math.min(rect.left + (rect.width - bounds.width) / 2, window.innerWidth - bounds.width - margin))}px`;
-    tip.style.top = `${Math.max(margin, Math.min(rect.top - bounds.height - margin, window.innerHeight - bounds.height - margin))}px`;
+    const clampLeft = (x: number) => Math.max(margin, Math.min(x, window.innerWidth - bounds.width - margin));
+    const clampTop = (y: number) => Math.max(margin, Math.min(y, window.innerHeight - bounds.height - margin));
+    const left = clampLeft(rect.left + (rect.width - bounds.width) / 2);
+    // Above the button, or below it when there's no room above (the top bar's buttons): never over it…
+    const above = rect.top - bounds.height - margin;
+    const below = rect.top + rect.height + margin;
+    // …nor over words or the seek bar on screen: the centre Pause's tip sat on the episode's summary,
+    // and a bar button's on the seek bar. The first place clear of them wins; failing all, above.
+    const avoid = [...root.querySelectorAll<HTMLElement>(AVOID)].filter((el) => el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true).map((el) => el.getBoundingClientRect());
+    avoid.push(rect); // and never over the button itself (a spot pushed back on screen could land there)
+    // nor over the buttons beside it: in Glass's floating bar a tip beside Settings hid Speed and the quality badge.
+    const bar = button.closest<HTMLElement>('.player-bottom, .player-top');
+    if (bar) for (const el of bar.querySelectorAll<HTMLElement>('button, input, .quality-badge')) if (el !== button && el.offsetWidth) avoid.push(el.getBoundingClientRect());
+    const clear = (x: number, y: number) => !avoid.some((r) => x < r.right && x + bounds.width > r.left && y < r.bottom && y + bounds.height > r.top);
+    const sideY = clampTop(rect.top + (rect.height - bounds.height) / 2);
+    const spots: [number, number][] = [
+      [left, clampTop(above >= margin ? above : below)],
+      [left, clampTop(above >= margin ? below : above)],
+      [clampLeft(rect.right + margin), sideY],
+      [clampLeft(rect.left - bounds.width - margin), sideY],
+    ];
+    // Last resort, before covering anything: just above the seek bar (Glass's floating bar has no free side).
+    const seek = root.querySelector('.player-seek-row')?.getBoundingClientRect();
+    if (seek && seek.top < rect.top) spots.push([left, clampTop(seek.top - bounds.height - margin)]);
+    const [x, y] = spots.find(([sx, sy]) => clear(sx, sy)) ?? spots[0]!;
+    tip.style.left = `${x}px`;
+    tip.style.top = `${y}px`;
     active = button;
   };
   const over = (event: Event) => {

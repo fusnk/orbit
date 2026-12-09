@@ -82,6 +82,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'Systemets nyckelring är låst, så den sparade länken kan inte öppnas.',
   'downloads.error.storage': 'Orbit kunde inte spara nedladdningens detaljer.',
   'downloads.error.not-found': 'Den här nedladdningen finns inte längre.',
+  'downloads.error.cloud-gone': 'Filen finns inte längre på ditt debrid-konto.',
   'downloads.error.missing': 'Filen har flyttats eller tagits bort. Försök igen för att ladda ner den på nytt.',
   'downloads.error.invalid': 'Den här titeln kan inte laddas ner.',
   'downloads.error.unknown': 'Nedladdningen stoppades oväntat. Försök igen.',

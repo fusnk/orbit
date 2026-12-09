@@ -15,6 +15,8 @@ export const REMOTE_CHANGED = 'orbit:remote-changed';
 export interface RemoteStatus {
   running: boolean;
   address: string | null;
+  /** The same, on Tailscale (for away from home), when Tailscale is running. */
+  tailnetAddress: string | null;
   /** The QR code's link, with the one-time pairing token. */
   pairUrl: string | null;
   code: string | null;
@@ -24,6 +26,8 @@ export interface RemoteStatus {
   devices: number;
   maxDevices: number;
   locked: boolean;
+  /** It was on when Orbit last closed: it's turned on again at start. */
+  wasOn: boolean;
 }
 
 export const remoteChanged = () => document.dispatchEvent(new CustomEvent(REMOTE_CHANGED));

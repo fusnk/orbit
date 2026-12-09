@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position}／{duration}',
   'player.controls.time-toggle': '残り時間／経過時間を表示',
   'player.controls.episodes': 'エピソード',
-  'player.controls.speed': '再生と映像',
-  'player.controls.speed-value': '再生と映像（{speed}×）',
+  'player.controls.speed': '再生速度',
+  'player.controls.speed-value': '再生速度（{speed}×）',
   'player.controls.switch-source': 'ソースを切り替え',
-  'player.controls.source': 'ソース：',
   'player.controls.info': 'ストリーム情報',
 
   // Loading screen, title line
   'player.loading.episode': 'シーズン{season}、エピソード{episode}',
   'player.loading.from': '{addon}から読み込み中…',
+  'player.loading.last-time': '前回 · {episode}',
   'player.badge.live': 'ライブ',
   'player.badge.catch-up': '見逃し配信',
   'player.badge.trailer': '予告編',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'このソースは再生できませんでした',
   'player.error.back': '戻る',
   'player.error.another': '別のソースを試す',
+  'player.misnumbered': 'このファイルは{minutes}分あり、このエピソードより長いです。番号の付け方が違う可能性があります。',
   'player.error.seek': 'シークできませんでした',
   'player.error.skip': 'スキップできませんでした',
   'player.error.pause': '一時停止できませんでした',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': '映画',
   'player.presence.something': '何か',
   'player.presence.paused-plain': '一時停止中',
+  'player.presence.imdb': 'IMDbで見る',
 
   // Moving to another source after a failure
   'player.failover.failed': 'そのソースは再生できませんでした。{addon}を試しています（{place}／{total}）…',
   'player.failover.slow': 'そのソースは開始に時間がかかりすぎました。{addon}を試しています（{place}／{total}）…',
   'player.failover.stalled': 'そのソースは読み込みが止まりました。{addon}を試しています（{place}／{total}）…',
   'player.failover.placeholder': 'そのソースは動画ではなくプレースホルダーを送ってきました。{addon}を試しています（{place}／{total}）…',
+  'player.failover.too-long': 'このファイルは約2話分の長さです。{addon}を試しています（{total}件中{place}件目）…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': '字幕のタイミング {delay}',
@@ -202,6 +205,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': '再生できませんでした · 開始が遅すぎます',
   'player.source.failure.stalled': '再生できませんでした · 読み込みが停止',
   'player.source.failure.placeholder': '再生できませんでした · プレースホルダー動画',
+  'player.source.failure.too-long': 'スキップ · 約2話分の長さ',
   'player.episodes.season-group': 'シーズン',
   'player.episodes.specials': 'スペシャル',
   'player.episodes.season': 'シーズン{number}',
@@ -211,7 +215,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': '視聴中',
-  'player.pause.episode': 'シーズン{season}、エピソード{episode} · {title}',
   'player.pause.left': '残り{minutes}分',
 
   // Resume prompt
@@ -232,6 +235,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': '次に再生 · ソースを探しています…',
   'player.next-up.countdown': '次に再生 · {seconds}秒',
   'player.next-up.label': '次に再生',
+  'player.next-up.new-season': 'シーズン{season}開始',
+  'player.next-up.new-season-countdown': 'シーズン{season}開始 · {seconds}秒',
+  'player.next-up.finale-countdown': '{finale} · {seconds}秒',
 
   // Torrents
   'player.torrent.looking': 'このトレントを共有している人を探しています…',
@@ -290,6 +296,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'フレームレートを補正',
   'player.sync.split': '部分ごとに調整',
   'player.sync.in-sync': 'すでに動画と同期しています',
+  'player.sync.check.in-sync': 'この動画と同期しています',
+  'player.sync.check.fits': 'この動画用 · {delay} ずれています',
+  'player.sync.check.mismatch': '別のバージョン用のタイミングです',
+  'player.sync.check.switched': 'この動画に合う字幕に切り替えました',
   'player.sync.auto-done': '自動で同期しました · {result}',
   'player.sync.label': '同期済み',
   'player.sync.error.no-subtitle': '先に追加した字幕を選択してください。',
@@ -352,4 +362,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': 'キャンセル',
   'player.copy-link.copied': 'ストリームのリンクをコピーしました',
   'player.copy-link.failed': 'リンクをコピーできませんでした',
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "コンテンツに関する注意",
+  'player.advisory.nudity': "ヌード",
+  'player.advisory.violence': "暴力",
+  'player.advisory.profanity': "汚い言葉",
+  'player.advisory.alcohol': "飲酒・薬物",
+  'player.advisory.frightening': "恐怖シーン",
+  'player.advisory.severe': "強",
+  'player.advisory.moderate': "中",
+  'player.advisory.mild': "弱",
+
 };

@@ -18,6 +18,8 @@ export const fun = {
   'fun.settings.hints-hint': 'The empty search field cycles through example searches.',
   'fun.settings.seasonal': 'Seasonal touches',
   'fun.settings.seasonal-hint': "Around Halloween, Thanksgiving and Christmas: a small glyph by the logo, a warmer glow on Home and title pages, the holiday’s films on Home and a few holiday loading quips. The glyph and glow are hidden with Reduce visual effects on.",
+  'fun.settings.snow': "Christmas snow",
+  'fun.settings.snow-hint': "Through the Christmas season, slow snow falls over the pages and a little snow sits on top of the posters. Never in the player. Needs Seasonal touches on. The falling snow stops with Reduce motion on; both go with Reduce visual effects.",
   'fun.seasonal.halloween': 'Happy Halloween',
   'fun.seasonal.winter': 'Happy holidays',
   'fun.seasonal.thanksgiving': "Happy Thanksgiving",

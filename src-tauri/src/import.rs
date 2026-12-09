@@ -303,6 +303,9 @@ fn trakt_plan(files: &HashMap<String, String>) -> Plan {
     // Each episode once, at its latest watch; shows from the episodes they have.
     let mut episodes: HashMap<(String, i64, i64), i64> = HashMap::new();
     let mut shows: HashMap<String, Item> = HashMap::new();
+    // A show Trakt has no IMDb id for (common for anime) is listed once among the titles that couldn't be found,
+    // as a movie or a watchlist entry without one is: its episodes were dropped without a word.
+    let mut unmatched_shows: Vec<String> = Vec::new();
     let mut history: Vec<&String> = files.keys().filter(|k| k.starts_with("watched-history")).collect();
     history.sort();
     for name in history {
@@ -316,7 +319,15 @@ fn trakt_plan(files: &HashMap<String, String>) -> Plan {
             else {
                 continue;
             };
-            let Ok(item) = trakt_item(show, "series", when) else { continue };
+            let item = match trakt_item(show, "series", when) {
+                Ok(item) => item,
+                Err(name) => {
+                    if !unmatched_shows.contains(&name) {
+                        unmatched_shows.push(name);
+                    }
+                    continue;
+                }
+            };
             if !(0..=10_000).contains(&season) || !(0..=100_000).contains(&number) {
                 continue;
             }
@@ -325,6 +336,7 @@ fn trakt_plan(files: &HashMap<String, String>) -> Plan {
             shows.entry(item.imdb.clone()).and_modify(|s| s.at = s.at.max(when)).or_insert(item);
         }
     }
+    plan.unmatched.extend(unmatched_shows);
     // A show is finished when every aired episode (specials aside) is watched.
     let aired: HashMap<String, i64> = json_list(files, "watched-shows.json")
         .iter()
@@ -578,6 +590,16 @@ mod tests {
         assert_eq!(plan.shows.len(), 1);
         assert!(plan.shows[0].1, "both aired episodes watched");
         assert_eq!((plan.watchlist[0].imdb.as_str(), plan.watchlist[0].kind), ("tt0386676", "series"));
+    }
+
+    #[test]
+    fn a_trakt_show_without_an_imdb_id_is_counted_as_not_found_once() {
+        let mut files = HashMap::new();
+        let ep = |e: i64| format!(r#"{{"watched_at":"2024-02-0{e}T00:00:00Z","type":"episode","episode":{{"season":1,"number":{e}}},"show":{{"ids":{{"imdb":null}},"title":"Frieren","year":2023}}}}"#);
+        files.insert("watched-history-1.json".into(), format!("[{},{}]", ep(1), ep(2)));
+        let plan = trakt_plan(&files);
+        assert!(plan.episodes.is_empty());
+        assert_eq!(plan.unmatched, vec!["Frieren (2023)"]);
     }
 
     #[test]

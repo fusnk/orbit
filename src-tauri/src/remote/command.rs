@@ -52,6 +52,10 @@ enum Raw {
     /// `shelf` is the request whose answer the phone shows.
     Details { from: ShelfKind, shelf: u64, row: usize, index: usize },
     Pick { from: ShelfKind, shelf: u64, row: usize, index: usize, action: PickAction },
+    /// A search whose results go on the picker's search shelf, to open and watch on the phone.
+    Find { query: String },
+    /// A title's sources, to watch on the phone (phone_stream.rs); a show's episode by its numbers.
+    Sources { from: ShelfKind, shelf: u64, row: usize, index: usize, season: Option<u32>, episode: Option<u32> },
 }
 
 /// A checked command, as the page receives it (`remote://command`).
@@ -80,6 +84,9 @@ pub enum Command {
     /// A title on shelf `from`, numbered `shelf` (the request that filled it), by its place.
     Details { id: u64, from: ShelfKind, shelf: u64, row: usize, index: usize },
     Pick { from: ShelfKind, shelf: u64, row: usize, index: usize, action: PickAction },
+    Find { id: u64, query: String },
+    /// `id` numbers the request (phone_stream.rs), so its answer can be told from an older one's.
+    Sources { id: u64, from: ShelfKind, shelf: u64, row: usize, index: usize, season: Option<u32>, episode: Option<u32> },
 }
 
 /// What the picker holds now (picker.rs `Picker::view`).
@@ -89,7 +96,7 @@ pub struct PickerView<'a> {
     /// The mood chips offered.
     pub moods: Vec<&'a str>,
     /// Each shelf's request number and how many titles each of its rows has (none until answered).
-    pub shelves: [(u64, Vec<usize>); 3],
+    pub shelves: [(u64, Vec<usize>); 4],
 }
 
 /// What a command is checked against: what's on screen right now.
@@ -102,6 +109,8 @@ pub struct Context<'a> {
     pub search: u64,
     pub results: usize,
     pub picker: PickerView<'a>,
+    /// The latest request for sources to watch on the phone.
+    pub sources: u64,
 }
 
 impl Context<'_> {
@@ -119,6 +128,12 @@ pub enum Refusal {
     Invalid,
     /// Fine in itself, but not now (a player command with nothing playing, say).
     NotNow,
+}
+
+/// Search words worth sending on: trimmed, not empty, not too long, no control characters.
+fn search_text(query: &str) -> Option<String> {
+    let query = query.trim();
+    (!query.is_empty() && query.chars().count() <= MAX_QUERY_CHARS && !query.chars().any(char::is_control)).then(|| query.to_owned())
 }
 
 /// Reads and checks a command. A search gets the next search number.
@@ -143,11 +158,18 @@ pub fn parse(body: &[u8], ctx: &Context<'_>) -> Result<Command, Refusal> {
         Raw::Audio { id } if ctx.audio.contains(&id) => player(Command::Audio { id }),
         Raw::Stop => player(Command::Stop),
         Raw::Nav { key } => Ok(Command::Nav { key }),
-        Raw::Search { query } => {
-            let query = query.trim();
-            let ok = !query.is_empty() && query.chars().count() <= MAX_QUERY_CHARS && !query.chars().any(char::is_control);
-            if ok { Ok(Command::Search { id: ctx.search + 1, query: query.to_owned() }) } else { Err(Refusal::Invalid) }
-        }
+        Raw::Search { query } => match search_text(&query) {
+            Some(query) => Ok(Command::Search { id: ctx.search + 1, query }),
+            None => Err(Refusal::Invalid),
+        },
+        Raw::Find { query } => match search_text(&query) {
+            Some(query) => Ok(Command::Find { id: ctx.picker.requests + 1, query }),
+            None => Err(Refusal::Invalid),
+        },
+        // A season and an episode together, or neither (a movie).
+        Raw::Sources { season, episode, .. } if season.is_some() != episode.is_some() => Err(Refusal::Invalid),
+        Raw::Sources { from, shelf, row, index, season, episode } if ctx.has_title(from, shelf, row, index) => Ok(Command::Sources { id: ctx.sources + 1, from, shelf, row, index, season, episode }),
+        Raw::Sources { .. } => Err(Refusal::NotNow),
         Raw::Open { index, play } if index < ctx.results => Ok(Command::Open { search: ctx.search, index, play }),
         Raw::Open { .. } => Err(Refusal::NotNow),
         Raw::Browse {} => Ok(Command::Browse { id: ctx.picker.requests + 1 }),
@@ -169,21 +191,40 @@ mod tests {
     use super::*;
 
     fn no_picks() -> PickerView<'static> {
-        PickerView { requests: 0, moods: vec![], shelves: [(0, vec![]), (0, vec![]), (0, vec![])] }
+        PickerView { requests: 0, moods: vec![], shelves: [(0, vec![]), (0, vec![]), (0, vec![]), (0, vec![])] }
     }
 
     fn playing() -> Context<'static> {
-        Context { playing: true, can_next: true, audio: &[1, 2], subtitles: &[3], search: 7, results: 2, picker: no_picks() }
+        Context { playing: true, can_next: true, audio: &[1, 2], subtitles: &[3], search: 7, results: 2, picker: no_picks(), sources: 4 }
     }
 
     fn idle() -> Context<'static> {
-        Context { playing: false, can_next: false, audio: &[], subtitles: &[], search: 0, results: 0, picker: no_picks() }
+        Context { playing: false, can_next: false, audio: &[], subtitles: &[], search: 0, results: 0, picker: no_picks(), sources: 0 }
     }
 
     /// Home answered request 4 with rows of 3 and 1 titles, mood request 5 with 2, and the surprise (6) with none.
     fn picking() -> Context<'static> {
-        let picker = PickerView { requests: 6, moods: vec!["feel-good", "scare"], shelves: [(4, vec![3, 1]), (5, vec![2]), (6, vec![0])] };
+        let picker = PickerView { requests: 6, moods: vec!["feel-good", "scare"], shelves: [(4, vec![3, 1]), (5, vec![2]), (6, vec![0]), (0, vec![])] };
         Context { picker, ..idle() }
+    }
+
+    #[test]
+    fn watching_on_the_phone_names_a_listed_title() {
+        let ctx = picking();
+        assert_eq!(parse_str(r#"{"cmd":"find","query":" dune "}"#, &ctx), Ok(Command::Find { id: 7, query: "dune".into() }));
+        assert_eq!(parse_str(r#"{"cmd":"find","query":"  "}"#, &ctx), Err(Refusal::Invalid));
+        assert_eq!(
+            parse_str(r#"{"cmd":"sources","from":"home","shelf":4,"row":0,"index":2,"season":null,"episode":null}"#, &ctx),
+            Ok(Command::Sources { id: 1, from: ShelfKind::Home, shelf: 4, row: 0, index: 2, season: None, episode: None })
+        );
+        assert_eq!(
+            parse_str(r#"{"cmd":"sources","from":"mood","shelf":5,"row":0,"index":1,"season":1,"episode":3}"#, &ctx),
+            Ok(Command::Sources { id: 1, from: ShelfKind::Mood, shelf: 5, row: 0, index: 1, season: Some(1), episode: Some(3) })
+        );
+        // Half an episode, or a title that isn't listed (any more).
+        assert_eq!(parse_str(r#"{"cmd":"sources","from":"home","shelf":4,"row":0,"index":0,"season":1,"episode":null}"#, &ctx), Err(Refusal::Invalid));
+        assert_eq!(parse_str(r#"{"cmd":"sources","from":"home","shelf":3,"row":0,"index":0,"season":null,"episode":null}"#, &ctx), Err(Refusal::NotNow));
+        assert_eq!(parse_str(r#"{"cmd":"sources","from":"search","shelf":0,"row":0,"index":0,"season":null,"episode":null}"#, &ctx), Err(Refusal::NotNow));
     }
 
     #[test]

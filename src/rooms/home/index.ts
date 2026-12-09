@@ -1,13 +1,15 @@
-import { t } from '../../i18n';
-import { VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
+import { locale, t } from '../../i18n';
+import { VIEW_DISCARDED, VIEW_SHOWN, type Room, type RoomContext } from '../../app/router';
 import { isShown } from '../../lib/shown';
 import { onAddonsChange } from '../../addons/registry';
-import { allowedTitles } from '../../catalog/parental';
+import { isBlocked, onBlockedChange } from '../../catalog/blocked';
+import { allowedTitles, limited, verdictNow } from '../../catalog/parental';
 import { downloadedCopy } from '../../library/downloads';
 import { appearance, ROW_STYLE_CHANGED } from '../../theme/appearance';
 import { qualityBadges } from './dashboard-data';
 import { loadCatalog, usableAddons } from '../../catalog/service';
 import { browsableCatalogs, fallbackHue, railTitle, type CatalogRef, type Title } from '../../catalog/titles';
+import { recommendable } from '../../catalog/taste';
 import { continueCard, genreTile, rail } from '../../components/cards';
 import { icon } from '../../components/icons';
 import { errorState } from '../../components/state-message';
@@ -47,22 +49,29 @@ import { activeProfileId, chosenName, listProfiles } from '../../library/profile
 import { onAlertsChange } from '../../library/alerts';
 import { refreshCardTags, setCardTags } from './card-tags';
 import { moodChipsRow, onlyOnRow } from './chip-rows';
-import { dayPart } from './extras';
+import { dayPart, greetingDay, minutesToMidnight } from './extras';
 import { daySeed, mixHero, type HeroPick } from './hero-mix';
 import { decodeHero, encodeHero, heroKey, readHero, writeHero } from './hero-cache';
 import { openGenrePage } from './genre-page';
 import { nearObserver } from '../../lib/near-view';
 import { renderHolidayRow } from './holiday-row';
+import { createSpinCard } from './spin';
+import { installCardGlow } from './card-glow';
 import { SEASON_CHANGED, seasonNow } from '../../app/seasonal';
 import { holidayOn } from '../../lib/fun';
 
 const RAIL_TYPES = new Set(['movie', 'series']);
 /** "Because you watched…" rails, from the most recently watched titles. */
 const FOR_YOU_SEEDS = 2;
-/** The titles "Because you watched…" and the banner's picks start from: the latest watched for real, with IMDb ids. */
-const tasteSeeds = () => tasteWatched()
-  .filter((title) => /^tt\d+$/.test(title.id))
-  .slice(0, FOR_YOU_SEEDS);
+/**
+ * The titles "Because you watched…" and the banner's picks start from: the latest watched for real that TMDB can look
+ * up, and that this profile may watch and hasn't blocked (a row named after a show over its content limit, or one
+ * blocked from its menu, showed that show).
+ */
+const tasteSeeds = () =>
+  tasteWatched()
+    .filter((title) => recommendable(title) && !isBlocked(title.id) && (!limited() || verdictNow(title) === 'allowed'))
+    .slice(0, FOR_YOU_SEEDS);
 /** How long Home's first draw waits for added rows that need the network (see `applyRows`). */
 const ADDED_ROWS_WAIT_MS = 400;
 
@@ -101,6 +110,7 @@ export const homeRoom: Room = {
     const redrawContinue = whenShown(renderContinue);
     renderContinue();
     onWatchChange(redrawContinue);
+    onBlockedChange(redrawContinue);
     // "Because you watched…" follows the titles most recently watched for real, not a minute's look.
     const forYouSlot = h('div', { class: 'for-you-slot' });
     let forYouSeeds = '';
@@ -113,6 +123,7 @@ export const homeRoom: Room = {
     };
     refreshForYou();
     onWatchChange(whenShown(refreshForYou));
+    onBlockedChange(whenShown(refreshForYou));
     // The rows come from TMDB, so a token saved or removed redraws them even for the same titles.
     document.addEventListener(TMDB_CHANGED, () => {
       forYouSeeds = '';
@@ -131,26 +142,52 @@ export const homeRoom: Room = {
       ctx.go('settings');
     });
     const footer = h('div', { class: 'home-footer', hidden: true }, edit);
+    // The Arc bar's way in (home.css shows it there, under the banner's end, in place of the footer's).
+    // Up and down pass it by (Down from the banner's Play jumped across to it, in the banner's far corner): it's on
+    // the line of the banner's dots, so Right along them reaches it.
+    const customize = h('button', { class: 'home-customize', 'data-nav-axis': 'horizontal' }, icon('pencil'), t('browse.home.edit'));
+    customize.addEventListener('click', () => {
+      openSettingsTo('library', '.home-rows-section');
+      ctx.go('settings');
+    });
 
-    // "Good evening, Sam": quiet, above the rows; shown once the layout says it's on.
-    const greeting = h('p', { class: 'home-greeting', hidden: true });
-    const greet = () => void greetingText().then((text) => (greeting.textContent = text));
+    // "Saturday night", then "Good evening, Sam · 2 hours 30 minutes until midnight", above the rows; shown once
+    // the layout says it's on.
+    const headline = h('p', { class: 'home-greeting-day' });
+    const line = h('p', { class: 'home-greeting-line' });
+    const greeting = h('div', { class: 'home-greeting', hidden: true }, headline, line);
+    const greet = () =>
+      void greetingText().then(({ day, text }) => {
+        headline.replaceChildren(...(day ? [day, h('span', { class: 'home-greeting-dot', 'aria-hidden': 'true' })] : []));
+        headline.hidden = !day;
+        line.textContent = text;
+      });
     greet();
     // First-run setup just ended (Getting started starts then): a new install is welcomed.
     document.addEventListener(ONBOARDING_CLOSED, greet);
+    // Left on Home (overnight, or asleep and woken): the day and the minutes to midnight keep up,
+    // each minute while it's on screen and as soon as the window shows again (stopped with the page).
+    const keepUp = () => {
+      if (!document.hidden && isShown(greeting)) greet();
+    };
+    const ticker = window.setInterval(keepUp, 60_000);
+    document.addEventListener('visibilitychange', keepUp);
 
     const page = h(
       'div',
       { class: 'home' },
       heroSlot,
+      h('div', { class: 'home-under-hero' }, customize),
       greeting,
       createWelcomeCard(ctx),
       createChecklistCard(ctx, greet),
       cwSlot,
       forYouSlot,
       railsSlot,
+      createSpinCard(openDetail),
       footer,
     );
+    installCardGlow(page);
     // The browser only draws a skipped row once it's right at the screen's edge,
     // so a fast scroll outran it and rows (and the banner) showed blank. Rows
     // within a screen and a half are drawn ahead (home.css `.near`).
@@ -187,6 +224,11 @@ export const homeRoom: Room = {
       }
     }).observe(railsSlot, { childList: true, subtree: true });
     for (const row of railsSlot.querySelectorAll(':scope > .home-row > *')) watch(row);
+    page.addEventListener(VIEW_DISCARDED, () => {
+      window.clearInterval(ticker);
+      document.removeEventListener('visibilitychange', keepUp);
+      document.removeEventListener(ONBOARDING_CLOSED, greet);
+    });
     page.addEventListener(VIEW_SHOWN, () => {
       // The time of day may have moved on since Home was last shown.
       greet();
@@ -225,10 +267,15 @@ export const homeRoom: Room = {
       .then((layout) => {
         page.classList.toggle('hero-next', !!layout.heroNext);
         greeting.hidden = layout.greeting === false;
+        // Turned on in the Home builder: it shows in Orbit Arc too (home.css hides it there by default).
+        greeting.classList.toggle('chosen', layout.greeting === true);
       })
       .catch(() => {});
     // Card tags ("New episode") follow the new-episode alerts as they're checked.
     onAlertsChange(() => refreshCardTags(railsSlot));
+    // And the episodes watched: the alerts only change when an unread one is watched, so one read in the bell
+    // first, then watched, left "New episode" on the card. Once Home shows again (the player saves as it goes).
+    onWatchChange(whenShown(() => refreshCardTags(railsSlot)));
     return page;
   },
 };
@@ -254,17 +301,37 @@ interface HomeParts {
   signal: AbortSignal;
 }
 
-/** "Good evening, Sam" for the active profile, by the local time of day; "Welcome to Orbit" on a new install. */
-async function greetingText(): Promise<string> {
+/**
+ * The greeting for the active profile by the local time: a headline naming the day and its part ("Saturday
+ * night"; on a holiday, the holiday), and under it "Good evening, Sam", with the time left until midnight in the
+ * evening. A new install gets "Welcome to Orbit" alone.
+ */
+async function greetingText(): Promise<{ day: string; text: string }> {
   const [id, profiles, checklist] = await Promise.all([activeProfileId().catch(() => null), listProfiles().catch(() => []), loadChecklist().catch(() => null)]);
-  if (welcomesNewcomer(checklist, watchHistory().titles.length)) return t('homerows.greeting.welcome');
+  if (welcomesNewcomer(checklist, watchHistory().titles.length)) return { day: '', text: t('homerows.greeting.welcome') };
   const profile = profiles.find((p) => p.id === id);
   // A new install's profile is still called by its placeholder: greeted without a name.
   const name = profile && chosenName(profile);
   const now = new Date();
-  // Thanksgiving Day, Christmas Eve and Day greet with the holiday instead (with Seasonal touches on).
-  const part = (seasonNow() && holidayOn(now)) || dayPart(now.getHours());
-  return name ? t(`homerows.greeting.${part}`, { name }) : t(`homerows.greeting.${part}-plain`);
+  // Thanksgiving Day, Christmas Eve and Day head the greeting with the holiday instead of the day (with Seasonal
+  // touches on). The line under it keeps the time of day: the holiday on both said "Happy Thanksgiving" twice.
+  const holiday = seasonNow() && holidayOn(now);
+  const part = dayPart(now.getHours());
+  const hello = name ? t(`homerows.greeting.${part}`, { name }) : t(`homerows.greeting.${part}-plain`);
+  const left = minutesToMidnight(now);
+  const text = left === null ? hello : `${hello} · ${t('homerows.greeting.until-midnight', { time: hoursAndMinutes(left) })}`;
+  if (holiday) return { day: t(`homerows.greeting.${holiday}-plain`), text };
+  const weekday = new Intl.DateTimeFormat(locale(), { weekday: 'long' }).format(greetingDay(now));
+  const day = t(`homerows.greeting.day.${dayPart(now.getHours())}`, { day: weekday });
+  return { day: day.charAt(0).toLocaleUpperCase(locale()) + day.slice(1), text };
+}
+
+/** "2 hours 30 minutes" in the app's language, by the browser's own unit names (no plural strings of ours). */
+function hoursAndMinutes(minutes: number): string {
+  const unit = (value: number, name: 'hour' | 'minute') => new Intl.NumberFormat(locale(), { style: 'unit', unit: name, unitDisplay: 'long' }).format(value);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? unit(hours, 'hour') : '', rest ? unit(rest, 'minute') : ''].filter(Boolean).join(' ');
 }
 
 /** Draws Home's rows; false if there are none to draw (no addons or catalogs). */
@@ -357,6 +424,17 @@ async function loadHome(ctx: RoomContext, parts: HomeParts): Promise<boolean> {
   const builtinRows = (refs: CatalogRef[]): BuiltinRow[] => {
     const top = refs.find((ref) => ref.catalog.type === 'movie') ?? refs[0]!;
     const topLabel = t(top.catalog.type === 'series' ? 'browse.home.top-series' : 'browse.home.top-movies');
+    // The same addon installed twice (two configs from a Stremio import) has the same catalogs: one copy's rows
+    // keep the plain id (the copy whose key sorts first, so reordering addons doesn't hand a row's place, style or
+    // hiding to the other), the other's get ids of their own. They shared one row and redrew every time.
+    const catalogId = (ref: CatalogRef) => `catalog:${ref.addon.manifest.id}:${ref.catalog.type}:${ref.catalog.id}`;
+    const owners = new Map<string, string>();
+    for (const ref of refs) {
+      const id = catalogId(ref);
+      const owner = owners.get(id);
+      if (owner === undefined || ref.addon.key < owner) owners.set(id, ref.addon.key);
+    }
+    const rowId = (id: string, key: string) => (owners.get(id) === key ? id : `${id}@${key}`);
     return [
       fixed('mood-chips', t('homerows.chips.label'), moodChips),
       fixed('continue', t('browse.home.continue-watching'), parts.cwSlot, () => [continueFeed]),
@@ -376,7 +454,7 @@ async function loadHome(ctx: RoomContext, parts: HomeParts): Promise<boolean> {
         .filter((ref) => tmdb || ref !== top)
         .map((ref) =>
           catalogRow(
-            `catalog:${ref.addon.manifest.id}:${ref.catalog.type}:${ref.catalog.id}`,
+            rowId(catalogId(ref), ref.addon.key),
             t('browse.home.row-source', { row: railTitle(ref.catalog), source: ref.addon.manifest.name }),
             ref,
             railTitle(ref.catalog),
@@ -400,6 +478,7 @@ async function loadHome(ctx: RoomContext, parts: HomeParts): Promise<boolean> {
     // Follows the Home builder's banner option.
     parts.page.classList.toggle('hero-next', !!layout.heroNext);
     parts.greeting.hidden = layout.greeting === false;
+    parts.greeting.classList.toggle('chosen', layout.greeting === true);
     setCardTags(layout.cardTags !== false, parts.railsSlot);
     // Added rows may need the network (streaming services from TMDB, Jellyfin's and Plex's
     // libraries); on the first draw Home's own rows don't wait long for them, and
@@ -506,6 +585,8 @@ async function loadHome(ctx: RoomContext, parts: HomeParts): Promise<boolean> {
   until(onLibraryChange(reapply));
   until(onListsChange(reapply));
   until(onCollectionsChange(reapply));
+  // A blocked title leaves its rows (rather than leaving a gap); an unblocked one comes back.
+  until(onBlockedChange(parts.whenShown(reapply)));
   // Mood rows and "Still on your list" leave out what's been watched; the player saves progress every
   // few seconds, so they catch up once Home is shown again.
   until(onWatchChange(parts.whenShown(reapply)));

@@ -36,13 +36,15 @@ async function take(go: Go): Promise<void> {
  */
 export function startDeepLinks(go: Go): void {
   const open = () => void take(go).catch((err: unknown) => reportError('Could not open an install link', err, 'warn'));
-  // A video playing isn't stopped for the link's review either: it waits in Rust until the player closes, and a toast says so.
-  const handle = () =>
+  // A video playing isn't stopped for the link's review either: it waits in Rust until the player closes, and a
+  // toast says so. Only for a link that arrived: the look at startup (`arrived` false) may find none, and setup
+  // ending during a video would otherwise announce a link that was never there.
+  const handle = (arrived: boolean) =>
     afterSetup(() => {
-      if (afterPlayer(open)) toast(t('deeplink.after-video'));
+      if (afterPlayer(open) && arrived) toast(t('deeplink.after-video'));
     });
   // Listening first, so a link that arrives in between isn't missed.
-  void listen('deep-link', handle)
-    .then(handle)
+  void listen('deep-link', () => handle(true))
+    .then(() => handle(false))
     .catch((err: unknown) => reportError('Could not listen for install links', err, 'warn'));
 }

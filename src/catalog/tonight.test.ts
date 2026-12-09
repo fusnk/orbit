@@ -11,6 +11,11 @@ const ANY: TonightChoice = { time: 120, mood: null, unwatchedOnly: false };
 const ids = (list: readonly TonightCandidate[]) => list.map((c) => c.title.id);
 
 describe('Tonight: time', () => {
+  // An anime addon's show (typed anime) is a show: Tonight left it out, even from Continue Watching.
+  it('counts an anime title as a show, not as nothing', () => {
+    expect(ids(rankTonight([candidate('kitsu:1', 'continue', 24, { title: { type: 'anime' } })], ANY))).toEqual(['kitsu:1']);
+  });
+
   it('fits what Play would start in the time, with a little grace', () => {
     expect(fitsTime(30, 30)).toBe(true);
     expect(fitsTime(35, 30)).toBe(true);

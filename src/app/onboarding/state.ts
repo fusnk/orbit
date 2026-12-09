@@ -5,6 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import * as registry from '../../addons/registry';
 import { settings } from '../../lib/ipc';
+import { isMac } from '../../lib/platform';
 import { settleWithin } from '../../lib/timeout';
 import { libraryEntries } from '../../library/library';
 import { RETURN_TO_KEY, t } from '../../i18n';
@@ -14,7 +15,12 @@ import { CHECKLIST_KEY, ONBOARDED_KEY, parseChecklist, type ChecklistState, type
 
 /** sessionStorage: setup was open when the window reloaded (a new language), and in which mode. */
 const RESUME_KEY = 'orbit.onboarding';
-const READ_MS = 3000;
+/**
+ * A Mac keychain read waits while macOS asks whether Orbit may use its keychain (each new unsigned build
+ * asks), so a new install's first launch read late, counted as unknown and went straight to Home without
+ * setup. On a Mac the reads wait for the answer; a late read still never shows setup.
+ */
+const READ_MS = isMac ? 120_000 : 3000;
 
 export type SetupMode = 'first' | 'again';
 

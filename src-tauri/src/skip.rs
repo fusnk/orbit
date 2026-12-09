@@ -55,20 +55,36 @@ pub struct Segment {
     kind: &'static str,
     start: Option<f64>,
     end: Option<f64>,
-    /// How long the video the times were taken from was (AniSkip says), so the
-    /// page can drop times taken from a cut of another length.
+    /// How long the video the times were taken from was (AniSkip says, or
+    /// TheIntroDB's release group), so the page can drop times taken from a
+    /// cut of another length.
     #[serde(skip_serializing_if = "Option::is_none")]
     length: Option<f64>,
+    /// TheIntroDB: how far its submissions agree on these times (0 to 1), and
+    /// how many there were, so the page can leave out times too few people
+    /// agree on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confidence: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    submissions: Option<u32>,
 }
 
 #[derive(Deserialize)]
 struct Range {
     start_ms: Option<f64>,
     end_ms: Option<f64>,
+    /// With `details=true`.
+    #[serde(default)]
+    confidence: Option<f64>,
+    #[serde(default)]
+    submission_count: Option<u32>,
 }
 
 #[derive(Deserialize)]
 struct Media {
+    /// With `details=true`: how long the release (cut) the times were taken from is.
+    #[serde(default)]
+    group_duration_ms: Option<f64>,
     #[serde(default)]
     intro: Vec<Range>,
     #[serde(default)]
@@ -88,11 +104,19 @@ pub(crate) fn check_imdb_id(id: &str) -> Result<(), String> {
 /// Keeps well-formed ranges: finite, not negative, and ending after they start.
 fn segments(media: Media) -> Vec<Segment> {
     let valid = |ms: Option<f64>| ms.is_none_or(|v| v.is_finite() && v >= 0.0);
+    let length = media.group_duration_ms.filter(|v| v.is_finite() && *v > 0.0).map(|v| v / 1000.0);
     [("intro", media.intro), ("recap", media.recap), ("credits", media.credits), ("preview", media.preview)]
         .into_iter()
         .flat_map(|(kind, ranges)| ranges.into_iter().take(MAX_PER_KIND).map(move |r| (kind, r)))
         .filter(|(_, r)| valid(r.start_ms) && valid(r.end_ms) && !r.start_ms.zip(r.end_ms).is_some_and(|(s, e)| e <= s))
-        .map(|(kind, r)| Segment { kind, start: r.start_ms.map(|v| v / 1000.0), end: r.end_ms.map(|v| v / 1000.0), length: None })
+        .map(move |(kind, r)| Segment {
+            kind,
+            start: r.start_ms.map(|v| v / 1000.0),
+            end: r.end_ms.map(|v| v / 1000.0),
+            length,
+            confidence: r.confidence.filter(|v| (0.0..=1.0).contains(v)),
+            submissions: r.submission_count,
+        })
         .collect()
 }
 
@@ -111,6 +135,8 @@ pub async fn skip_segments(db: State<'_, Db>, imdb_id: String, season: Option<u3
         if let (Some(season), Some(episode)) = (season, episode) {
             query.append_pair("season", &season.to_string()).append_pair("episode", &episode.to_string());
         }
+        // How sure the database is of each time, and which cut they're from (see `Segment`).
+        query.append_pair("details", "true");
     }
     let body = match net::fetch_text(url, LIMIT, TIMEOUT).await {
         Ok(body) => body,
@@ -199,7 +225,7 @@ fn aniskip_segments_from(answer: SkipTimes) -> Vec<Segment> {
             if *count > MAX_PER_KIND {
                 return None;
             }
-            Some(Segment { kind, start: Some(start), end: Some(end), length: r.length.filter(|v| fine(*v) && *v > 0.0) })
+            Some(Segment { kind, start: Some(start), end: Some(end), length: r.length.filter(|v| fine(*v) && *v > 0.0), confidence: None, submissions: None })
         })
         .collect()
 }
@@ -310,9 +336,9 @@ mod tests {
         assert_eq!(
             segments(media),
             [
-                Segment { kind: "intro", start: Some(314.36), end: Some(330.461), length: None },
-                Segment { kind: "recap", start: None, end: Some(60.0), length: None },
-                Segment { kind: "credits", start: Some(2839.0), end: None, length: None },
+                Segment { kind: "intro", start: Some(314.36), end: Some(330.461), length: None, confidence: None, submissions: None },
+                Segment { kind: "recap", start: None, end: Some(60.0), length: None, confidence: None, submissions: None },
+                Segment { kind: "credits", start: Some(2839.0), end: None, length: None, confidence: None, submissions: None },
             ]
         );
     }
@@ -326,14 +352,30 @@ mod tests {
         .unwrap();
         assert_eq!(
             segments(media),
-            [Segment { kind: "intro", start: Some(228.664), end: Some(246.143), length: None }, Segment { kind: "credits", start: Some(3431.0), end: None, length: None }]
+            [Segment { kind: "intro", start: Some(228.664), end: Some(246.143), length: None, confidence: None, submissions: None }, Segment { kind: "credits", start: Some(3431.0), end: None, length: None, confidence: None, submissions: None }]
+        );
+    }
+
+    #[test]
+    fn reads_how_sure_and_which_cut() {
+        // The Office S5E4 as /v4/media?details=true answered it (2026-11-14).
+        let media: Media = serde_json::from_str(
+            r#"{"tvdb_id":73244,"type":"tv","season":5,"episode":4,"group_duration_ms":1308000,"intro":[{"start_ms":111321,"end_ms":131982,"confidence":0.4464298752796511,"submission_count":5}],"credits":[{"start_ms":1259004,"end_ms":1312000,"confidence":0.49895,"submission_count":3}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            segments(media),
+            [
+                Segment { kind: "intro", start: Some(111.321), end: Some(131.982), length: Some(1308.0), confidence: Some(0.4464298752796511), submissions: Some(5) },
+                Segment { kind: "credits", start: Some(1259.004), end: Some(1312.0), length: Some(1308.0), confidence: Some(0.49895), submissions: Some(3) },
+            ]
         );
     }
 
     #[test]
     fn previews_are_their_own_kind() {
         let media: Media = serde_json::from_str(r#"{"preview":[{"start_ms":2900000,"end_ms":null}]}"#).unwrap();
-        assert_eq!(segments(media), [Segment { kind: "preview", start: Some(2900.0), end: None, length: None }]);
+        assert_eq!(segments(media), [Segment { kind: "preview", start: Some(2900.0), end: None, length: None, confidence: None, submissions: None }]);
     }
 
     #[test]
@@ -352,9 +394,9 @@ mod tests {
         assert_eq!(
             aniskip_segments_from(answer),
             [
-                Segment { kind: "intro", start: Some(88.5), end: Some(178.5), length: Some(1420.1) },
-                Segment { kind: "credits", start: Some(1300.0), end: Some(1390.0), length: None },
-                Segment { kind: "recap", start: Some(0.0), end: Some(40.0), length: None },
+                Segment { kind: "intro", start: Some(88.5), end: Some(178.5), length: Some(1420.1), confidence: None, submissions: None },
+                Segment { kind: "credits", start: Some(1300.0), end: Some(1390.0), length: None, confidence: None, submissions: None },
+                Segment { kind: "recap", start: Some(0.0), end: Some(40.0), length: None, confidence: None, submissions: None },
             ]
         );
     }

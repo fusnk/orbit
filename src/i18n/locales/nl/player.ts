@@ -28,15 +28,15 @@ export const player: Catalog<typeof source> = {
   'player.controls.position-value': '{position} van {duration}',
   'player.controls.time-toggle': 'Resterende of verstreken tijd tonen',
   'player.controls.episodes': 'Afleveringen',
-  'player.controls.speed': 'Afspelen & beeld',
-  'player.controls.speed-value': 'Afspelen & beeld ({speed}×)',
+  'player.controls.speed': 'Snelheid',
+  'player.controls.speed-value': 'Snelheid ({speed}×)',
   'player.controls.switch-source': 'Andere bron',
-  'player.controls.source': 'Bron:',
   'player.controls.info': 'Streaminfo',
 
   // Loading screen, title line
   'player.loading.episode': 'Seizoen {season}, aflevering {episode}',
   'player.loading.from': 'Laden van {addon}…',
+  'player.loading.last-time': 'Vorige keer · {episode}',
   'player.badge.live': 'Live',
   'player.badge.catch-up': 'Terugkijken',
   'player.badge.trailer': 'Trailer',
@@ -47,6 +47,7 @@ export const player: Catalog<typeof source> = {
   'player.error.title': 'Deze bron kan niet worden afgespeeld',
   'player.error.back': 'Terug',
   'player.error.another': 'Een andere bron proberen',
+  'player.misnumbered': 'Dit bestand duurt {minutes} min, langer dan deze aflevering: het is misschien anders genummerd.',
   'player.error.seek': 'Kan niet verspringen',
   'player.error.skip': 'Kan niet overslaan',
   'player.error.pause': 'Kan niet pauzeren',
@@ -82,12 +83,14 @@ export const player: Catalog<typeof source> = {
   'player.presence.movie': 'Film',
   'player.presence.something': 'iets',
   'player.presence.paused-plain': 'Gepauzeerd',
+  'player.presence.imdb': 'Bekijk op IMDb',
 
   // Moving to another source after a failure
   'player.failover.failed': 'Die bron kan niet worden afgespeeld. {addon} proberen ({place} van {total})…',
   'player.failover.slow': 'Die bron deed er te lang over om te starten. {addon} proberen ({place} van {total})…',
   'player.failover.stalled': 'Die bron is gestopt met laden. {addon} proberen ({place} van {total})…',
   'player.failover.placeholder': 'Die bron stuurde een tijdelijke video, niet de echte. {addon} proberen ({place} van {total})…',
+  'player.failover.too-long': 'Dat bestand duurt ongeveer twee afleveringen. {addon} proberen ({place} van {total})…',
 
   // Timing and picture shortcuts
   'player.adjust.subtitle-timing': 'Timing ondertiteling {delay}',
@@ -201,6 +204,7 @@ export const player: Catalog<typeof source> = {
   'player.source.failure.slow': 'Kon niet afspelen · startte te traag',
   'player.source.failure.stalled': 'Kon niet afspelen · stopte met laden',
   'player.source.failure.placeholder': 'Kon niet afspelen · tijdelijke clip',
+  'player.source.failure.too-long': 'Overgeslagen · ongeveer twee afleveringen lang',
   'player.episodes.season-group': 'Seizoen',
   'player.episodes.specials': 'Specials',
   'player.episodes.season': 'Seizoen {number}',
@@ -210,7 +214,6 @@ export const player: Catalog<typeof source> = {
 
   // Pause screen
   'player.pause.watching': 'Je kijkt naar',
-  'player.pause.episode': 'Seizoen {season}, aflevering {episode} · {title}',
   'player.pause.left': 'Nog {minutes} min',
 
   // Resume prompt
@@ -231,6 +234,9 @@ export const player: Catalog<typeof source> = {
   'player.next-up.finding': 'Hierna · bron zoeken…',
   'player.next-up.countdown': 'Hierna · {seconds}s',
   'player.next-up.label': 'Hierna',
+  'player.next-up.new-season': 'Seizoen {season} begint',
+  'player.next-up.new-season-countdown': 'Seizoen {season} begint · {seconds}s',
+  'player.next-up.finale-countdown': '{finale} · {seconds}s',
 
   // Torrents
   'player.torrent.looking': 'Zoeken naar mensen die deze torrent delen…',
@@ -289,6 +295,10 @@ export const player: Catalog<typeof source> = {
   'player.sync.framerate': 'framerate gecorrigeerd',
   'player.sync.split': 'in delen aangepast',
   'player.sync.in-sync': 'Loopt al gelijk met de video',
+  'player.sync.check.in-sync': 'Synchroon met deze video',
+  'player.sync.check.fits': 'Past bij deze video · {delay} verschoven',
+  'player.sync.check.mismatch': 'Getimed voor een andere versie',
+  'player.sync.check.switched': 'Overgestapt op ondertitels die bij deze video passen',
   'player.sync.auto-done': 'Automatisch gesynchroniseerd · {result}',
   'player.sync.label': 'Gesynchroniseerd',
   'player.sync.error.no-subtitle': 'Kies eerst toegevoegde ondertiteling.',
@@ -351,5 +361,15 @@ export const player: Catalog<typeof source> = {
   'player.copy-link.cancel': "Annuleren",
   'player.copy-link.copied': "Streamlink gekopieerd",
   'player.copy-link.failed': "Kan de link niet kopiëren",
+  // Content advisory at start (content-advisory.ts)
+  'player.advisory.label': "Inhoudswaarschuwing",
+  'player.advisory.nudity': "Naakt",
+  'player.advisory.violence': "Geweld",
+  'player.advisory.profanity': "Grof taalgebruik",
+  'player.advisory.alcohol': "Alcohol en drugs",
+  'player.advisory.frightening': "Enge scènes",
+  'player.advisory.severe': "Ernstig",
+  'player.advisory.moderate': "Gemiddeld",
+  'player.advisory.mild': "Licht",
 
 };

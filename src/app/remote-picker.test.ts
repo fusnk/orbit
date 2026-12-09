@@ -29,8 +29,26 @@ vi.mock('../rooms/home/feeds', () => ({
 const feedsLoader = async () => [
     { title: 'Continue Watching', load: async () => [film('blocked-1'), film('kept-1'), film('late-1')] },
     { title: 'Only blocked', load: async () => [film('blocked-2')] },
-    { title: 'Popular', load: async () => [film('kept-2')] },
+    { title: 'Popular', load: async () => [film('kept-2'), show('show-1')] },
 ];
+
+// Watching on the phone: no addon answers (only where it starts matters here).
+vi.mock('../rooms/detail/streams', () => ({ resolveSources: async () => [] }));
+vi.mock('../rooms/detail/ranking-prefs', () => ({ torrentMode: () => 'off' }));
+vi.mock('../rooms/detail/title-actions', () => ({ nextEpisode: () => undefined }));
+vi.mock('../lib/torrent-files', () => ({ episodeHint: () => null }));
+let startOver = false;
+vi.mock('../library/resume-mode', () => ({ startsOver: () => startOver }));
+
+// Spoiler protection on for unwatched episodes' names.
+vi.mock('../library/spoilers', () => ({
+  hiddenFor: (kind: string) => ({ title: kind === 'unwatched', description: false, thumbnail: false, rating: false, airDate: false }),
+  episodeName: (number: number, title: string, hide: boolean) => (hide ? `Episode ${number}` : title),
+}));
+
+function show(id: string) {
+  return { ...film(id), type: 'series', seasons: [{ number: 1, episodes: [{ id: `${id}:1:1`, number: 1, title: 'The Twist Revealed' }] }] };
+}
 
 function film(id: string) {
   return { id, type: 'movie', name: id, year: '2020', rating: '7.1', poster: `https://img.example/${id}.jpg`, genres: [], origins: [] };
@@ -65,7 +83,7 @@ describe('phone remote picker and the content limit', () => {
     expect(names(rows[0]!.titles)).toEqual(['kept-1', 'late-1']);
     expect(home!.moods).toEqual([{ id: 'scare', label: 'Scare' }]);
     // The poster's address goes to Rust (which never hands it to the phone).
-    expect(rows[1]!.titles).toEqual([{ name: 'kept-2', year: '2020', kind: 'movie', rating: '7.1', poster: 'https://img.example/kept-2.jpg' }]);
+    expect((rows[1]!.titles as unknown[])[0]).toEqual({ name: 'kept-2', year: '2020', kind: 'movie', rating: '7.1', poster: 'https://img.example/kept-2.jpg' });
   });
 
   it('a mood’s picks pass the same filter', async () => {
@@ -105,6 +123,29 @@ describe('phone remote picker and the content limit', () => {
     await runPicker({ kind: 'pick', from: 'home', shelf: 1, row: 0, index: 0, action: 'add' }, play);
     expect(toggleLibrary).toHaveBeenCalledWith(expect.objectContaining({ id: 'kept-1' }));
     expect(sent('remote_picker_details')).toHaveLength(2);
+  });
+
+  // The phone's episode list showed every unwatched episode's real name, with spoiler protection on.
+  it('hides unwatched episodes\u2019 names as Orbit\u2019s own pages do', async () => {
+    await browseHome();
+    await runPicker({ kind: 'details', id: 5, from: 'home', shelf: 1, row: 1, index: 1 }, play);
+    expect(sent('remote_picker_details')[0]).toMatchObject({ details: { seasons: [{ number: 1, episodes: [{ number: 1, name: 'Episode 1' }] }] } });
+  });
+
+  // With Resume set to "Start over", watching on the phone still said "Resuming at 34:10" and started there.
+  it('starts a title part way through from the beginning on the phone with Resume on Start over', async () => {
+    const { recordProgress } = await import('../library/watch');
+    recordProgress(film('kept-2') as never, undefined, 2050, 6000);
+    await browseHome();
+    await runPicker({ kind: 'sources', id: 6, from: 'home', shelf: 1, row: 1, index: 0, season: null, episode: null }, play);
+    expect(sent('remote_phone_sources')[0]).toMatchObject({ resume: 2050 });
+    startOver = true;
+    try {
+      await runPicker({ kind: 'sources', id: 7, from: 'home', shelf: 1, row: 1, index: 0, season: null, episode: null }, play);
+      expect(sent('remote_phone_sources')[1]).toMatchObject({ resume: null });
+    } finally {
+      startOver = false;
+    }
   });
 
   it('a surprise is one title', async () => {

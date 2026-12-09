@@ -158,6 +158,9 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.released': 'الإصدار',
   'explore.filters.any-time': 'أي وقت',
   'explore.filters.decade': 'عقد {decade}',
+  'explore.filters.years-range': '{from}–{to}',
+  'explore.filters.years-since': 'منذ {year}',
+  'explore.filters.years-until': 'حتى {year}',
   'explore.filters.year': 'السنة',
   'explore.filters.any-year': 'أي سنة',
   'explore.filters.certification': 'التصنيف العمري',
@@ -173,4 +176,8 @@ export const explore: Catalog<typeof source> = {
   'explore.filters.reset': 'مسح عوامل التصفية',
   'explore.filters.empty': 'لا شيء يطابق عوامل التصفية هذه',
   'explore.filters.empty-detail': 'جرّب تخفيف بعضها أو إزالته.',
+  'explore.for-you.title': 'نظن أنه سيعجبك',
+  'explore.platforms.title': 'تصفح حسب المنصة',
+  'explore.themes.label': 'صفوف بحسب الموضوع، الجزء {n}',
+  'explore.talked-about.title': 'الجميع يتحدث عن هذا',
 };

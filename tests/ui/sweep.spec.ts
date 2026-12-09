@@ -10,7 +10,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { findLayoutProblems, type Problem } from './sweep';
 
 /** src/theme/looks.ts LOOK_IDS (importing it here would bring the app's CSS into Node). */
-const LOOKS = ['orbit', 'crimson', 'marquee', 'premiere', 'glass', 'aurora', 'couch', 'afterglow', 'arc'];
+const LOOKS = ['arc', 'crimson', 'premiere', 'glass', 'afterglow'];
 const ROOMS = ['home', 'movies', 'series', 'anime', 'explore', 'live', 'search', 'library', 'downloads', 'addons', 'settings'];
 const TITLES = ['The Last Harbor', 'Blackwater County'];
 const PRESETS = ['orbit', 'minimal', 'streaming', 'theater', 'cinema', 'compact', 'floating', 'tv', 'arc'];
@@ -27,8 +27,10 @@ const STILL = '*, *::before, *::after { transition: none !important; animation: 
 const ACCEPTED: { kind: Problem['kind']; what: string; why: string }[] = [
   { kind: 'overlap', what: 'span.player-tip-label', why: "a control's tooltip is meant to float over what's beside it" },
   { kind: 'overlap', what: 'kbd "', why: "a tooltip's key cap, as above" },
+  { kind: 'truncated', what: 'span.episode-title', why: "an episode's name is a title, cut with … to the list's width" },
+  { kind: 'overlap', what: 'span.seek-fill × span.seek-knob', why: "the seek bar's knob sits on the end of its fill" },
   { kind: 'overlap', what: 'span.rail-heading-top "Top 10" × span.rail-heading-rest', why: 'the two lines of a Top 10 heading are set tight: their line boxes meet, the letters don\'t' },
-  { kind: 'overlap', what: 'h1.explore-title "Discover" × p.muted', why: "Marquee's Bebas Neue title is set at line-height 1: the font's box reaches 8px under it into the line below, its capitals (it has no lower case) don't" },
+  { kind: 'overlap', what: 'h1.explore-title "Discover" × p.muted', why: "the Bebas Neue title (the Orbit font pair) is set at line-height 1: the font's box reaches 8px under it into the line below, its capitals (it has no lower case) don't" },
 ];
 
 const accepted = (p: Problem) => ACCEPTED.some((a) => a.kind === p.kind && p.what.includes(a.what));
@@ -114,7 +116,7 @@ for (const [i, look] of LOOKS.entries()) {
   test(`switch ${from} → ${look}: Home has nothing drawn over or cut off`, async ({ page }, info) => {
     await openApp(page, `look=${from}&room=home`);
     // As a person does it: Quick settings, the Look's swatch, then close the panel.
-    await page.locator('.settings-button').click();
+    await page.locator('[data-bar="settings"]').click();
     await page.locator(`.quick-look[data-look="${look}"]`).click();
     await expect(page.locator(`.quick-look[data-look="${look}"]`)).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');

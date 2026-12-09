@@ -11,8 +11,8 @@ import { icon } from '../../components/icons';
 import { locale, t, tn } from '../../i18n';
 import { h } from '../../lib/dom';
 
-/** Reviews shown before "Show more". */
-const SHOWN = 5;
+/** Reviews shown before "Show more": six fill the wide page's two or three columns evenly (detail.css). */
+const SHOWN = 6;
 
 const open = (url: string) => void openInBrowser(url).catch((err: unknown) => console.warn('Couldn’t open Letterboxd', err));
 

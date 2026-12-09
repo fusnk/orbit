@@ -84,6 +84,7 @@ export const downloads: Catalog<typeof source> = {
   'downloads.error.vault': 'Pęk kluczy systemu jest zablokowany, więc nie można otworzyć zapisanego linku.',
   'downloads.error.storage': 'Orbit nie mógł zapisać danych pobierania.',
   'downloads.error.not-found': 'Tego pobranego pliku już nie ma.',
+  'downloads.error.cloud-gone': 'Tego pliku nie ma już na Twoim koncie debrid.',
   'downloads.error.missing': 'Plik został przeniesiony lub usunięty. Ponów, aby pobrać go jeszcze raz.',
   'downloads.error.invalid': 'Tego tytułu nie można pobrać.',
   'downloads.error.unknown': 'Pobieranie nieoczekiwanie się zatrzymało. Spróbuj ponownie.',
